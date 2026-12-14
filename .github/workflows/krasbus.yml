@@ -2,7 +2,7 @@ name: Build KrasBus APK
 on:
   push:
     branches: [bus-app-build]
-    paths: ['bus-app/**']
+    paths: ['bus-app/**', '.github/workflows/krasbus.yml']
   workflow_dispatch:
 permissions:
   contents: read
