@@ -117,6 +117,8 @@ final class WildlifeSimulation {
     int herdId(int index) { return animals[index].herdId; }
     int state(int index) { return animals[index].state; }
     float heading(int index) { return animals[index].heading; }
+    float velocityX(int index) { return animals[index].velocityX; }
+    float velocityZ(int index) { return animals[index].velocityZ; }
     float ageSeconds(int index) { return animals[index].ageSeconds; }
     float foodReserve(int index) { return animals[index].foodReserve; }
     float health(int index) { return animals[index].health; }
@@ -481,6 +483,22 @@ final class WildlifeSimulation {
                 animal.targetX = x;
                 animal.targetZ = z;
                 return;
+            }
+        }
+        // If random endpoints all landed in unsuitable terrain, search outward in a
+        // deterministic ring. This prevents repeated half-second idle cycles at shorelines.
+        float phase = (animal.id % 16L) * ((float)Math.PI / 128f);
+        for (float distance = 5f; distance <= 29f; distance += 3f) {
+            for (int direction = 0; direction < 16; direction++) {
+                float angle = phase + direction * ((float)Math.PI / 8f);
+                float x = animal.x + (float)Math.cos(angle) * distance;
+                float z = animal.z + (float)Math.sin(angle) * distance;
+                if (isSafePosition(x, z) && !overlapsExisting(x, z, 1.25f)) {
+                    animal.targetX = x;
+                    animal.targetZ = z;
+                    animal.stateTimer = Math.max(animal.stateTimer, 3f);
+                    return;
+                }
             }
         }
         animal.targetX = animal.x;
