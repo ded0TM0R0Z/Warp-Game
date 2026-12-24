@@ -390,4 +390,13 @@ public class RpgSystemsTest {
         assertEquals(1,combat.awardExperienceForDefeat(first,result,500));
         assertEquals(0,combat.awardExperienceForDefeat(first,result,500));
     }
+
+    @Test public void fractionalItemWeightsDoNotLoseCapacityToFloatingPointRounding(){
+        Inventory inventory=new Inventory(5,0.3);
+        Item light=item("light",0.1,10);
+        assertEquals(3,inventory.add(light,10));
+        assertEquals(3,inventory.count("light"));
+        assertEquals(0.3,inventory.getCurrentWeight(),0.0000000001);
+        assertEquals(0,inventory.add(light,1));
+    }
 }

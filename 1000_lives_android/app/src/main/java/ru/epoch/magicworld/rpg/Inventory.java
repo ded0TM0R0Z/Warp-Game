@@ -1,5 +1,7 @@
 package ru.epoch.magicworld.rpg;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Iterator;
@@ -30,9 +32,12 @@ public final class Inventory {
     public double getWeightLimit(){return weightLimit;}
     public int getUsedSlots(){return stacks.size();}
     public double getCurrentWeight(){
-        double total=0;
-        for(Stack stack:stacks)total+=stack.item.getWeight()*stack.quantity;
-        return total;
+        BigDecimal total=BigDecimal.ZERO;
+        for(Stack stack:stacks){
+            total=total.add(BigDecimal.valueOf(stack.item.getWeight())
+                    .multiply(BigDecimal.valueOf(stack.quantity)));
+        }
+        return total.doubleValue();
     }
     public double getFreeWeight(){return Math.max(0,weightLimit-getCurrentWeight());}
     public int count(String itemId){
@@ -57,9 +62,12 @@ public final class Inventory {
         }
         int weightCapacity=quantity;
         if(canonical.getWeight()>0){
-            double freeWeight=getFreeWeight();
-            double possible=freeWeight<=0?0:Math.floor(freeWeight/canonical.getWeight());
-            weightCapacity=(int)Math.min(quantity,Math.max(0,possible));
+            BigDecimal free=BigDecimal.valueOf(weightLimit)
+                    .subtract(BigDecimal.valueOf(getCurrentWeight()));
+            if(free.signum()<=0)return 0;
+            BigDecimal possible=free.divide(BigDecimal.valueOf(canonical.getWeight()),
+                    0,RoundingMode.FLOOR);
+            weightCapacity=possible.min(BigDecimal.valueOf(quantity)).intValue();
         }
         int remaining=weightCapacity;
         for(Stack stack:stacks){
