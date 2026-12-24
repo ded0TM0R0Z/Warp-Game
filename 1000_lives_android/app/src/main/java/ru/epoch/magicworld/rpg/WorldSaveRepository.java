@@ -23,15 +23,24 @@ public final class WorldSaveRepository {
         if(data==null)throw new IllegalArgumentException("Save data is required");
         storage.writeAtomically(SAVE_KEY,data.toJson());
     }
+    /** Loads against the built-in catalog; custom catalogs can use the resolver overload. */
     public LoadResult load(){
+        return load(ItemCatalog::get);
+    }
+
+    /** Validates every inventory/equipment reference before accepting either save slot. */
+    public LoadResult load(ItemResolver resolver){
+        if(resolver==null)return new LoadResult(null,"Каталог предметов недоступен",null);
         try{
             String raw=storage.read(SAVE_KEY);
             String currentError=null;
             if(raw!=null&&!raw.trim().isEmpty()){
                 try{
-                    return new LoadResult(WorldSaveData.fromJson(raw),null,null);
-                }catch(JSONException invalidCurrentSave){
-                    currentError="Текущее сохранение повреждено";
+                    WorldSaveData current=WorldSaveData.fromJson(raw);
+                    current.validateItems(resolver::resolve);
+                    return new LoadResult(current,null,null);
+                }catch(Exception invalidCurrentSave){
+                    currentError="Текущее сохранение повреждено или содержит неизвестные предметы";
                 }
             }
             String legacy=storage.read(LEGACY_SAVE_KEY);
@@ -42,7 +51,8 @@ public final class WorldSaveRepository {
             WorldSaveData migrated;
             try{
                 migrated=WorldSaveData.fromJson(legacy);
-            }catch(JSONException invalidLegacySave){
+                migrated.validateItems(resolver::resolve);
+            }catch(Exception invalidLegacySave){
                 return new LoadResult(null,"Повреждённое или несовместимое сохранение",null);
             }
             try{
