@@ -5,6 +5,7 @@ on:
     branches:
       - feature/1000-lives-native-3d
       - feature/1000-lives-v0.3-wild-world
+      - feature/1000-lives-v0.4-world-sim
     paths:
       - "1000_lives_android/**"
       - ".github/workflows/1000-lives-android.yml"
@@ -54,6 +55,31 @@ jobs:
 
       - name: Build APK
         run: gradle --no-daemon --stacktrace -p 1000_lives_android assembleDebug
+
+      - name: Prepare persistent Android signing key
+        if: ${{ secrets.ANDROID_SIGNING_KEY_BASE64 != '' }}
+        env:
+          ANDROID_SIGNING_KEY_BASE64: ${{ secrets.ANDROID_SIGNING_KEY_BASE64 }}
+        run: |
+          echo "$ANDROID_SIGNING_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/1000-lives-release.jks"
+
+      - name: Build signed release APK
+        if: ${{ secrets.ANDROID_SIGNING_KEY_BASE64 != '' }}
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/1000-lives-release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: gradle --no-daemon --stacktrace -p 1000_lives_android assembleRelease
+
+      - name: Upload signed release APK
+        if: ${{ secrets.ANDROID_SIGNING_KEY_BASE64 != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: 1000-lives-android-release-apk
+          path: 1000_lives_android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 90
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
