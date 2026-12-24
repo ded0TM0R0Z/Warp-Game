@@ -36,7 +36,9 @@ public class StatusEffectCombatTest {
                 effects, 1000);
         assertEquals(0, result.damage);
         assertFalse(defender.isAlive());
-        assertTrue(result.defeated);
+        assertFalse("A poison tick is not a killing blow by the attacker", result.defeated);
+        assertEquals(0, combat.awardExperienceForDefeat(
+                new CombatSystem.Fighter("attacker", attacker, 0, 0), result, 500));
     }
 
     @Test public void spellDamageUsesFocusGuardAndExposureModifiers() {
