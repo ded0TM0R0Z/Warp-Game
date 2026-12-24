@@ -37,7 +37,7 @@ public final class PlayerProgressionSystem {
         if (lastUpdateMs == Long.MIN_VALUE) {
             lastUpdateMs = nowMs;
             currentZoneId = zone == null ? "" : zone.id;
-            return new Update(false, false, zoneLabel(zone, meditating));
+            return new Update(false, false, zoneLabel(zone, meditating, character.getWisdom()));
         }
 
         long elapsed = Math.max(0L, Math.min(2_000L, nowMs - lastUpdateMs));
@@ -97,7 +97,7 @@ public final class PlayerProgressionSystem {
                     changed = true;
                     message = zone != null
                         && zone.attribute == AttributeTrainingZones.Attribute.WISDOM
-                        ? zone.name + ": мудрость +1, мана и магическая сила увеличены"
+                        ? "Медитация у " + zone.name + ": мудрость +1, мана и магическая сила увеличены"
                         : "Медитация: мудрость +1, мана и магическая сила увеличены";
                 }
             }
@@ -149,6 +149,7 @@ public final class PlayerProgressionSystem {
                                     int currentWisdom) {
         if (meditating) return zone != null
             && zone.attribute == AttributeTrainingZones.Attribute.WISDOM
+            && zone.canTrain(currentWisdom)
             ? "Медитация в месте силы: ускоренное развитие мудрости"
             : "Медитация: восстановление маны";
         if (zone == null) return "";
