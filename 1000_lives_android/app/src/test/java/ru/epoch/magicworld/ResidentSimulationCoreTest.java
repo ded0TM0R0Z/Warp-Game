@@ -96,6 +96,11 @@ public class ResidentSimulationCoreTest {
         sim.advance(2f);
         assertEquals(ResidentDecisionEngine.Goal.FLEE, sim.goalOf(resident.id()));
         assertTrue("resident should increase distance from the danger zone", resident.x() > 2f);
+        boolean dangerRecorded = false;
+        for (WorldHistoryLog.Event event : sim.history().snapshot()) {
+            if (event.type == WorldHistoryLog.Type.DANGER_AVOIDED) dangerRecorded = true;
+        }
+        assertTrue("danger perception should be recorded in world history", dangerRecorded);
     }
 
     @Test public void inactiveDangerZonesDoNotTriggerFleeing() {
