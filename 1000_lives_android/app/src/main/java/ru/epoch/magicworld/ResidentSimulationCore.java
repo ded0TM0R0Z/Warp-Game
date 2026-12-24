@@ -13,7 +13,7 @@ import java.util.LinkedHashMap;
  */
 public final class ResidentSimulationCore {
     private static final float FIXED_STEP_SECONDS = 1f / 30f;
-    private static final int MAX_STEPS_PER_ADVANCE = 240;
+    private static final int MAX_STEPS_PER_ADVANCE = 360;
     private static final float GRID_CELL_SIZE = 12f;
     private static final int MAX_POPULATION = 5000;
     private static final int MAX_RESOURCE_NODES = 4096;
@@ -126,9 +126,9 @@ public final class ResidentSimulationCore {
         accumulator = Math.min(FIXED_STEP_SECONDS * MAX_STEPS_PER_ADVANCE,
             accumulator + Math.min(elapsed, 60f));
         int steps = 0;
-        while (accumulator >= FIXED_STEP_SECONDS && steps < MAX_STEPS_PER_ADVANCE) {
+        while (accumulator + 0.000001f >= FIXED_STEP_SECONDS && steps < MAX_STEPS_PER_ADVANCE) {
             tick(FIXED_STEP_SECONDS);
-            accumulator -= FIXED_STEP_SECONDS;
+            accumulator = Math.max(0f, accumulator - FIXED_STEP_SECONDS);
             steps++;
         }
     }
