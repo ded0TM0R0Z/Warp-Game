@@ -6,11 +6,11 @@ import org.json.JSONObject;
 
 /** Versioned, self-contained RPG save payload. World/renderer state is supplied by its owner. */
 public final class WorldSaveData {
-    public static final int CURRENT_VERSION=1;
+    public static final int CURRENT_VERSION=2;
     public final long savedAtEpochMs;
     public final int worldDay;
     public final float cameraX,cameraZ,cameraYaw,cameraDistance;
-    public final int level,experience,unspentPoints,health,mana;
+    public final int level,experience,unspentPoints,skillPoints,health,mana;
     public final int strength,intelligence,magic,wisdom,dexterity,endurance,charisma;
     private final JSONArray inventory;
     public final String weaponId,armorId;
@@ -25,7 +25,9 @@ public final class WorldSaveData {
         if(savedAtEpochMs<0||worldDay<0||character==null||items==null)throw new IllegalArgumentException("Invalid save data");
         this.savedAtEpochMs=savedAtEpochMs;this.worldDay=worldDay;
         this.cameraX=finite(cameraX);this.cameraZ=finite(cameraZ);this.cameraYaw=finite(cameraYaw);this.cameraDistance=finite(cameraDistance);
+        if(this.cameraDistance<=0f)throw new IllegalArgumentException("Camera distance must be positive");
         level=character.getLevel();experience=character.getExperience();unspentPoints=character.getUnspentAttributePoints();
+        skillPoints=character.getUnspentSkillPoints();
         health=character.getCurrentHealth();mana=character.getCurrentMana();
         strength=character.getStrength();intelligence=character.getIntelligence();magic=character.getMagic();
         wisdom=character.getWisdom();dexterity=character.getDexterity();endurance=character.getEndurance();charisma=character.getCharisma();
@@ -42,15 +44,22 @@ public final class WorldSaveData {
         }
     }
     private WorldSaveData(JSONObject json)throws JSONException{
-        if(json.getInt("version")!=CURRENT_VERSION)throw new JSONException("Unsupported save version");
+        int version=json.getInt("version");
+        if(version<1||version>CURRENT_VERSION)throw new JSONException("Unsupported save version");
         savedAtEpochMs=json.getLong("saved_at");worldDay=json.getInt("world_day");
         if(savedAtEpochMs<0||worldDay<0)throw new JSONException("Invalid save timestamp or world day");
         cameraX=finite((float)json.getDouble("camera_x"));cameraZ=finite((float)json.getDouble("camera_z"));
         cameraYaw=finite((float)json.getDouble("camera_yaw"));cameraDistance=finite((float)json.getDouble("camera_distance"));
         if(cameraDistance<=0f)throw new JSONException("Invalid camera distance");
         JSONObject c=json.getJSONObject("character");
-        level=bounded(c.getInt("level"),1,RpgCharacter.MAX_LEVEL);experience=Math.max(0,c.getInt("experience"));
-        unspentPoints=Math.max(0,c.getInt("unspent_points"));health=Math.max(0,c.getInt("health"));mana=Math.max(0,c.getInt("mana"));
+        int savedLevel=c.getInt("level");
+        if(savedLevel<1||savedLevel>RpgCharacter.MAX_LEVEL)throw new JSONException("Invalid character level");
+        level=savedLevel;experience=Math.max(0,c.getInt("experience"));
+        if(experience>=RpgCharacter.experienceRequired(level)&&level<RpgCharacter.MAX_LEVEL)
+            throw new JSONException("Experience exceeds current level threshold");
+        unspentPoints=bounded(c.getInt("unspent_points"),0,100000);
+        skillPoints=version>=2?bounded(c.optInt("skill_points",0),0,100000):0;
+        health=Math.max(0,c.getInt("health"));mana=Math.max(0,c.getInt("mana"));
         strength=nonnegative(c,"strength");intelligence=nonnegative(c,"intelligence");magic=nonnegative(c,"magic");
         wisdom=nonnegative(c,"wisdom");dexterity=nonnegative(c,"dexterity");endurance=nonnegative(c,"endurance");charisma=nonnegative(c,"charisma");
         weaponId=json.isNull("weapon_id")?null:json.optString("weapon_id",null);
@@ -69,7 +78,7 @@ public final class WorldSaveData {
     public String toJson(){
         try{
             JSONObject c=new JSONObject().put("level",level).put("experience",experience).put("unspent_points",unspentPoints)
-                .put("health",health).put("mana",mana).put("strength",strength).put("intelligence",intelligence)
+                .put("skill_points",skillPoints).put("health",health).put("mana",mana).put("strength",strength).put("intelligence",intelligence)
                 .put("magic",magic).put("wisdom",wisdom).put("dexterity",dexterity).put("endurance",endurance).put("charisma",charisma);
             return new JSONObject().put("version",CURRENT_VERSION).put("saved_at",savedAtEpochMs).put("world_day",worldDay)
                 .put("camera_x",cameraX).put("camera_z",cameraZ).put("camera_yaw",cameraYaw).put("camera_distance",cameraDistance)
@@ -97,7 +106,7 @@ public final class WorldSaveData {
     public interface ItemCatalogResolver { Item resolve(String itemId); }
     public RpgCharacter restoreCharacter(){
         RpgCharacter character=new RpgCharacter();
-        character.restoreProgress(level,experience,unspentPoints,strength,intelligence,magic,wisdom,dexterity,endurance,charisma,health,mana);
+        character.restoreProgress(level,experience,unspentPoints,strength,intelligence,magic,wisdom,dexterity,skillPoints,endurance,charisma,health,mana);
         return character;
     }
     public int getInventoryEntryCount(){return inventory.length();}
