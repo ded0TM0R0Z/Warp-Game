@@ -39,6 +39,28 @@ public class StatusEffectCombatTest {
         assertTrue(result.defeated);
     }
 
+    @Test public void spellDamageUsesFocusGuardAndExposureModifiers() {
+        RpgCharacter caster = new RpgCharacter();
+        RpgCharacter target = new RpgCharacter();
+        caster.addExperience(RpgCharacter.experienceRequired(1));
+        MagicSystem magic = new MagicSystem();
+        assertTrue(magic.learn(MagicSystem.Skill.WIND_SPIRIT, caster));
+        StatusEffectSystem effects = new StatusEffectSystem();
+        assertTrue(effects.apply(caster, StatusEffectSystem.Type.FOCUS, 10, 5000, 0, 0));
+        assertTrue(effects.apply(target, StatusEffectSystem.Type.GUARD, 2, 5000, 0, 0));
+        assertTrue(effects.apply(target, StatusEffectSystem.Type.EXPOSED, 100, 5000, 0, 0));
+
+        CombatSystem.SpellCombatResult result = new CombatSystem(new Random(1)).castSpell(
+                magic, MagicSystem.Skill.WIND_SPIRIT,
+                new CombatSystem.Fighter("caster", caster, 0, 0),
+                java.util.Collections.singletonList(new CombatSystem.Fighter("target", target, 0, 0)),
+                1000, effects);
+
+        assertTrue(result.success);
+        assertEquals(48, result.totalDamage);
+        assertEquals(target.maxHealth() - 48, target.getCurrentHealth());
+    }
+
     @Test public void invalidSimulationTimeDoesNotConsumeRandomOrApplyAttack() {
         RpgCharacter attacker = new RpgCharacter();
         RpgCharacter defender = new RpgCharacter();
