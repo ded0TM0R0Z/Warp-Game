@@ -297,8 +297,9 @@ final class RpgPlaySession {
                 + "\nАТК " + (c.physicalDamage() + profile.getEquipment().getAttackBonus())
                 + "   ЗАЩ " + (c.armor() + profile.getEquipment().getDefenseBonus())
                 + "   ЦЕЛЬ " + target.getCurrentHealth() + "/" + target.maxHealth()
+                + "\nОЧКИ " + c.getUnspentAttributePoints() + " / " + c.getUnspentSkillPoints()
                 + (profile.getStatusEffects().has(c, StatusEffectSystem.Type.FOCUS, now())
-                    ? "\nФОКУС АКТИВЕН" : "");
+                    ? "   ФОКУС" : "");
     }
 
     String lastMessage() {
