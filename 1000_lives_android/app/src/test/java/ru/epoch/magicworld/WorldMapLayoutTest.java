@@ -56,4 +56,22 @@ public class WorldMapLayoutTest {
             assertTrue(!WorldMapLayout.isWaterWorld(x[i], z[i]));
         }
     }
+
+    @Test
+    public void mountainTerrainRisesClearlyAboveThePlains() {
+        float mountain = WorldMapLayout.terrainHeight(
+            WorldMapLayout.worldXFromPixel(814f), WorldMapLayout.worldZFromPixel(13f));
+        float plain = WorldMapLayout.terrainHeight(
+            WorldMapLayout.worldXFromPixel(500f), WorldMapLayout.worldZFromPixel(320f));
+        assertTrue(mountain > plain + 12f);
+    }
+
+    @Test
+    public void riverbedIsLowerThanItsDryBank() {
+        float water = WorldMapLayout.terrainHeight(
+            WorldMapLayout.worldXFromPixel(520f), WorldMapLayout.worldZFromPixel(365f));
+        float bank = WorldMapLayout.terrainHeight(
+            WorldMapLayout.worldXFromPixel(520f), WorldMapLayout.worldZFromPixel(380f));
+        assertTrue(bank > water + 0.4f);
+    }
 }

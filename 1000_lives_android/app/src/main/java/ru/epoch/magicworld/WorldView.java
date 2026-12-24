@@ -1,8 +1,6 @@
 package ru.epoch.magicworld;
 
 import android.content.Context;
-import android.graphics.Bitmap;
-import android.opengl.GLUtils;
 import android.content.SharedPreferences;
 import android.opengl.GLES20;
 import android.opengl.GLSurfaceView;
@@ -74,15 +72,13 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private Mesh ring;
     private Mesh ground;
     private Mesh riverWater;
-    private int mapProgram;
-    private int mapTexture;
-    private int mapPositionLocation;
-    private int mapTexCoordLocation;
-    private int mapMatrixLocation;
-    private int mapSamplerLocation;
-    private FloatBuffer mapVertexBuffer;
-    private FloatBuffer mapTexCoordBuffer;
-    private int mapVertexCount;
+    private Mesh shoreMesh;
+    private Mesh waterMesh;
+    private Mesh grassMesh;
+    private FloatBuffer batchVertices;
+    private FloatBuffer batchColors;
+    private int batchVertexCount;
+    private static final int MAX_BATCH_VERTICES = 950000;
     private boolean legacyMapCoordinates;
 
     private int program;
@@ -104,13 +100,14 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private float cameraX = 0f;
     private float cameraZ = 0f;
     private float cameraYaw = 0f;
-    private float cameraPitch = 1.10f;
-    private float cameraDistance = 160f;
+    private float cameraPitch = 0.82f;
+    private float cameraDistance = 176f;
     private float downX, downY, lastX, lastY;
     private float pinchDistance = 0f;
     private float twoFingerAngle = 0f;
     private boolean touchMoved = false;
     private long lastFrameNs = 0L;
+    private float simulationAccumulator = 0f;
     private long lastNotifyNs = 0L;
     private String eventText = "Сто жителей начинают жизнь в нетронутом мире.";
     private int nextAgentId = 100;
@@ -162,6 +159,20 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     public void togglePause() {
         paused = !paused;
         notifyListener();
+    }
+
+    public void zoomIn() {
+        cameraDistance = Math.max(42f, cameraDistance * 0.84f);
+        requestRender();
+    }
+
+    public void zoomOut() {
+        cameraDistance = Math.min(420f, cameraDistance * 1.19f);
+        requestRender();
+    }
+
+    public int getZoomPercent() {
+        return Math.max(40, Math.min(400, Math.round(17600f / Math.max(42f, cameraDistance))));
     }
 
     public void cycleSpeed() {
@@ -221,8 +232,8 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
  cameraX=prefs.getFloat("cameraX",0f);
  cameraZ=prefs.getFloat("cameraZ",0f);
  cameraYaw=prefs.getFloat("cameraYaw",0f);
- cameraDistance=Math.max(18f,Math.min(420f,prefs.getFloat("cameraDistance",160f)));
- if(legacyMapCoordinates){if(savedVersion==0){cameraX=WorldMapLayout.worldXFromPixel(480f);cameraZ=WorldMapLayout.worldZFromPixel(450f);}else{cameraZ*=0.5625f;}cameraDistance=160f;}
+ cameraDistance=Math.max(42f,Math.min(420f,prefs.getFloat("cameraDistance",176f)));
+ if(legacyMapCoordinates){if(savedVersion==0){cameraX=WorldMapLayout.worldXFromPixel(480f);cameraZ=WorldMapLayout.worldZFromPixel(450f);}else{cameraZ*=0.5625f;}cameraDistance=176f;}
  if(savedVersion<4){
   day=1L;population=100;
   prefs.edit().putInt("worldVersion",4).putLong("day",day).putInt("population",population).apply();
@@ -299,7 +310,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
  Random r=new Random(44221L);
  for(int i=0;i<treeData.length;i++){
   treeData[i][0]=0f;treeData[i][1]=0f;treeData[i][2]=0f;treeData[i][3]=0f;treeData[i][4]=0f;
-  if(i>=230)continue;
+  if(i>=270)continue;
   float x=0f,z=0f;boolean found=false;
   for(int tries=0;tries<1800&&!found;tries++){
    float px=r.nextFloat()*WorldMapLayout.PIXEL_WIDTH,py=r.nextFloat()*WorldMapLayout.PIXEL_HEIGHT;
@@ -308,7 +319,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
    found=true;
   }
   if(!found)continue;
-  treeData[i][0]=x;treeData[i][1]=z;treeData[i][2]=0.78f+r.nextFloat()*0.92f;
+  treeData[i][0]=x;treeData[i][1]=z;treeData[i][2]=0.92f+r.nextFloat()*0.55f;
   treeData[i][3]=8f+r.nextFloat()*10f;treeData[i][4]=treeData[i][3];
  }
  String savedTrees=prefs.getString("treeAmounts","");
@@ -344,7 +355,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
 
     private void buildObstacleGrid() {
  for(int x=0;x<obstacleGrid.length;x++)for(int z=0;z<obstacleGrid[x].length;z++)obstacleGrid[x][z].clear();
- for(float[] t:treeData)if(t[3]>0f&&t[4]>=0.8f)addObstacle(t[0],t[1],0.28f);
+ for(float[] t:treeData)if(t[3]>0f&&t[4]>=0.8f)addObstacle(t[0],t[1],0.34f);
  for(float[] r:rockData)if(r[2]>0f)addObstacle(r[0],r[1],0.82f);
 }
 
@@ -446,37 +457,31 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private float terrainHeight(float x,float z){return WorldMapLayout.terrainHeight(x,z);}
 
     private float[] terrainColor(float x, float z, float height, float riverDistance) {
-        float variation = valueNoise(x * 0.12f, z * 0.12f) * 0.035f;
-        float r, g, b;
         BiomeMap.Biome biome = biomeAt(x, z);
+        float r, g, b;
         switch (biome) {
             case MOUNTAINS:
-                r = 0.43f; g = 0.45f; b = 0.43f;
+                if (height > 22f) { r=0.69f; g=0.70f; b=0.67f; }
+                else if (height > 11f) { r=0.43f; g=0.44f; b=0.42f; }
+                else { r=0.39f; g=0.37f; b=0.31f; }
                 break;
-            case FOREST:
-                r = 0.20f; g = 0.34f; b = 0.20f;
-                break;
-            case SWAMP:
-                r = 0.30f; g = 0.37f; b = 0.26f;
-                break;
-            case RIVERBANK:
-                r = 0.43f; g = 0.39f; b = 0.27f;
-                break;
-            case PLAINS:
-            default:
-                r = 0.32f; g = 0.46f; b = 0.27f;
-                break;
+            case FOREST: r=0.20f; g=0.34f; b=0.19f; break;
+            case SWAMP: r=0.25f; g=0.34f; b=0.23f; break;
+            case RIVERBANK: r=0.55f; g=0.48f; b=0.32f; break;
+            default: r=0.36f; g=0.49f; b=0.27f; break;
         }
-        if (height > 18f && biome == BiomeMap.Biome.MOUNTAINS) {
-            r = 0.55f; g = 0.56f; b = 0.54f;
+        float noise=(float)Math.sin(x*0.43f+z*0.31f)*(float)Math.sin(z*0.37f-x*0.21f);
+        float shade=0.97f+noise*0.055f-Math.max(0f,height)*0.003f;
+        float slopeX=WorldMapLayout.terrainHeight(x+2f,z)-WorldMapLayout.terrainHeight(x-2f,z);
+        float slopeZ=WorldMapLayout.terrainHeight(x,z+2f)-WorldMapLayout.terrainHeight(x,z-2f);
+        shade += -slopeX*0.022f+slopeZ*0.017f;
+        shade=Math.max(0.66f,Math.min(1.20f,shade));
+        if(biome==BiomeMap.Biome.MOUNTAINS&&height>22f){
+            float cap=Math.min(0.18f,(height-22f)*0.018f);
+            r=Math.min(1f,r+cap);g=Math.min(1f,g+cap);b=Math.min(1f,b+cap);
         }
-        float shade = Math.max(0.72f, Math.min(1.13f, 0.94f + variation - height * 0.004f));
-        return new float[] {
-            Math.max(0f, Math.min(1f, r * shade)),
-            Math.max(0f, Math.min(1f, g * shade)),
-            Math.max(0f, Math.min(1f, b * shade)),
-            1f
-        };
+        return new float[]{Math.max(0f,Math.min(1f,r*shade)),
+            Math.max(0f,Math.min(1f,g*shade)),Math.max(0f,Math.min(1f,b*shade)),1f};
     }
 
     private void setTravelDecisionWindow(Agent a) {
@@ -1382,8 +1387,233 @@ private int bestFoodNode(Agent a) {
 
 
     @Override
+    private void addColoredVertex(ArrayList<Float> vertices, ArrayList<Float> colors,
+                                  float x, float y, float z, int color) {
+        vertices.add(x); vertices.add(y); vertices.add(z);
+        colors.add(((color >> 16) & 255) / 255f);
+        colors.add(((color >> 8) & 255) / 255f);
+        colors.add((color & 255) / 255f);
+        colors.add(((color >>> 24) & 255) / 255f);
+    }
+
+    private void addColoredQuad(ArrayList<Float> vertices, ArrayList<Float> colors,
+                                float[] a, float[] b, float[] c, float[] d, int color) {
+        addColoredVertex(vertices, colors, a[0], a[1], a[2], color);
+        addColoredVertex(vertices, colors, b[0], b[1], b[2], color);
+        addColoredVertex(vertices, colors, c[0], c[1], c[2], color);
+        addColoredVertex(vertices, colors, a[0], a[1], a[2], color);
+        addColoredVertex(vertices, colors, c[0], c[1], c[2], color);
+        addColoredVertex(vertices, colors, d[0], d[1], d[2], color);
+    }
+
+    private Mesh buildColoredMesh(ArrayList<Float> vertices, ArrayList<Float> colors) {
+        float[] v = new float[vertices.size()];
+        float[] c = new float[colors.size()];
+        for (int i = 0; i < v.length; i++) v[i] = vertices.get(i);
+        for (int i = 0; i < c.length; i++) c[i] = colors.get(i);
+        return mesh(v, c);
+    }
+
+    private ArrayList<float[]> smoothRiverLine(float[][] line) {
+        ArrayList<float[]> points = new ArrayList<>();
+        if (line.length < 2) return points;
+        for (int i = 0; i < line.length - 1; i++) {
+            float[] p0 = line[Math.max(0, i - 1)];
+            float[] p1 = line[i];
+            float[] p2 = line[i + 1];
+            float[] p3 = line[Math.min(line.length - 1, i + 2)];
+            for (int step = 0; step < 4; step++) {
+                float t = step / 4f, t2 = t*t, t3 = t2*t;
+                float px = 0.5f*((2f*p1[0])+(-p0[0]+p2[0])*t
+                    +(2f*p0[0]-5f*p1[0]+4f*p2[0]-p3[0])*t2
+                    +(-p0[0]+3f*p1[0]-3f*p2[0]+p3[0])*t3);
+                float py = 0.5f*((2f*p1[1])+(-p0[1]+p2[1])*t
+                    +(2f*p0[1]-5f*p1[1]+4f*p2[1]-p3[1])*t2
+                    +(-p0[1]+3f*p1[1]-3f*p2[1]+p3[1])*t3);
+                points.add(new float[]{WorldMapLayout.worldXFromPixel(px),WorldMapLayout.worldZFromPixel(py)});
+            }
+        }
+        float[] last=line[line.length-1];
+        points.add(new float[]{WorldMapLayout.worldXFromPixel(last[0]),WorldMapLayout.worldZFromPixel(last[1])});
+        return points;
+    }
+
+    private Mesh createGrassMesh() {
+        ArrayList<Float> vertices = new ArrayList<>();
+        ArrayList<Float> colors = new ArrayList<>();
+        Random grassRandom = new Random(55319L);
+        int clumps = 0;
+        for (int attempt = 0; attempt < 9000 && clumps < 440; attempt++) {
+            float px = grassRandom.nextFloat() * WorldMapLayout.PIXEL_WIDTH;
+            float py = grassRandom.nextFloat() * WorldMapLayout.PIXEL_HEIGHT;
+            float x = WorldMapLayout.worldXFromPixel(px);
+            float z = WorldMapLayout.worldZFromPixel(py);
+            if (WorldMapLayout.biomeAtWorld(x, z) != BiomeMap.Biome.PLAINS) continue;
+            if (WorldMapLayout.isWaterWorld(x, z) ||
+                WorldMapLayout.isBerryFieldWorld(x, z) || nearTree(x, z, 2.5f)) continue;
+            float base = terrainHeight(x, z);
+            for (int blade = 0; blade < 3; blade++) {
+                float angle = grassRandom.nextFloat() * (float)(Math.PI * 2.0);
+                float dx = (float)Math.cos(angle), dz = (float)Math.sin(angle);
+                float sideX = -dz, sideZ = dx;
+                float width = 0.055f + grassRandom.nextFloat() * 0.055f;
+                float height = 0.22f + grassRandom.nextFloat() * 0.30f;
+                float lean = 0.06f + grassRandom.nextFloat() * 0.10f;
+                float lx = x - sideX * width;
+                float lz = z - sideZ * width;
+                float rx = x + sideX * width;
+                float rz = z + sideZ * width;
+                float tipX = x + dx * lean + sideX * (grassRandom.nextFloat() - 0.5f) * width;
+                float tipZ = z + dz * lean + sideZ * (grassRandom.nextFloat() - 0.5f) * width;
+                int color = blade == 0 ? 0xff557d3d : blade == 1 ? 0xff739448 : 0xff8ca657;
+                addColoredVertex(vertices, colors, lx, base, lz, color);
+                addColoredVertex(vertices, colors, rx, base, rz, color);
+                addColoredVertex(vertices, colors, tipX, base + height, tipZ, color);
+                addColoredVertex(vertices, colors, tipX, base + height, tipZ, color);
+                addColoredVertex(vertices, colors, rx, base, rz, color);
+                addColoredVertex(vertices, colors, lx, base, lz, color);
+            }
+            if (clumps % 11 == 0) {
+                float flowerX = x + (grassRandom.nextFloat() - 0.5f) * 0.28f;
+                float flowerZ = z + (grassRandom.nextFloat() - 0.5f) * 0.28f;
+                int flower = clumps % 22 == 0 ? 0xffe6d18b : 0xffd5a5bd;
+                addColoredVertex(vertices, colors, flowerX-0.045f, base+0.12f, flowerZ, flower);
+                addColoredVertex(vertices, colors, flowerX+0.045f, base+0.12f, flowerZ, flower);
+                addColoredVertex(vertices, colors, flowerX, base+0.20f, flowerZ+0.015f, flower);
+                addColoredVertex(vertices, colors, flowerX, base+0.20f, flowerZ+0.015f, flower);
+                addColoredVertex(vertices, colors, flowerX+0.045f, base+0.12f, flowerZ, flower);
+                addColoredVertex(vertices, colors, flowerX-0.045f, base+0.12f, flowerZ, flower);
+            }
+            clumps++;
+        }
+        return buildColoredMesh(vertices, colors);
+    }
+
+    private Mesh createShoreMesh() {
+        ArrayList<Float> vertices=new ArrayList<>(), colors=new ArrayList<>();
+        final float inner=4.15f, outer=6.35f;
+        for(float[][] line:WorldMapLayout.RIVER_LINES) {
+            ArrayList<float[]> points=smoothRiverLine(line);
+            for(int i=0;i<points.size()-1;i++) {
+                float[] p0=points.get(i),p1=points.get(i+1);
+                float dx=p1[0]-p0[0],dz=p1[1]-p0[1];
+                float len=Math.max(0.001f,(float)Math.sqrt(dx*dx+dz*dz));
+                float nx=-dz/len,nz=dx/len;
+                for(int side:new int[]{-1,1}) {
+                    float sign=side;
+                    float[] a={p0[0]+nx*inner*sign,-0.28f,p0[1]+nz*inner*sign};
+                    float[] b={p0[0]+nx*outer*sign,-0.16f,p0[1]+nz*outer*sign};
+                    float[] c={p1[0]+nx*outer*sign,-0.16f,p1[1]+nz*outer*sign};
+                    float[] d={p1[0]+nx*inner*sign,-0.28f,p1[1]+nz*inner*sign};
+                    addColoredQuad(vertices,colors,a,b,c,d,0xffbda875);
+                }
+            }
+        }
+        for(float[] lake:WorldMapLayout.LAKES) {
+            float cx=WorldMapLayout.worldXFromPixel(lake[0]);
+            float cz=WorldMapLayout.worldZFromPixel(lake[1]);
+            float rx=lake[2]*0.5f,rz=lake[3]*0.5f;
+            for(int i=0;i<48;i++) {
+                double a0=Math.PI*2.0*i/48.0,a1=Math.PI*2.0*(i+1)/48.0;
+                float w0=1f+0.035f*(float)Math.sin(i*2.7f);
+                float w1=1f+0.035f*(float)Math.sin((i+1)*2.7f);
+                float[] p0={cx+(float)Math.cos(a0)*(rx-0.8f)*w0,-0.20f,cz+(float)Math.sin(a0)*(rz-0.8f)*w0};
+                float[] p1={cx+(float)Math.cos(a1)*(rx-0.8f)*w1,-0.20f,cz+(float)Math.sin(a1)*(rz-0.8f)*w1};
+                float[] o0={cx+(float)Math.cos(a0)*(rx+2.6f)*w0,-0.12f,cz+(float)Math.sin(a0)*(rz+2.6f)*w0};
+                float[] o1={cx+(float)Math.cos(a1)*(rx+2.6f)*w1,-0.12f,cz+(float)Math.sin(a1)*(rz+2.6f)*w1};
+                addColoredQuad(vertices,colors,p0,o0,o1,p1,0xffbda875);
+            }
+        }
+        return buildColoredMesh(vertices,colors);
+    }
+
+    private Mesh createWaterMesh() {
+        ArrayList<Float> vertices=new ArrayList<>(),colors=new ArrayList<>();
+        final float halfWidth=4.05f;
+        for(float[][] line:WorldMapLayout.RIVER_LINES) {
+            ArrayList<float[]> points=smoothRiverLine(line);
+            for(int i=0;i<points.size()-1;i++) {
+                float[] p0=points.get(i),p1=points.get(i+1);
+                float dx=p1[0]-p0[0],dz=p1[1]-p0[1];
+                float len=Math.max(0.001f,(float)Math.sqrt(dx*dx+dz*dz));
+                float nx=-dz/len,nz=dx/len;
+                float[] a={p0[0]+nx*halfWidth,-0.36f,p0[1]+nz*halfWidth};
+                float[] b={p0[0]-nx*halfWidth,-0.36f,p0[1]-nz*halfWidth};
+                float[] c={p1[0]-nx*halfWidth,-0.36f,p1[1]-nz*halfWidth};
+                float[] d={p1[0]+nx*halfWidth,-0.36f,p1[1]+nz*halfWidth};
+                addColoredQuad(vertices,colors,a,b,c,d,(i%3==0)?0xff367fa3:0xff3d88ab);
+            }
+        }
+        for(float[] lake:WorldMapLayout.LAKES) {
+            float cx=WorldMapLayout.worldXFromPixel(lake[0]);
+            float cz=WorldMapLayout.worldZFromPixel(lake[1]);
+            float rx=lake[2]*0.5f-1.2f,rz=lake[3]*0.5f-1.2f;
+            for(int i=0;i<48;i++) {
+                double a0=Math.PI*2.0*i/48.0,a1=Math.PI*2.0*(i+1)/48.0;
+                float w0=1f+0.045f*(float)Math.sin(i*2.1f);
+                float w1=1f+0.045f*(float)Math.sin((i+1)*2.1f);
+                addColoredVertex(vertices,colors,cx,-0.38f,cz,0xff2f779b);
+                addColoredVertex(vertices,colors,cx+(float)Math.cos(a0)*rx*w0,-0.38f,
+                    cz+(float)Math.sin(a0)*rz*w0,0xff3b89ab);
+                addColoredVertex(vertices,colors,cx+(float)Math.cos(a1)*rx*w1,-0.38f,
+                    cz+(float)Math.sin(a1)*rz*w1,0xff3b89ab);
+            }
+        }
+        return buildColoredMesh(vertices,colors);
+    }
+
+    private void beginBatch() {
+        if(batchVertices!=null)batchVertices.clear();
+        if(batchColors!=null)batchColors.clear();
+        batchVertexCount=0;
+    }
+
+    private void flushBatch() {
+        if(batchVertices==null||batchVertexCount==0||program==0)return;
+        batchVertices.position(0);
+        batchColors.position(0);
+        GLES20.glUseProgram(program);
+        GLES20.glUniformMatrix4fv(matrixLocation,1,false,viewProjection,0);
+        GLES20.glUniform1f(vertexColorFlagLocation,1f);
+        GLES20.glEnableVertexAttribArray(positionLocation);
+        GLES20.glVertexAttribPointer(positionLocation,3,GLES20.GL_FLOAT,false,12,batchVertices);
+        GLES20.glEnableVertexAttribArray(colorAttributeLocation);
+        GLES20.glVertexAttribPointer(colorAttributeLocation,4,GLES20.GL_FLOAT,false,16,batchColors);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES,0,batchVertexCount);
+        GLES20.glDisableVertexAttribArray(positionLocation);
+        GLES20.glDisableVertexAttribArray(colorAttributeLocation);
+        batchVertices.clear();batchColors.clear();batchVertexCount=0;
+    }
+
+    private void queueDraw(Mesh mesh,int color,float x,float y,float z,
+                           float sx,float sy,float sz,float rotationY) {
+        if(mesh==null||mesh.vertices==null||batchVertices==null)return;
+        if(batchVertexCount+mesh.vertexCount>MAX_BATCH_VERTICES)flushBatch();
+        if(mesh.vertexCount>MAX_BATCH_VERTICES)return;
+        float radians=(float)Math.toRadians(rotationY);
+        float cos=(float)Math.cos(radians),sin=(float)Math.sin(radians);
+        mesh.vertices.position(0);
+        if(mesh.colors!=null)mesh.colors.position(0);
+        float cr=((color>>16)&255)/255f,cg=((color>>8)&255)/255f;
+        float cb=(color&255)/255f,ca=((color>>>24)&255)/255f;
+        for(int i=0;i<mesh.vertexCount;i++) {
+            float vx=mesh.vertices.get(),vy=mesh.vertices.get(),vz=mesh.vertices.get();
+            float rx=vx*sx,rz=vz*sz;
+            batchVertices.put(x+rx*cos+rz*sin);
+            batchVertices.put(y+vy*sy);
+            batchVertices.put(z-rx*sin+rz*cos);
+            if(mesh.colors!=null) {
+                batchColors.put(mesh.colors.get());batchColors.put(mesh.colors.get());
+                batchColors.put(mesh.colors.get());batchColors.put(mesh.colors.get());
+            } else {
+                batchColors.put(cr);batchColors.put(cg);batchColors.put(cb);batchColors.put(ca);
+            }
+        }
+        batchVertexCount+=mesh.vertexCount;
+    }
+
     public void onSurfaceCreated(GL10 unused, EGLConfig config) {
-        GLES20.glClearColor(0.055f, 0.085f, 0.105f, 1f);
+        GLES20.glClearColor(0.055f, 0.075f, 0.085f, 1f);
         GLES20.glEnable(GLES20.GL_DEPTH_TEST);
         GLES20.glDepthFunc(GLES20.GL_LEQUAL);
         GLES20.glEnable(GLES20.GL_BLEND);
@@ -1395,18 +1625,19 @@ private int bestFoodNode(Agent a) {
         colorAttributeLocation = GLES20.glGetAttribLocation(program, "aColor");
         vertexColorFlagLocation = GLES20.glGetUniformLocation(program, "uUseVertexColor");
         cube = createCube();
-        sphere = createSphere(12, 16);
-        cone = createCone(16);
-        cylinder = createCylinder(14);
-        ring = createRing(36);
-
-        mapProgram = createMapTextureProgram();
-        mapPositionLocation = GLES20.glGetAttribLocation(mapProgram, "aPosition");
-        mapTexCoordLocation = GLES20.glGetAttribLocation(mapProgram, "aTexCoord");
-        mapMatrixLocation = GLES20.glGetUniformLocation(mapProgram, "uMVP");
-        mapSamplerLocation = GLES20.glGetUniformLocation(mapProgram, "uTexture");
-        createMapSurface(192);
-        uploadWorldMapTexture();
+        sphere = createSphere(6, 8);
+        cone = createCone(12);
+        cylinder = createCylinder(10);
+        ring = createRing(28);
+        ground = createGround(MAP_HALF_X, MAP_HALF_Z, 144);
+        grassMesh = createGrassMesh();
+        shoreMesh = createShoreMesh();
+        waterMesh = createWaterMesh();
+        batchVertices = ByteBuffer.allocateDirect(MAX_BATCH_VERTICES * 3 * 4)
+            .order(ByteOrder.nativeOrder()).asFloatBuffer();
+        batchColors = ByteBuffer.allocateDirect(MAX_BATCH_VERTICES * 4 * 4)
+            .order(ByteOrder.nativeOrder()).asFloatBuffer();
+        batchVertexCount = 0;
         lastFrameNs = System.nanoTime();
     }
 
@@ -1415,7 +1646,7 @@ private int bestFoodNode(Agent a) {
         width = Math.max(1, w);
         height = Math.max(1, h);
         GLES20.glViewport(0, 0, width, height);
-        Matrix.perspectiveM(projection, 0, 46f, (float) width / (float) height, 0.1f, 720f);
+        Matrix.perspectiveM(projection, 0, 43f, (float)width / (float)height, 0.1f, 760f);
     }
 
     @Override
@@ -1423,22 +1654,23 @@ private int bestFoodNode(Agent a) {
         long now = System.nanoTime();
         float dt = Math.min(0.08f, Math.max(0f, (now - lastFrameNs) / 1_000_000_000f));
         lastFrameNs = now;
-
-        if (!paused) updateSimulation(dt);
+        if (!paused) {
+            simulationAccumulator += dt;
+            if (simulationAccumulator >= 0.033f) {
+                float simulationDt = Math.min(0.10f, simulationAccumulator);
+                simulationAccumulator = 0f;
+                updateSimulation(simulationDt);
+            }
+        } else simulationAccumulator = 0f;
 
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
         float horizontal = cameraDistance * (float)Math.cos(cameraPitch);
         float eyeX = cameraX + (float)Math.sin(cameraYaw) * horizontal;
         float eyeY = (float)Math.sin(cameraPitch) * cameraDistance;
         float eyeZ = cameraZ + (float)Math.cos(cameraYaw) * horizontal;
-        Matrix.setLookAtM(view, 0,
-            eyeX, eyeY, eyeZ,
-            cameraX, 0.15f, cameraZ,
-            0f, 1f, 0f);
+        Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ, cameraX, 0.15f, cameraZ, 0f, 1f, 0f);
         Matrix.multiplyMM(viewProjection, 0, projection, 0, view, 0);
-
         drawWorld();
-
         if (now - lastNotifyNs > 900_000_000L) {
             lastNotifyNs = now;
             notifyListener();
@@ -1452,102 +1684,136 @@ private int bestFoodNode(Agent a) {
     }
 
     private void drawWorld() {
-        drawMapTexture();
-        // Terrain colour variation is baked into the high-density ground mesh.
-        // Mountain relief is part of the ground geometry, not overlapping cone props.
-        // A winding river follows the terrain across the enlarged map.
-        // Smooth continuous water ribbon above the carved riverbed.
-        
+        beginBatch();
+        draw(ground,0xffffffff,0f,0f,0f,1f,1f,1f,0f);
+        draw(grassMesh,0xffffffff,0f,0f,0f,1f,1f,1f,0f);
+        draw(shoreMesh,0xffffffff,0f,0f,0f,1f,1f,1f,0f);
+        draw(waterMesh,0xffffffff,0f,0f,0f,1f,1f,1f,0f);
 
-
-
-        // Forests are scattered across the map, leaving natural clearings.
-        for (float[] t : treeData) {
-            if (t[3] <= 0f) continue;
-            float x = t[0];
-            if (!nearCamera(x, t[1])) continue;
-            float z = t[1];
-            float s = t[2];
-            float base = terrainHeight(x, z);
-            float health = Math.max(0f, Math.min(1f, t[4] / Math.max(1f, t[3])));
-            if (health < 0.08f) {
-                draw(cylinder, 0xff62482f, x, base + 0.18f*s, z,
-                    0.22f*s, 0.36f*s, 0.22f*s, 0f);
+        // Independent, layered tree silhouettes make the forest read as a 3D canopy.
+        for(int i=0;i<treeData.length;i++) {
+            float[] tree=treeData[i];
+            if(tree[3]<=0f)continue;
+            float x=tree[0],z=tree[1];
+            if(!nearCamera(x,z))continue;
+            float size=tree[2],base=terrainHeight(x,z);
+            float health=Math.max(0f,Math.min(1f,tree[4]/Math.max(1f,tree[3])));
+            if(health<0.08f) {
+                draw(cylinder,0xff60432d,x,base,z,0.19f*size,0.48f*size,0.19f*size,i*13f);
                 continue;
             }
-            float canopy = 0.62f + health * 0.38f;
-            draw(cylinder, 0xff60462f, x, base, z, 0.15f*s, 1.0f*s, 0.15f*s, 0f);
-            draw(cone, 0xff244f38, x, base + 0.55f*s, z,
-                1.05f*s*canopy, 2.2f*s*canopy, 1.05f*s*canopy, 0f);
-            draw(cone, 0xff34704a, x, base + 1.20f*s, z,
-                0.78f*s*canopy, 1.65f*s*canopy, 0.78f*s*canopy, 0f);
-        }
-
-        // Stones and small rocky outcrops.
-        for (float[] rock : rockData) {
-            if (rock[2] <= 0f) continue;
-            float x = rock[0];
-            if (!nearCamera(x, rock[1])) continue;
-            float z = rock[1];
-            float s = rock[2];
-            draw(sphere, 0xff777b75, x, terrainHeight(x,z) + 0.12f*s,
-                z, 0.48f*s, 0.30f*s, 0.38f*s, (x-z)*3f);
-        }
-
-        // Sparse magical crystal fields, not buildings or settlements.
-        for (int i = 0; i < 12; i++) {
-            float x = WorldMapLayout.worldXFromPixel(824f + (i % 4) * 42f);
-            float z = WorldMapLayout.worldZFromPixel(54f + (i / 4) * 47f);
-            float base = terrainHeight(x,z);
-            draw(cone, 0xff8069b9, x, base, z, 0.38f, 1.25f, 0.38f, i * 17f);
-            draw(cone, 0xffbba5ef, x + 0.30f, base, z + 0.18f,
-                0.22f, 0.78f, 0.22f, i * -13f);
-        }
-
-        // Renewable food groves and mineral outcrops are visible world objects.
-        for (ResourceNode node : foodNodes) {
-            if (node == null || node.amount < 0.3f || !nearCamera(node.x, node.z)) continue;
-            float base = terrainHeight(node.x, node.z);
-            float fullness = node.amount / node.maxAmount;
-            draw(sphere, 0xff315f3a, node.x, base + 0.25f, node.z, 0.58f, 0.34f, 0.52f, 0f);
-            draw(sphere, 0xff427d43, node.x - 0.25f, base + 0.28f, node.z + 0.10f, 0.30f, 0.24f, 0.28f, 0f);
-            draw(sphere, 0xffa53e59, node.x + 0.18f, base + 0.34f + fullness * 0.05f, node.z - 0.12f,
-                0.10f, 0.11f, 0.10f, 0f);
-        }
-        for (ResourceNode node : oreNodes) {
-            if (node == null || node.amount < 0.3f || !nearCamera(node.x, node.z)) continue;
-            float base = terrainHeight(node.x, node.z);
-            draw(cone, 0xff68777b, node.x, base, node.z, 0.62f, 0.85f, 0.56f, node.x * 5f);
-            draw(cone, 0xff9babb0, node.x + 0.34f, base, node.z + 0.12f,
-                0.36f, 0.58f, 0.32f, node.z * 7f);
-        }
-
-        for (Agent a : agents) {
-            if (!nearCamera(a.x, a.z)) continue;
-            drawAgent(a);
-            if ("Рубит дерево".equals(a.state) && a.targetTree >= 0 &&
-                a.targetTree < treeData.length) {
-                float pulse = Math.abs((float)Math.sin(a.animation * 2.4f));
-                float x = treeData[a.targetTree][0] - 0.18f + pulse * 0.24f;
-                float z = treeData[a.targetTree][1] + 0.16f;
-                float y = terrainHeight(x, z) + 0.55f + pulse * 0.18f;
-                draw(sphere, 0xffc28b4d, x, y, z, 0.07f, 0.045f, 0.07f, a.animation * 34f);
-                draw(sphere, 0xffa66d3f, x + 0.18f, y + 0.12f, z - 0.12f,
-                    0.055f, 0.035f, 0.055f, -a.animation * 27f);
-            } else if ("Добывает руду".equals(a.state) && a.targetNode >= 0 &&
-                a.targetNode < oreNodes.length && oreNodes[a.targetNode] != null) {
-                float pulse = Math.abs((float)Math.sin(a.animation * 2.1f));
-                ResourceNode node = oreNodes[a.targetNode];
-                draw(sphere, 0xffaeb9bd, node.x + pulse * 0.32f, terrainHeight(node.x,node.z) + 0.45f,
-                    node.z + 0.18f, 0.065f, 0.055f, 0.065f, a.animation * 43f);
-            } else if ("Собирает".equals(a.state) && a.targetNode >= 0 &&
-                a.targetNode < foodNodes.length && foodNodes[a.targetNode] != null) {
-                ResourceNode node = foodNodes[a.targetNode];
-                float pulse = Math.abs((float)Math.sin(a.animation * 2.7f));
-                draw(sphere, 0xffb64458, node.x + 0.26f, terrainHeight(node.x,node.z) + 0.55f + pulse*0.12f,
-                    node.z - 0.12f, 0.065f, 0.065f, 0.065f, a.animation * 26f);
+            float crown=0.72f+health*0.28f;
+            float treeDx=x-cameraX, treeDz=z-cameraZ;
+            float treeLod=Math.max(42f,cameraDistance*0.42f);
+            if(treeDx*treeDx+treeDz*treeDz>treeLod*treeLod) {
+                draw(cylinder,0xff62452e,x,base,z,0.12f*size,1.45f*size,0.12f*size,i*11f);
+                draw(cone,0xff2b5b3c,x,base+0.65f*size,z,
+                    0.86f*size*crown,2.45f*size*crown,0.86f*size*crown,i*7f);
+                continue;
+            }
+            draw(cylinder,0xff62452e,x,base,z,0.115f*size,1.55f*size,0.115f*size,i*11f);
+            if(i%3==0) {
+                draw(cone,0xff214b35,x,base+0.72f*size,z,0.92f*size*crown,2.10f*size*crown,0.92f*size*crown,i*7f);
+                draw(cone,0xff2d6542,x,base+1.56f*size,z,0.70f*size*crown,1.86f*size*crown,0.70f*size*crown,i*9f);
+                draw(cone,0xff3d7a4c,x,base+2.38f*size,z,0.48f*size*crown,1.42f*size*crown,0.48f*size*crown,i*5f);
+            } else {
+                int lower=(i%3==1)?0xff2d633d:0xff356f43;
+                int upper=(i%3==1)?0xff417f4a:0xff4c8a50;
+                draw(sphere,lower,x,base+2.18f*size,z,0.78f*size*crown,0.88f*size*crown,0.74f*size*crown,0f);
+                draw(sphere,upper,x-0.48f*size,base+1.92f*size,z+0.12f*size,
+                    0.60f*size*crown,0.70f*size*crown,0.62f*size*crown,0f);
+                draw(sphere,lower,x+0.45f*size,base+2.02f*size,z-0.12f*size,
+                    0.62f*size*crown,0.72f*size*crown,0.63f*size*crown,0f);
+                draw(sphere,upper,x+0.04f*size,base+2.72f*size,z+0.02f*size,
+                    0.52f*size*crown,0.62f*size*crown,0.52f*size*crown,0f);
             }
         }
+
+        // Reeds and low wetland plants give swamps a separate silhouette.
+        for(int patch=0;patch<WorldMapLayout.SWAMP_PATCHES.length;patch++) {
+            float[] wet=WorldMapLayout.SWAMP_PATCHES[patch];
+            for(int i=0;i<16;i++) {
+                float px=wet[0]+(float)Math.sin((i+1)*12.37f)*wet[2]*0.72f;
+                float py=wet[1]+(float)Math.cos((i+3)*7.91f)*wet[3]*0.72f;
+                float x=WorldMapLayout.worldXFromPixel(px),z=WorldMapLayout.worldZFromPixel(py);
+                if(WorldMapLayout.isWaterWorld(x,z)||!nearCamera(x,z))continue;
+                float base=terrainHeight(x,z),h=0.45f+(i%4)*0.12f;
+                draw(cylinder,0xff625d37,x,base,z,0.035f,h,0.035f,i*17f);
+                draw(cone,0xff78864b,x,base+h*0.72f,z,0.075f,0.22f,0.075f,i*21f);
+            }
+        }
+
+        // Mountain scree and boulders sit on the sloped rock faces.
+        for(int i=0;i<rockData.length;i++) {
+            float[] rock=rockData[i];
+            if(rock[2]<=0f)continue;
+            float x=rock[0],z=rock[1];
+            if(!nearCamera(x,z))continue;
+            float size=rock[2],base=terrainHeight(x,z);
+            int stone=(i%3==0)?0xff777b78:(i%3==1)?0xff88877e:0xff686d6b;
+            draw(sphere,stone,x,base+0.16f*size,z,0.52f*size,0.34f*size,0.46f*size,(x-z)*3f);
+            if(i%4==0)draw(sphere,0xff96958b,x+0.40f*size,base+0.12f*size,z+0.22f*size,
+                0.30f*size,0.22f*size,0.28f*size,(z+x)*2f);
+        }
+
+        for(int i=0;i<12;i++) {
+            float x=WorldMapLayout.worldXFromPixel(824f+(i%4)*42f);
+            float z=WorldMapLayout.worldZFromPixel(54f+(i/4)*47f);
+            float base=terrainHeight(x,z);
+            draw(cone,0xff657b83,x,base,z,0.38f,0.90f,0.35f,i*19f);
+            draw(cone,0xffa4c2c8,x+0.27f,base,z+0.12f,0.20f,0.64f,0.19f,i*-13f);
+        }
+
+        for(int i=0;i<foodNodes.length;i++) {
+            ResourceNode node=foodNodes[i];
+            if(node==null||node.maxAmount<=0f||node.amount<0.3f||!nearCamera(node.x,node.z))continue;
+            float base=terrainHeight(node.x,node.z);
+            float fullness=node.amount/node.maxAmount;
+            draw(sphere,0xff315f3b,node.x,base+0.23f,node.z,0.55f,0.32f,0.48f,0f);
+            draw(sphere,0xff477d42,node.x-0.23f,base+0.28f,node.z+0.08f,0.31f,0.23f,0.29f,0f);
+            draw(sphere,0xffa64059,node.x+0.18f,base+0.35f+fullness*0.04f,node.z-0.12f,0.10f,0.11f,0.10f,0f);
+        }
+        for(int i=0;i<oreNodes.length;i++) {
+            ResourceNode node=oreNodes[i];
+            if(node==null||node.maxAmount<=0f||node.amount<0.3f||!nearCamera(node.x,node.z))continue;
+            float base=terrainHeight(node.x,node.z);
+            draw(cone,0xff687c80,node.x,base,node.z,0.52f,0.72f,0.48f,i*17f);
+            draw(cone,0xffa0b7bc,node.x+0.28f,base,node.z+0.08f,0.28f,0.50f,0.25f,i*23f);
+        }
+
+        float lodDistance=Math.max(14f,cameraDistance*0.10f);
+        float lodDistance2=lodDistance*lodDistance;
+        for(Agent a:agents) {
+            if(!nearCamera(a.x,a.z))continue;
+            float dx=a.x-cameraX,dz=a.z-cameraZ;
+            if(a.id!=selected&&dx*dx+dz*dz>lodDistance2)drawSimpleAgent(a);
+            else drawAgent(a);
+            if("Рубит дерево".equals(a.state)&&a.targetTree>=0&&a.targetTree<treeData.length) {
+                float pulse=Math.abs((float)Math.sin(a.animation*2.4f));
+                float x=treeData[a.targetTree][0]-0.18f+pulse*0.24f,z=treeData[a.targetTree][1]+0.16f;
+                float y=terrainHeight(x,z)+0.55f+pulse*0.18f;
+                draw(sphere,0xffc28b4d,x,y,z,0.07f,0.045f,0.07f,a.animation*34f);
+                draw(sphere,0xffa66d3f,x+0.18f,y+0.12f,z-0.12f,0.055f,0.035f,0.055f,-a.animation*27f);
+            } else if("Добывает руду".equals(a.state)&&a.targetNode>=0&&a.targetNode<oreNodes.length&&oreNodes[a.targetNode]!=null) {
+                float pulse=Math.abs((float)Math.sin(a.animation*2.1f));
+                ResourceNode node=oreNodes[a.targetNode];
+                draw(sphere,0xffaeb9bd,node.x+pulse*0.32f,terrainHeight(node.x,node.z)+0.45f,
+                    node.z+0.18f,0.065f,0.055f,0.065f,a.animation*43f);
+            } else if("Собирает".equals(a.state)&&a.targetNode>=0&&a.targetNode<foodNodes.length&&foodNodes[a.targetNode]!=null) {
+                ResourceNode node=foodNodes[a.targetNode];
+                float pulse=Math.abs((float)Math.sin(a.animation*2.7f));
+                draw(sphere,0xffb64458,node.x+0.26f,terrainHeight(node.x,node.z)+0.55f+pulse*0.12f,
+                    node.z-0.12f,0.065f,0.065f,0.065f,a.animation*26f);
+            }
+        }
+        flushBatch();
+    }
+
+    private void drawSimpleAgent(Agent a) {
+        float base=terrainHeight(a.x,a.z),h=a.stature*0.84f;
+        draw(cylinder,RACE_COLORS[a.race],a.x,base+0.12f*h,a.z,
+            0.16f,0.70f*h,0.16f,(float)Math.toDegrees(a.facing));
+        draw(sphere,a.skin,a.x,base+0.86f*h,a.z,0.14f*h,0.15f*h,0.14f*h,0f);
     }
 
     private void drawAgent(Agent a) {
@@ -1556,8 +1822,8 @@ private int bestFoodNode(Agent a) {
         boolean walking = !isActionState(a.state);
         float stride = walking ? (float)Math.sin(phase) * 0.22f : 0f;
         float bob = walking ? Math.abs((float)Math.sin(phase)) * 0.035f : 0f;
-        float h = a.stature;
-        float w = a.build;
+        float h = a.stature * 0.84f;
+        float w = a.build * 0.86f;
         float yaw = (float)Math.toDegrees(a.facing);
         int clothes = RACE_COLORS[a.race];
         int trim = (clothes & 0xff000000) | (((clothes >> 16) & 255) * 3 / 4 << 16)
@@ -1708,133 +1974,21 @@ private int bestFoodNode(Agent a) {
             len, 0.035f, thickness, angle);
     }
 
-    private void createMapSurface(int segments) {
-        int grid = segments + 1;
-        float[] points = new float[grid * grid * 3];
-        float[] tex = new float[grid * grid * 2];
-        for (int z = 0; z <= segments; z++) {
-            for (int x = 0; x <= segments; x++) {
-                float wx = -MAP_HALF_X + 2f * MAP_HALF_X * x / segments;
-                float wz = -MAP_HALF_Z + 2f * MAP_HALF_Z * z / segments;
-                int i = z * grid + x;
-                points[i * 3] = wx;
-                points[i * 3 + 1] = terrainHeight(wx, wz);
-                points[i * 3 + 2] = wz;
-                tex[i * 2] = x / (float)segments;
-                tex[i * 2 + 1] = z / (float)segments;
-            }
-        }
-        float[] vertices = new float[segments * segments * 18];
-        float[] coords = new float[segments * segments * 12];
-        int out = 0;
-        for (int z = 0; z < segments; z++) {
-            for (int x = 0; x < segments; x++) {
-                int a = z * grid + x, b = a + 1, c = a + grid, d = c + 1;
-                out = appendMapVertex(vertices, coords, out, points, tex, a);
-                out = appendMapVertex(vertices, coords, out, points, tex, c);
-                out = appendMapVertex(vertices, coords, out, points, tex, b);
-                out = appendMapVertex(vertices, coords, out, points, tex, b);
-                out = appendMapVertex(vertices, coords, out, points, tex, c);
-                out = appendMapVertex(vertices, coords, out, points, tex, d);
-            }
-        }
-        mapVertexBuffer = directFloatBuffer(vertices);
-        mapTexCoordBuffer = directFloatBuffer(coords);
-        mapVertexCount = vertices.length / 3;
-    }
+    
 
-    private int appendMapVertex(float[] vertices, float[] coords, int out,
-                                float[] points, float[] tex, int source) {
-        System.arraycopy(points, source * 3, vertices, out * 3, 3);
-        System.arraycopy(tex, source * 2, coords, out * 2, 2);
-        return out + 1;
-    }
+    
 
-    private FloatBuffer directFloatBuffer(float[] values) {
-        ByteBuffer bytes = ByteBuffer.allocateDirect(values.length * 4).order(ByteOrder.nativeOrder());
-        FloatBuffer buffer = bytes.asFloatBuffer();
-        buffer.put(values);
-        buffer.position(0);
-        return buffer;
-    }
+    
 
-    private void uploadWorldMapTexture() {
-        Bitmap bitmap = WorldMapTexture.create(1024, 576);
-        int[] textures = new int[1];
-        GLES20.glGenTextures(1, textures, 0);
-        mapTexture = textures[0];
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, mapTexture);
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR);
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR);
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
-        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0);
-        bitmap.recycle();
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0);
-    }
+    
 
-    private void drawMapTexture() {
-        if (mapProgram == 0 || mapTexture == 0 || mapVertexBuffer == null) return;
-        Matrix.setIdentityM(model, 0);
-        Matrix.multiplyMM(mvp, 0, viewProjection, 0, model, 0);
-        GLES20.glUseProgram(mapProgram);
-        GLES20.glUniformMatrix4fv(mapMatrixLocation, 1, false, mvp, 0);
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, mapTexture);
-        GLES20.glUniform1i(mapSamplerLocation, 0);
-        mapVertexBuffer.position(0);
-        mapTexCoordBuffer.position(0);
-        GLES20.glEnableVertexAttribArray(mapPositionLocation);
-        GLES20.glVertexAttribPointer(mapPositionLocation, 3, GLES20.GL_FLOAT, false, 12, mapVertexBuffer);
-        GLES20.glEnableVertexAttribArray(mapTexCoordLocation);
-        GLES20.glVertexAttribPointer(mapTexCoordLocation, 2, GLES20.GL_FLOAT, false, 8, mapTexCoordBuffer);
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, mapVertexCount);
-        GLES20.glDisableVertexAttribArray(mapPositionLocation);
-        GLES20.glDisableVertexAttribArray(mapTexCoordLocation);
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0);
-    }
+    
 
-    private int createMapTextureProgram() {
- String vertex="attribute vec4 aPosition;\n"+"attribute vec2 aTexCoord;\n"+
-  "uniform mat4 uMVP;\n"+"varying vec2 vTexCoord;\n"+
-  "void main(){ gl_Position=uMVP*aPosition; vTexCoord=aTexCoord; }";
- String fragment="precision mediump float;\n"+"uniform sampler2D uTexture;\n"+
-  "varying vec2 vTexCoord;\n"+"void main(){ gl_FragColor=texture2D(uTexture,vTexCoord); }";
- int vs=compileShader(GLES20.GL_VERTEX_SHADER,vertex),fs=compileShader(GLES20.GL_FRAGMENT_SHADER,fragment);
- int p=GLES20.glCreateProgram();GLES20.glAttachShader(p,vs);GLES20.glAttachShader(p,fs);GLES20.glLinkProgram(p);
- int[] status=new int[1];GLES20.glGetProgramiv(p,GLES20.GL_LINK_STATUS,status,0);
- if(status[0]==0){String err=GLES20.glGetProgramInfoLog(p);GLES20.glDeleteProgram(p);throw new RuntimeException("Map texture shader link failed: "+err);}
- GLES20.glDeleteShader(vs);GLES20.glDeleteShader(fs);return p;
-}
+    
 
-    private void draw(Mesh mesh, int color, float x, float y, float z,
-                      float sx, float sy, float sz, float rotationY) {
-        if (mesh == null || program == 0) return;
-        Matrix.setIdentityM(model, 0);
-        Matrix.translateM(model, 0, x, y, z);
-        if (rotationY != 0f) Matrix.rotateM(model, 0, rotationY, 0f, 1f, 0f);
-        Matrix.scaleM(model, 0, sx, sy, sz);
-        Matrix.multiplyMM(mvp, 0, viewProjection, 0, model, 0);
-
-        GLES20.glUseProgram(program);
-        GLES20.glUniformMatrix4fv(matrixLocation, 1, false, mvp, 0);
-        GLES20.glUniform4f(colorLocation,
-            ColorPart.red(color), ColorPart.green(color), ColorPart.blue(color), ColorPart.alpha(color));
-        GLES20.glUniform1f(vertexColorFlagLocation, mesh.colors == null ? 0f : 1f);
-        mesh.vertices.position(0);
-        GLES20.glEnableVertexAttribArray(positionLocation);
-        GLES20.glVertexAttribPointer(positionLocation, 3, GLES20.GL_FLOAT, false, 12, mesh.vertices);
-        if (mesh.colors != null) {
-            mesh.colors.position(0);
-            GLES20.glEnableVertexAttribArray(colorAttributeLocation);
-            GLES20.glVertexAttribPointer(colorAttributeLocation, 4, GLES20.GL_FLOAT, false, 16, mesh.colors);
-        } else {
-            GLES20.glDisableVertexAttribArray(colorAttributeLocation);
-            GLES20.glVertexAttrib4f(colorAttributeLocation, 1f, 1f, 1f, 1f);
-        }
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, mesh.vertexCount);
-        GLES20.glDisableVertexAttribArray(positionLocation);
-        if (mesh.colors != null) GLES20.glDisableVertexAttribArray(colorAttributeLocation);
+    private void draw(Mesh mesh,int color,float x,float y,float z,
+                      float sx,float sy,float sz,float rotationY) {
+        queueDraw(mesh,color,x,y,z,sx,sy,sz,rotationY);
     }
 
     private int createProgram() {
@@ -2268,7 +2422,7 @@ private int bestFoodNode(Agent a) {
                     float nextAngle = pointerAngle(event);
                     if (pinchDistance > 0f && nextDistance > 0f) {
                         cameraDistance *= pinchDistance / nextDistance;
-                        cameraDistance = Math.max(18f, Math.min(420f, cameraDistance));
+                        cameraDistance = Math.max(42f, Math.min(420f, cameraDistance));
                     }
                     float delta = nextAngle - twoFingerAngle;
                     while (delta > Math.PI) delta -= (float)(Math.PI * 2.0);

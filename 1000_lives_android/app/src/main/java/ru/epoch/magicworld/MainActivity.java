@@ -22,6 +22,9 @@ public class MainActivity extends Activity implements WorldView.Listener {
     private TextView selectedView;
     private Button pauseButton;
     private Button speedButton;
+    private Button zoomOutButton;
+    private Button zoomInButton;
+    private TextView zoomLabel;
     private Button selectedToggle;
     private Button infoButton;
     private Button worldMenuButton;
@@ -52,10 +55,29 @@ public class MainActivity extends Activity implements WorldView.Listener {
         controls.setGravity(Gravity.CENTER_VERTICAL);
         pauseButton = makeButton("Пауза");
         speedButton = makeButton("×1");
+        zoomOutButton = makeButton("−");
+        zoomInButton = makeButton("+");
+        zoomOutButton.setTextSize(18);
+        zoomInButton.setTextSize(18);
+        zoomLabel = new TextView(this);
+        zoomLabel.setText("100%");
+        zoomLabel.setTextColor(Color.WHITE);
+        zoomLabel.setTextSize(11);
+        zoomLabel.setGravity(Gravity.CENTER);
+        zoomLabel.setMinWidth(dp(42));
         controls.addView(pauseButton, new LinearLayout.LayoutParams(dp(72), dp(40)));
         LinearLayout.LayoutParams speedParams = new LinearLayout.LayoutParams(dp(58), dp(40));
         speedParams.leftMargin = dp(5);
         controls.addView(speedButton, speedParams);
+        LinearLayout.LayoutParams zoomOutParams = new LinearLayout.LayoutParams(dp(36), dp(40));
+        zoomOutParams.leftMargin = dp(5);
+        controls.addView(zoomOutButton, zoomOutParams);
+        LinearLayout.LayoutParams zoomInParams = new LinearLayout.LayoutParams(dp(36), dp(40));
+        zoomInParams.leftMargin = dp(3);
+        controls.addView(zoomInButton, zoomInParams);
+        LinearLayout.LayoutParams zoomLabelParams = new LinearLayout.LayoutParams(dp(42), dp(40));
+        zoomLabelParams.leftMargin = dp(2);
+        controls.addView(zoomLabel, zoomLabelParams);
         FrameLayout.LayoutParams controlsParams = new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT, dp(42), Gravity.TOP | Gravity.END
         );
@@ -102,6 +124,14 @@ public class MainActivity extends Activity implements WorldView.Listener {
         speedButton.setOnClickListener(v -> {
             world.cycleSpeed();
             speedButton.setText("×" + world.getSpeed());
+        });
+        zoomOutButton.setOnClickListener(v -> {
+            world.zoomOut();
+            zoomLabel.setText(world.getZoomPercent() + "%");
+        });
+        zoomInButton.setOnClickListener(v -> {
+            world.zoomIn();
+            zoomLabel.setText(world.getZoomPercent() + "%");
         });
         worldMenuButton.setOnClickListener(v -> showWorldMenu());
         infoButton.setOnClickListener(v -> showResidentInfo(selectedResidentId));
@@ -381,6 +411,7 @@ public class MainActivity extends Activity implements WorldView.Listener {
             if (pauseButton != null && world != null) {
                 pauseButton.setText(world.isPaused() ? "Продолжить" : "Пауза");
                 speedButton.setText("×" + world.getSpeed());
+                zoomLabel.setText(world.getZoomPercent() + "%");
             }
         });
     }
