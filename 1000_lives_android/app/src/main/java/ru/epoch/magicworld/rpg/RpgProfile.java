@@ -15,9 +15,10 @@ public final class RpgProfile {
     private final StatusEffectSystem statusEffects;
 
     public RpgProfile(String ownerId, int inventorySlots, double inventoryWeightLimit) {
-        if (ownerId == null || ownerId.trim().isEmpty() || ownerId.length() > 128)
+        String stableOwnerId = ownerId == null ? "" : ownerId.trim();
+        if (stableOwnerId.isEmpty() || stableOwnerId.length() > 128)
             throw new IllegalArgumentException("A stable profile owner ID is required");
-        this.ownerId = ownerId;
+        this.ownerId = stableOwnerId;
         character = new RpgCharacter();
         inventory = new Inventory(inventorySlots, inventoryWeightLimit);
         equipment = new Equipment();
