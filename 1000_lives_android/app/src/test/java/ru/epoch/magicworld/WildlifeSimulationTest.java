@@ -119,8 +119,19 @@ public class WildlifeSimulationTest {
             assertEquals("offspring must stay in the mother's herd",
                 wildlife.herdId(motherIndex), wildlife.herdId(i));
             assertTrue("offspring retain a smaller body scale", wildlife.radius(i) < 0.52f);
+            boolean birthRecorded = false;
+            for (WorldHistoryLog.Event event : wildlife.history().snapshot()) {
+                if (event.type == WorldHistoryLog.Type.WILDLIFE_BIRTH
+                    && event.subjectId == wildlife.id(i)
+                    && event.relatedId == wildlife.motherId(i)) {
+                    birthRecorded = true;
+                    break;
+                }
+            }
+            assertTrue("every newborn should be recorded in the world chronicle", birthRecorded);
         }
         assertTrue("successful births should preserve parent links", offspring > 0);
+        assertTrue("wildlife simulation time should advance", wildlife.worldTimeSeconds() > 400L);
     }
 
     @Test
