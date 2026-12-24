@@ -2,7 +2,7 @@ package ru.epoch.magicworld;
 
 /** Accumulates world time independently from real time and supports pausing and speed changes. */
 final class WorldClock {
-    static final float MIN_SPEED = 0f, MAX_SPEED = 8f;
+    static final float MIN_SPEED = 0f, MAX_SPEED = 100f;
     private long worldTimeMs, lastRealtimeMs;
     private float speed = 1f;
 

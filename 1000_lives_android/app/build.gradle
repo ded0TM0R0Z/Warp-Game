@@ -9,8 +9,8 @@ android {
         applicationId 'ru.epoch.magicworld.preview.v07'
         minSdk 23
         targetSdk 35
-        versionCode 76
-        versionName '0.7.6-time-controls-varied-trees'
+        versionCode 77
+        versionName '0.7.7-clean-trees-menu-texture'
     }
 
     compileOptions {

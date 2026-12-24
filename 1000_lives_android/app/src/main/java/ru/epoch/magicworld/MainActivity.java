@@ -28,12 +28,14 @@ public final class MainActivity extends Activity {
     private FrameLayout root;
     private TerrainMapView mapView;
     private LoadingOverlay loadingOverlay;
-    private LinearLayout timeControlsDock;
-    private LinearLayout timeSpeedPanel;
-    private TextView[] timeSpeedOptions;
-    private static final float[] TIME_SPEEDS = {0f, 0.5f, 1f, 2f, 4f, 8f};
+    private LinearLayout menuDock;
+    private LinearLayout menuPanel;
+    private TextView[] speedOptions;
+    private static final float[] TIME_SPEEDS = {
+        0f, 0.5f, 1f, 2f, 4f, 8f, 16f, 32f, 50f, 100f
+    };
     private static final String[] TIME_SPEED_LABELS = {
-        "Пауза", "0,5×", "1×", "2×", "4×", "8×"
+        "ПАУЗА", "0,5×", "1×", "2×", "4×", "8×", "16×", "32×", "50×", "100×"
     };
     private long loadingStartedAt;
     private boolean finishScheduled;
@@ -71,98 +73,113 @@ public final class MainActivity extends Activity {
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
         ));
-        addTimeControls();
+        addMenuControls();
         setContentView(root);
     }
 
-    private void addTimeControls() {
-        timeControlsDock = new LinearLayout(this);
-        timeControlsDock.setOrientation(LinearLayout.HORIZONTAL);
-        timeControlsDock.setGravity(Gravity.CENTER_VERTICAL);
-        timeControlsDock.setVisibility(View.INVISIBLE);
+    private void addMenuControls() {
+        menuDock = new LinearLayout(this);
+        menuDock.setOrientation(LinearLayout.HORIZONTAL);
+        menuDock.setGravity(Gravity.CENTER_VERTICAL);
+        menuDock.setVisibility(View.INVISIBLE);
 
-        timeSpeedPanel = new LinearLayout(this);
-        timeSpeedPanel.setOrientation(LinearLayout.VERTICAL);
-        timeSpeedPanel.setPadding(dp(9), dp(9), dp(9), dp(7));
-        timeSpeedPanel.setBackground(roundedBackground(0xee142019, 0xff48604b));
-        timeSpeedPanel.setVisibility(View.GONE);
-        LinearLayout.LayoutParams panelParams = new LinearLayout.LayoutParams(dp(116),
-            LinearLayout.LayoutParams.WRAP_CONTENT);
+        menuPanel = new LinearLayout(this);
+        menuPanel.setOrientation(LinearLayout.VERTICAL);
+        menuPanel.setPadding(dp(10), dp(10), dp(10), dp(8));
+        menuPanel.setBackground(roundedBackground(0xee142019, 0xff48604b));
+        menuPanel.setVisibility(View.GONE);
+        LinearLayout.LayoutParams panelParams = new LinearLayout.LayoutParams(
+            dp(190), LinearLayout.LayoutParams.WRAP_CONTENT);
         panelParams.rightMargin = dp(7);
-        timeControlsDock.addView(timeSpeedPanel, panelParams);
+        menuDock.addView(menuPanel, panelParams);
 
         TextView heading = new TextView(this);
-        heading.setText("СКОРОСТЬ ВРЕМЕНИ");
-        heading.setTextColor(0xffc5d5c1);
-        heading.setTextSize(10f);
+        heading.setText("МЕНЮ");
+        heading.setTextColor(0xffedf2e8);
+        heading.setTextSize(14f);
         heading.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         heading.setGravity(Gravity.CENTER);
-        heading.setPadding(0, 0, 0, dp(7));
-        timeSpeedPanel.addView(heading, new LinearLayout.LayoutParams(
+        menuPanel.addView(heading, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(28)));
+
+        TextView timeHeading = new TextView(this);
+        timeHeading.setText("СКОРОСТЬ ВРЕМЕНИ");
+        timeHeading.setTextColor(0xffb7c8b3);
+        timeHeading.setTextSize(10f);
+        timeHeading.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        timeHeading.setGravity(Gravity.CENTER);
+        timeHeading.setPadding(0, dp(3), 0, dp(7));
+        menuPanel.addView(timeHeading, new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(25)));
 
-        timeSpeedOptions = new TextView[TIME_SPEEDS.length];
-        for (int i = 0; i < TIME_SPEEDS.length; i++) {
-            final int option = i;
-            TextView speed = new TextView(this);
-            speed.setText(TIME_SPEED_LABELS[i]);
-            speed.setTextSize(13f);
-            speed.setGravity(Gravity.CENTER);
-            speed.setMinHeight(dp(34));
-            speed.setTextColor(0xffe6eee2);
-            speed.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            speed.setBackground(roundedBackground(0xff203027, 0xff354b3c));
-            speed.setOnClickListener(v -> {
-                if (mapView != null) mapView.setTimeSpeed(TIME_SPEEDS[option]);
-                updateTimeSpeedSelection(TIME_SPEEDS[option]);
-            });
-            LinearLayout.LayoutParams optionParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(34));
-            optionParams.bottomMargin = dp(5);
-            timeSpeedPanel.addView(speed, optionParams);
-            timeSpeedOptions[i] = speed;
+        speedOptions = new TextView[TIME_SPEEDS.length];
+        for (int i = 0; i < TIME_SPEEDS.length; i += 2) {
+            LinearLayout optionRow = new LinearLayout(this);
+            optionRow.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(35));
+            rowParams.bottomMargin = dp(5);
+            menuPanel.addView(optionRow, rowParams);
+
+            for (int column = 0; column < 2; column++) {
+                final int option = i + column;
+                if (option >= TIME_SPEEDS.length) break;
+
+                TextView speed = new TextView(this);
+                speed.setText(TIME_SPEED_LABELS[option]);
+                speed.setTextSize(12f);
+                speed.setGravity(Gravity.CENTER);
+                speed.setTextColor(0xffe6eee2);
+                speed.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+                speed.setBackground(roundedBackground(0xff203027, 0xff354b3c));
+                speed.setOnClickListener(v -> {
+                    if (mapView != null) mapView.setTimeSpeed(TIME_SPEEDS[option]);
+                    updateTimeSpeedSelection(TIME_SPEEDS[option]);
+                });
+                LinearLayout.LayoutParams optionParams = new LinearLayout.LayoutParams(
+                    0, dp(35), 1f);
+                if (column == 0) optionParams.rightMargin = dp(4);
+                else optionParams.leftMargin = dp(4);
+                optionRow.addView(speed, optionParams);
+                speedOptions[option] = speed;
+            }
         }
 
-        TextView toggle = new TextView(this);
-        toggle.setText("◷\nВРЕМЯ");
-        toggle.setTextSize(11f);
-        toggle.setGravity(Gravity.CENTER);
-        toggle.setTextColor(0xffe7eee2);
-        toggle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        MenuIconButton toggle = new MenuIconButton(this);
         toggle.setBackground(roundedBackground(0xee1b2a21, 0xff526b54));
-        toggle.setContentDescription("Настройки скорости времени");
-        timeControlsDock.addView(toggle, new LinearLayout.LayoutParams(dp(48), dp(58)));
-        toggle.setOnClickListener(v -> toggleTimeSpeedPanel());
+        toggle.setContentDescription("Открыть меню и настройки времени");
+        menuDock.addView(toggle, new LinearLayout.LayoutParams(dp(52), dp(58)));
+        toggle.setOnClickListener(v -> toggleMenuPanel());
 
         FrameLayout.LayoutParams dockParams = new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.END | Gravity.CENTER_VERTICAL);
         dockParams.rightMargin = dp(5);
-        root.addView(timeControlsDock, dockParams);
+        root.addView(menuDock, dockParams);
         updateTimeSpeedSelection(1f);
     }
 
-    private void toggleTimeSpeedPanel() {
-        if (timeSpeedPanel == null) return;
-        if (timeSpeedPanel.getVisibility() == View.VISIBLE) {
-            timeSpeedPanel.animate().translationX(dp(14)).alpha(0f).setDuration(140L)
-                .withEndAction(() -> timeSpeedPanel.setVisibility(View.GONE)).start();
+    private void toggleMenuPanel() {
+        if (menuPanel == null) return;
+        if (menuPanel.getVisibility() == View.VISIBLE) {
+            menuPanel.animate().translationX(dp(14)).alpha(0f).setDuration(140L)
+                .withEndAction(() -> menuPanel.setVisibility(View.GONE)).start();
         } else {
-            timeSpeedPanel.setVisibility(View.VISIBLE);
-            timeSpeedPanel.setTranslationX(dp(14));
-            timeSpeedPanel.setAlpha(0f);
-            timeSpeedPanel.animate().translationX(0f).alpha(1f).setDuration(170L).start();
+            menuPanel.setVisibility(View.VISIBLE);
+            menuPanel.setTranslationX(dp(14));
+            menuPanel.setAlpha(0f);
+            menuPanel.animate().translationX(0f).alpha(1f).setDuration(170L).start();
         }
     }
 
     private void updateTimeSpeedSelection(float selectedSpeed) {
-        if (timeSpeedOptions == null) return;
-        for (int i = 0; i < timeSpeedOptions.length; i++) {
+        if (speedOptions == null) return;
+        for (int i = 0; i < speedOptions.length; i++) {
             boolean selected = Math.abs(TIME_SPEEDS[i] - selectedSpeed) < 0.001f;
-            timeSpeedOptions[i].setBackground(roundedBackground(
+            speedOptions[i].setBackground(roundedBackground(
                 selected ? 0xff36533d : 0xff203027,
                 selected ? 0xff8eae7a : 0xff354b3c));
-            timeSpeedOptions[i].setTextColor(selected ? 0xffffffff : 0xffe0e9dd);
+            speedOptions[i].setTextColor(selected ? 0xffffffff : 0xffe0e9dd);
         }
     }
 
@@ -194,7 +211,7 @@ public final class MainActivity extends Activity {
                 .withEndAction(() -> {
                     if (root != null) root.removeView(overlay);
                     if (loadingOverlay == overlay) loadingOverlay = null;
-                    if (timeControlsDock != null) timeControlsDock.setVisibility(View.VISIBLE);
+                    if (menuDock != null) menuDock.setVisibility(View.VISIBLE);
                 })
                 .start();
         }, delay);
@@ -223,6 +240,38 @@ public final class MainActivity extends Activity {
         if (mapView != null) {
             mapView.onResume();
             applyImmersiveMode();
+        }
+    }
+
+    private final class MenuIconButton extends View {
+        private final Paint iconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final float density;
+
+        MenuIconButton(Activity context) {
+            super(context);
+            density = getResources().getDisplayMetrics().density;
+            setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float centerX = getWidth() * 0.5f;
+            float top = 14f * density;
+            float lineWidth = 25f * density;
+            float lineHeight = 2.4f * density;
+            iconPaint.setColor(0xffe4ede1);
+            iconPaint.setStyle(Paint.Style.FILL);
+            for (int i = 0; i < 3; i++) {
+                float y = top + i * 7f * density;
+                canvas.drawRoundRect(centerX - lineWidth * 0.5f, y,
+                    centerX + lineWidth * 0.5f, y + lineHeight,
+                    lineHeight, lineHeight, iconPaint);
+            }
+            iconPaint.setTextAlign(Paint.Align.CENTER);
+            iconPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            iconPaint.setTextSize(9f * density);
+            canvas.drawText("МЕНЮ", centerX, getHeight() - 8f * density, iconPaint);
         }
     }
 

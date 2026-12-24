@@ -5,6 +5,18 @@ final class TreeSpecies {
     static final int SPRUCE = 0, OAK = 1, BIRCH = 2, WILLOW = 3, PINE = 4;
     private TreeSpecies() { }
 
+    static float heightFor(int species, float variation) {
+        float t = Math.max(0f, Math.min(1f, variation));
+        switch (species) {
+            case SPRUCE: return 5.3f + 1.3f * t;
+            case OAK: return 5.2f + 1.2f * t;
+            case BIRCH: return 5.5f + 1.4f * t;
+            case WILLOW: return 5.0f + 1.2f * t;
+            case PINE: return 5.6f + 1.4f * t;
+            default: return 5.2f + 1.2f * t;
+        }
+    }
+
     static int chooseIndex(BiomeMap.Biome biome, int roll) {
         int value = Math.floorMod(roll, 100);
         if (biome == BiomeMap.Biome.SWAMP) {

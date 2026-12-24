@@ -17,10 +17,17 @@ public class WorldClockTest {
     }
 
     @Test
+    public void speedCanReachOneHundredTimes() {
+        WorldClock clock = new WorldClock(0L, 0f);
+        clock.setSpeed(100f, 0L);
+        assertEquals(100f, clock.getSpeed(), 0.001f);
+    }
+
+    @Test
     public void speedIsClampedToSupportedRange() {
         WorldClock clock = new WorldClock(0L, 0f);
-        clock.setSpeed(40f, 0L);
-        assertEquals(WorldClock.MAX_SPEED, clock.getSpeed(), 0.001f);
+        clock.setSpeed(400f, 0L);
+        assertEquals(100f, clock.getSpeed(), 0.001f);
         clock.setSpeed(-2f, 0L);
         assertEquals(WorldClock.MIN_SPEED, clock.getSpeed(), 0.001f);
     }

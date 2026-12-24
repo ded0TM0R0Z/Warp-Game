@@ -11,6 +11,7 @@ on:
       - feature/1000-lives-biomes-optimization
       - feature/1000-lives-detailed-natural-regions
       - feature/1000-lives-time-controls-tree-variation
+      - feature/1000-lives-refined-trees-menu-ground-texture
     paths:
       - "1000_lives_android/**"
       - ".github/workflows/1000-lives-android.yml"

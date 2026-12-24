@@ -6,6 +6,17 @@ import static org.junit.Assert.assertTrue;
 
 public class TreeSpeciesTest {
     @Test
+    public void allSpeciesStayWithinTheShorterHeightRange() {
+        for (int species = 0; species < 5; species++) {
+            float low = TreeSpecies.heightFor(species, 0f);
+            float high = TreeSpecies.heightFor(species, 1f);
+            assertTrue(low >= 5.0f);
+            assertTrue(high <= 7.0f);
+            assertTrue(high > low);
+        }
+    }
+
+    @Test
     public void forestCanGenerateAllFiveDistinctTreeSilhouettes() {
         boolean[] found = new boolean[5];
         for (int roll = 0; roll < 100; roll++) found[TreeSpecies.chooseIndex(BiomeMap.Biome.FOREST, roll)] = true;
