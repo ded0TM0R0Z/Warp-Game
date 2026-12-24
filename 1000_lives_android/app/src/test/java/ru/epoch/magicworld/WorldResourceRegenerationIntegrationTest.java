@@ -13,5 +13,11 @@ public class WorldResourceRegenerationIntegrationTest {
         simulation.addResource(food);
         simulation.advance(4f);
         assertEquals(1f, food.amount(), 0.0001f);
+        boolean recoveryRecorded = false;
+        for (WorldHistoryLog.Event event : simulation.history().snapshot()) {
+            if (event.type == WorldHistoryLog.Type.RESOURCE_REGENERATED
+                && event.relatedId == food.id()) recoveryRecorded = true;
+        }
+        assertEquals(true, recoveryRecorded);
     }
 }
