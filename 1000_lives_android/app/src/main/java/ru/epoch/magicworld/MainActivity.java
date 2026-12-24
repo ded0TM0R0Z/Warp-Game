@@ -31,6 +31,30 @@ public final class MainActivity extends Activity {
     private static final long MIN_LOADING_MS = 750L;
 
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
+    private final PlayerProgressionSystem progressionSystem = new PlayerProgressionSystem();
+    private boolean meditating;
+    private TextView meditationToggle;
+    private TextView progressionStatus;
+    private final Runnable progressionTick = new Runnable() {
+        @Override public void run() {
+            if (mapView != null && mapView.isFirstPersonEnabled() && playerProfile != null) {
+                AttributeTrainingZones.Zone zone = AttributeTrainingZones.at(
+                    mapView.getPlayerX(), mapView.getPlayerZ());
+                PlayerProgressionSystem.Update update = progressionSystem.advance(
+                    playerProfile, zone, meditating, SystemClock.elapsedRealtime());
+                showProgressionMessage(update.message);
+                if (update.changed && playerInfoPanel != null) playerInfoPanel.refreshContent();
+                if (update.died) {
+                    meditating = false;
+                    if (meditationToggle != null) meditationToggle.setText("МЕДИТАЦИЯ");
+                }
+            } else {
+                progressionSystem.reset();
+                showProgressionMessage("");
+            }
+            uiHandler.postDelayed(this, 1_000L);
+        }
+    };
     private FrameLayout root;
     private TerrainMapView mapView;
     private LoadingOverlay loadingOverlay;
@@ -288,6 +312,16 @@ public final class MainActivity extends Activity {
         root.addView(firstPersonHandsView, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
+        progressionStatus = createMenuAction("");
+        progressionStatus.setTextSize(11f);
+        progressionStatus.setPadding(dp(12), dp(6), dp(12), dp(6));
+        progressionStatus.setVisibility(View.GONE);
+        FrameLayout.LayoutParams statusParams = new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        statusParams.topMargin = dp(62);
+        root.addView(progressionStatus, statusParams);
+
         firstPersonControls = new LinearLayout(this);
         firstPersonControls.setOrientation(LinearLayout.HORIZONTAL);
         firstPersonControls.setGravity(Gravity.BOTTOM | Gravity.CENTER_VERTICAL);
@@ -331,26 +365,25 @@ public final class MainActivity extends Activity {
         movementParams.bottomMargin = dp(14);
         root.addView(firstPersonControls, movementParams);
 
-        LinearLayout turnPad = new LinearLayout(this);
-        turnPad.setOrientation(LinearLayout.HORIZONTAL);
-        TextView turnLeft = createHoldButton("ПОВОРОТ ◀",
-            () -> mapView.setFirstPersonTurn(-1f),
-            () -> mapView.setFirstPersonTurn(0f));
-        TextView turnRight = createHoldButton("ПОВОРОТ ▶",
-            () -> mapView.setFirstPersonTurn(1f),
-            () -> mapView.setFirstPersonTurn(0f));
-        turnPad.addView(turnLeft, new LinearLayout.LayoutParams(dp(108), dp(42)));
-        LinearLayout.LayoutParams turnRightParams = new LinearLayout.LayoutParams(dp(108), dp(42));
-        turnRightParams.leftMargin = dp(5);
-        turnPad.addView(turnRight, turnRightParams);
-        FrameLayout.LayoutParams turnParams = new FrameLayout.LayoutParams(
+        LinearLayout actionPad = new LinearLayout(this);
+        actionPad.setOrientation(LinearLayout.VERTICAL);
+        actionPad.setGravity(Gravity.CENTER);
+        TextView strike = createMenuAction("УДАР");
+        strike.setOnClickListener(v -> performTrainingStrike());
+        actionPad.addView(strike, new LinearLayout.LayoutParams(dp(112), dp(46)));
+        meditationToggle = createMenuAction("МЕДИТАЦИЯ");
+        LinearLayout.LayoutParams meditationParams = new LinearLayout.LayoutParams(dp(112), dp(46));
+        meditationParams.topMargin = dp(7);
+        actionPad.addView(meditationToggle, meditationParams);
+        meditationToggle.setOnClickListener(v -> toggleMeditation());
+        FrameLayout.LayoutParams actionParams = new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM | Gravity.END);
-        turnParams.rightMargin = dp(14);
-        turnParams.bottomMargin = dp(14);
-        root.addView(turnPad, turnParams);
-        turnPad.setVisibility(View.GONE);
-        firstPersonControls.setTag(turnPad);
+        actionParams.rightMargin = dp(14);
+        actionParams.bottomMargin = dp(14);
+        root.addView(actionPad, actionParams);
+        actionPad.setVisibility(View.GONE);
+        firstPersonControls.setTag(actionPad);
 
         playerInfoPanel = new PlayerInfoPanel(this, playerProfile);
         playerInfoPanel.setVisibility(View.GONE);
@@ -389,12 +422,47 @@ public final class MainActivity extends Activity {
         firstPersonControls.setVisibility(enable ? View.VISIBLE : View.GONE);
         if (firstPersonHandsView != null)
             firstPersonHandsView.setVisibility(enable ? View.VISIBLE : View.GONE);
-        View turnPad = (View) firstPersonControls.getTag();
-        if (turnPad != null) turnPad.setVisibility(enable ? View.VISIBLE : View.GONE);
+        View actionPad = (View) firstPersonControls.getTag();
+        if (actionPad != null) actionPad.setVisibility(enable ? View.VISIBLE : View.GONE);
+        if (!enable) {
+            meditating = false;
+            if (meditationToggle != null) meditationToggle.setText("МЕДИТАЦИЯ");
+            progressionSystem.reset();
+        }
         playerProfileToggle.setVisibility(View.VISIBLE);
         if (menuDock != null) menuDock.setVisibility(enable ? View.GONE : View.VISIBLE);
         if (residentInfoPanel != null) residentInfoPanel.setVisibility(View.GONE);
         if (playerInfoPanel != null) playerInfoPanel.setVisibility(View.GONE);
+    }
+
+    private void toggleMeditation() {
+        if (mapView == null || !mapView.isFirstPersonEnabled() || playerProfile == null) return;
+        meditating = !meditating;
+        if (meditating) mapView.setFirstPersonMove(0f, 0f);
+        if (meditationToggle != null)
+            meditationToggle.setText(meditating ? "ПРЕРВАТЬ" : "МЕДИТАЦИЯ");
+        showProgressionMessage(meditating
+            ? "Медитация: мана восстанавливается, мудрость развивается со временем"
+            : "Медитация завершена");
+    }
+
+    private void performTrainingStrike() {
+        if (mapView == null || !mapView.isFirstPersonEnabled() || playerProfile == null) return;
+        AttributeTrainingZones.Zone zone = AttributeTrainingZones.at(
+            mapView.getPlayerX(), mapView.getPlayerZ());
+        PlayerProgressionSystem.Update update = progressionSystem.recordPhysicalHit(playerProfile, zone);
+        showProgressionMessage(update.message);
+        if (update.changed && playerInfoPanel != null) playerInfoPanel.refreshContent();
+    }
+
+    private void showProgressionMessage(String message) {
+        if (progressionStatus == null) return;
+        if (message == null || message.isEmpty()) {
+            progressionStatus.setVisibility(View.GONE);
+        } else {
+            progressionStatus.setText(message);
+            progressionStatus.setVisibility(View.VISIBLE);
+        }
     }
 
     private LinearLayout createMenuPanel() {
@@ -510,6 +578,9 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        uiHandler.removeCallbacks(progressionTick);
+        meditating = false;
+        progressionSystem.reset();
         savePlayerProfile();
         if (mapView != null) mapView.onPause();
         super.onPause();
@@ -518,6 +589,8 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        uiHandler.removeCallbacks(progressionTick);
+        uiHandler.post(progressionTick);
         if (mapView != null) {
             mapView.onResume();
             applyImmersiveMode();
