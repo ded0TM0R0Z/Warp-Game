@@ -81,8 +81,9 @@ public final class PlayerProgressionSystem {
             manaProgressMs += elapsed;
             while (manaProgressMs >= MEDITATION_MANA_INTERVAL_MS) {
                 manaProgressMs -= MEDITATION_MANA_INTERVAL_MS;
+                int manaBefore = character.getCurrentMana();
                 character.restoreMana(3);
-                changed = true;
+                changed |= character.getCurrentMana() > manaBefore;
             }
             long wisdomInterval = MEDITATION_WISDOM_INTERVAL_MS;
             if (zone != null && zone.attribute == AttributeTrainingZones.Attribute.WISDOM
@@ -134,8 +135,10 @@ public final class PlayerProgressionSystem {
     public Update recordPhysicalHit(RpgProfile profile, AttributeTrainingZones.Zone zone) {
         if (profile == null || !profile.getCharacter().isAlive())
             return new Update(false, true, "Нельзя тренироваться в таком состоянии.");
-        if (zone == null || zone.attribute != AttributeTrainingZones.Attribute.STRENGTH)
+        if (zone == null || zone.attribute != AttributeTrainingZones.Attribute.STRENGTH) {
+            strengthHits = 0;
             return new Update(false, false, "Для развития силы нужны специальные тренировочные места.");
+        }
         RpgCharacter character = profile.getCharacter();
         if (!zone.canTrain(character.getStrength())) {
             strengthHits = 0;
