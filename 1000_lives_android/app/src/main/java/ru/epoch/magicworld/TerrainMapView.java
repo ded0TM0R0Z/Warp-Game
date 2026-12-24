@@ -1173,7 +1173,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         if (wildlife == null) return;
         wildlife.update(realtimeNowMs);
         int count = wildlife.count();
-        ensureAnimalRenderBuffers(count);
+        ensureAnimalRenderBuffers(wildlife, count);
         float frameSeconds = animalPreviousRenderMs == Long.MIN_VALUE ? 0.14f
             : Math.max(0.001f, Math.min(0.25f, (realtimeNowMs - animalPreviousRenderMs) / 1000f));
         animalPreviousRenderMs = realtimeNowMs;
@@ -1228,7 +1228,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
      * Allocate render state in chunks instead of reallocating on every birth/death.
      * The simulation currently caps wildlife below this renderer capacity.
      */
-    private void ensureAnimalRenderBuffers(int count) {
+    private void ensureAnimalRenderBuffers(WildlifeSimulation simulation, int count) {
         if (animalLastX == null) {
             int capacity = Math.max(ANIMAL_RENDER_CAPACITY, count);
             animalLastX = new float[capacity];
@@ -1239,6 +1239,10 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             for (int i = 0; i < capacity; i++) {
                 animalYaw[i] = (float)(i * 2.3999632);
                 animalAnimationPhase[i] = (float)(i * 2.3999632);
+                if (i < count) {
+                    animalLastX[i] = simulation.x(i);
+                    animalLastZ[i] = simulation.z(i);
+                }
             }
             animalPreviousCount = count;
         } else if (count > animalLastX.length) {
@@ -1255,10 +1259,18 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             }
         }
         if (count < animalPreviousCount) {
-            // Dead entries are compacted by the simulation; invalidate headings after index shifts.
-            java.util.Arrays.fill(animalYawValid, 0, count, false);
+            // Dead entries are compacted by the simulation; reset cached positions after index shifts.
+            for (int i = 0; i < count; i++) {
+                animalLastX[i] = simulation.x(i);
+                animalLastZ[i] = simulation.z(i);
+                animalYawValid[i] = false;
+            }
         } else if (count > animalPreviousCount) {
-            for (int i = animalPreviousCount; i < count; i++) animalYawValid[i] = false;
+            for (int i = animalPreviousCount; i < count; i++) {
+                animalLastX[i] = simulation.x(i);
+                animalLastZ[i] = simulation.z(i);
+                animalYawValid[i] = false;
+            }
         }
         animalPreviousCount = count;
     }
