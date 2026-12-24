@@ -569,9 +569,10 @@ public final class ResidentSimulationCore {
                 float angleOffset = (attempt - 5) * 0.17f;
                 float angle = preferredHeading + angleOffset;
                 float radius = 16f + (float)((candidateSeed >>> 11) * 0x1.0p-53) * 14f;
-                float candidateX = clamp(resident.x() + (float)Math.cos(angle) * radius,
+                // Heading zero is world +Z; positive angles turn toward world +X.
+                float candidateX = clamp(resident.x() + (float)Math.sin(angle) * radius,
                     -halfWidth, halfWidth);
-                float candidateZ = clamp(resident.z() + (float)Math.sin(angle) * radius,
+                float candidateZ = clamp(resident.z() + (float)Math.cos(angle) * radius,
                     -halfDepth, halfDepth);
                 if (distance(resident.x(), resident.z(), candidateX, candidateZ) < 7f
                     || !WorldPathfinder.isWalkable(candidateX, candidateZ, false)
