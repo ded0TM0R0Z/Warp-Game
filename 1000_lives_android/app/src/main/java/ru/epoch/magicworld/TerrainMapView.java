@@ -51,7 +51,16 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private GpuMesh waterMesh;
     private static final int ANIMAL_MODEL_COUNT = 4;
     private static final int ANIMAL_RENDER_CAPACITY = 128;
+    private static final int INITIAL_RESIDENT_COUNT = 64;
+    private static final int MAX_RESIDENTS_RENDERED = 300;
     private final GpuMesh[] animalMeshes = new GpuMesh[ANIMAL_MODEL_COUNT];
+    private GpuMesh residentMesh;
+    private ResidentSimulationCore residentSimulation;
+    private long residentLastUpdateWorldMs = Long.MIN_VALUE;
+    private float[] residentLastX;
+    private float[] residentLastZ;
+    private float[] residentYaw;
+    private int residentPreviousCount;
     private GpuMesh predatorMesh;
     private WildlifeSimulation wildlife;
     private float[] predatorLastX;
@@ -229,6 +238,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         drawMesh(waterMesh);
         drawWildlife(worldTimeMs);
         drawPredators(worldTimeMs);
+        drawResidents(worldTimeMs);
 
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
         GLES20.glDisableVertexAttribArray(positionAttribute);
@@ -250,6 +260,8 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             animalMeshes[i] = upload(createAnimalMesh(i));
         }
         predatorMesh = upload(createPredatorMesh());
+        residentMesh = upload(createResidentMesh());
+        initializeResidentSimulation();
         reportLoadProgress(17, "Построение рельефа");
         buildNormals();
         reportLoadProgress(23, "Подготовка лесов и природных объектов");
@@ -1339,6 +1351,201 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         appendAnimalEllipsoid(mesh, rearLegX, legHeight * 0.5f, -sideZ, legWidth, legHeight * 0.75f, legWidth);
         appendAnimalEllipsoid(mesh, rearLegX, legHeight * 0.5f, sideZ, legWidth, legHeight * 0.75f, legWidth);
         return mesh;
+    }
+
+    /** Compact shared human silhouette; residents are rendered much smaller than trees. */
+    private FloatBuilder createResidentMesh() {
+        FloatBuilder mesh = new FloatBuilder(7200);
+        appendAnimalEllipsoid(mesh, 0f, 0.91f, 0f, 0.20f, 0.31f, 0.13f);
+        appendAnimalEllipsoid(mesh, 0f, 1.37f, 0f, 0.125f, 0.14f, 0.12f);
+        appendAnimalEllipsoid(mesh, 0f, 1.12f, 0f, 0.17f, 0.10f, 0.13f);
+        appendAnimalEllipsoid(mesh, -0.22f, 0.95f, 0f, 0.075f, 0.26f, 0.075f);
+        appendAnimalEllipsoid(mesh, 0.22f, 0.95f, 0f, 0.075f, 0.26f, 0.075f);
+        appendAnimalEllipsoid(mesh, -0.105f, 0.34f, 0f, 0.085f, 0.31f, 0.085f);
+        appendAnimalEllipsoid(mesh, 0.105f, 0.34f, 0f, 0.085f, 0.31f, 0.085f);
+        return mesh;
+    }
+
+    private void initializeResidentSimulation() {
+        residentSimulation = new ResidentSimulationCore();
+        Random random = new Random(MapGeography.SEED ^ 0x3c6ef372fe94f82bL);
+        float anchorX = 0f;
+        float anchorZ = 0f;
+        if (!WildlifeSimulation.isSafePosition(anchorX, anchorZ)) {
+            float bestDistance = Float.MAX_VALUE;
+            for (float z = -HALF_DEPTH + 12f; z <= HALF_DEPTH - 12f; z += 12f) {
+                for (float x = -HALF_WIDTH + 12f; x <= HALF_WIDTH - 12f; x += 12f) {
+                    if (!WildlifeSimulation.isSafePosition(x, z)) continue;
+                    float distance = x * x + z * z;
+                    if (distance < bestDistance) {
+                        bestDistance = distance;
+                        anchorX = x;
+                        anchorZ = z;
+                    }
+                }
+            }
+        }
+        residentSimulation.setFocus(anchorX, anchorZ);
+        float[] spawnX = new float[INITIAL_RESIDENT_COUNT];
+        float[] spawnZ = new float[INITIAL_RESIDENT_COUNT];
+        ResidentProfile.Profession[] professions = {
+            ResidentProfile.Profession.GATHERER, ResidentProfile.Profession.FARMER,
+            ResidentProfile.Profession.HUNTER, ResidentProfile.Profession.WOODCUTTER,
+            ResidentProfile.Profession.CRAFTSMAN, ResidentProfile.Profession.BUILDER,
+            ResidentProfile.Profession.GUARD, ResidentProfile.Profession.SCHOLAR
+        };
+        for (int i = 0; i < INITIAL_RESIDENT_COUNT; i++) {
+            float x = anchorX;
+            float z = anchorZ;
+            boolean placed = false;
+            for (int attempt = 0; attempt < 80; attempt++) {
+                float angle = random.nextFloat() * (float)(Math.PI * 2.0);
+                float distance = 2.5f + random.nextFloat() * 24f;
+                float candidateX = anchorX + (float)Math.cos(angle) * distance;
+                float candidateZ = anchorZ + (float)Math.sin(angle) * distance;
+                if (!WildlifeSimulation.isSafePosition(candidateX, candidateZ)) continue;
+                boolean crowded = false;
+                for (int j = 0; j < i; j++) {
+                    float dx = candidateX - spawnX[j];
+                    float dz = candidateZ - spawnZ[j];
+                    if (dx * dx + dz * dz < 1.8f * 1.8f) {
+                        crowded = true;
+                        break;
+                    }
+                }
+                if (crowded) continue;
+                x = candidateX;
+                z = candidateZ;
+                placed = true;
+                break;
+            }
+            if (!placed && i > 0) {
+                x = spawnX[i - 1] + 1.8f;
+                z = spawnZ[i - 1];
+            }
+            spawnX[i] = x;
+            spawnZ[i] = z;
+            ResidentProfile.Sex sex = random.nextBoolean()
+                ? ResidentProfile.Sex.FEMALE : ResidentProfile.Sex.MALE;
+            float ageDays = (18f + random.nextFloat() * 32f) * 365.25f;
+            ResidentProfile.Profession profession = professions[i % professions.length];
+            residentSimulation.addResident(new ResidentProfile(i + 1L, sex, ageDays,
+                profession, x, z, MapGeography.SEED + i * 7919L));
+        }
+
+        long resourceId = 1L;
+        for (WorldResourceNode.Type type : WorldResourceNode.Type.values()) {
+            int nodes = type == WorldResourceNode.Type.FOOD ? 18
+                : (type == WorldResourceNode.Type.WATER ? 12 : 10);
+            float amount = type == WorldResourceNode.Type.FOOD ? 70f
+                : (type == WorldResourceNode.Type.WATER ? 80f : 55f);
+            float maximum = type == WorldResourceNode.Type.FOOD ? 120f
+                : (type == WorldResourceNode.Type.WATER ? 120f : 90f);
+            float regeneration = type == WorldResourceNode.Type.FOOD ? 0.055f
+                : (type == WorldResourceNode.Type.WATER ? 0.045f
+                    : (type == WorldResourceNode.Type.WOOD ? 0.012f : 0f));
+            for (int i = 0; i < nodes; i++) {
+                boolean placed = false;
+                for (int attempt = 0; attempt < 80; attempt++) {
+                    float angle = random.nextFloat() * (float)(Math.PI * 2.0);
+                    float distance = 12f + random.nextFloat() * 64f;
+                    float x = anchorX + (float)Math.cos(angle) * distance;
+                    float z = anchorZ + (float)Math.sin(angle) * distance;
+                    if (!WildlifeSimulation.isSafePosition(x, z)) continue;
+                    residentSimulation.addResource(new WorldResourceNode(resourceId++, type,
+                        x, z, amount, maximum, regeneration));
+                    placed = true;
+                    break;
+                }
+                if (!placed) {
+                    residentSimulation.addResource(new WorldResourceNode(resourceId++, type,
+                        anchorX, anchorZ, amount, maximum, regeneration));
+                }
+            }
+        }
+        residentLastUpdateWorldMs = worldClock.getWorldTimeMs(SystemClock.elapsedRealtime());
+    }
+
+    private void drawResidents(long worldTimeMs) {
+        if (residentSimulation == null || residentMesh == null) return;
+        if (residentLastUpdateWorldMs == Long.MIN_VALUE) {
+            residentLastUpdateWorldMs = worldTimeMs;
+        } else {
+            long elapsed = Math.max(0L, worldTimeMs - residentLastUpdateWorldMs);
+            if (elapsed > 0L) residentSimulation.advance(Math.min(60f, elapsed / 1000f));
+            residentLastUpdateWorldMs = worldTimeMs;
+        }
+
+        if (wildlife != null) {
+            for (int i = 0; i < wildlife.predatorCount(); i++) {
+                long dangerId = 20_000_000L + wildlife.predatorId(i);
+                residentSimulation.removeDangerZone(dangerId);
+                residentSimulation.addDangerZone(new WorldDangerZone(dangerId,
+                    wildlife.predatorX(i), wildlife.predatorZ(i), 5f,
+                    WorldDangerZone.Kind.PREDATOR));
+            }
+        }
+
+        java.util.List<ResidentProfile> residents = residentSimulation.residents();
+        int count = residents.size();
+        if (residentLastX == null || residentLastX.length < count) {
+            int capacity = Math.max(96, Math.max(count,
+                residentLastX == null ? 0 : residentLastX.length * 2));
+            residentLastX = residentLastX == null ? new float[capacity]
+                : java.util.Arrays.copyOf(residentLastX, capacity);
+            residentLastZ = residentLastZ == null ? new float[capacity]
+                : java.util.Arrays.copyOf(residentLastZ, capacity);
+            residentYaw = residentYaw == null ? new float[capacity]
+                : java.util.Arrays.copyOf(residentYaw, capacity);
+        }
+
+        int rendered = 0;
+        for (int i = 0; i < count && rendered < MAX_RESIDENTS_RENDERED; i++) {
+            ResidentProfile resident = residents.get(i);
+            if (!resident.isAlive()) continue;
+            float x = resident.x();
+            float z = resident.z();
+            float dx = x - residentLastX[i];
+            float dz = z - residentLastZ[i];
+            if (dx * dx + dz * dz > 0.0004f) residentYaw[i] = (float)Math.atan2(dz, dx);
+            residentLastX[i] = x;
+            residentLastZ[i] = z;
+
+            float ground = renderedTerrainHeight(x, z);
+            float scale = 0.92f;
+            if (!isSphereVisible(x, ground + scale * 0.75f, z, scale * 1.8f)) continue;
+            float bob = 0.008f * (float)Math.sin(worldTimeMs * 0.004f + i * 1.7f);
+            float rotationDegrees = (float)-Math.toDegrees(residentYaw[i]);
+            Matrix.setIdentityM(animalModel, 0);
+            Matrix.translateM(animalModel, 0, x, ground + bob, z);
+            Matrix.rotateM(animalModel, 0, rotationDegrees, 0f, 1f, 0f);
+            Matrix.setRotateM(animalNormalRotation, 0, rotationDegrees, 0f, 1f, 0f);
+            GLES20.glUniformMatrix4fv(normalRotationUniform, 1, false, animalNormalRotation, 0);
+            Matrix.scaleM(animalModel, 0, scale, scale, scale);
+            Matrix.multiplyMM(animalMvp, 0, viewProjection, 0, animalModel, 0);
+            GLES20.glUniformMatrix4fv(matrixUniform, 1, false, animalMvp, 0);
+            setResidentTint(resident.profession());
+            drawMesh(residentMesh);
+            rendered++;
+        }
+        residentPreviousCount = count;
+        Matrix.setIdentityM(animalNormalRotation, 0);
+        GLES20.glUniformMatrix4fv(normalRotationUniform, 1, false, animalNormalRotation, 0);
+        GLES20.glUniform4f(tintUniform, 1f, 1f, 1f, 1f);
+    }
+
+    private void setResidentTint(ResidentProfile.Profession profession) {
+        switch (profession) {
+            case GATHERER: GLES20.glUniform4f(tintUniform, 0.48f, 0.62f, 0.38f, 1f); break;
+            case FARMER: GLES20.glUniform4f(tintUniform, 0.68f, 0.57f, 0.31f, 1f); break;
+            case HUNTER: GLES20.glUniform4f(tintUniform, 0.56f, 0.34f, 0.29f, 1f); break;
+            case WOODCUTTER: GLES20.glUniform4f(tintUniform, 0.43f, 0.31f, 0.22f, 1f); break;
+            case CRAFTSMAN: GLES20.glUniform4f(tintUniform, 0.39f, 0.49f, 0.64f, 1f); break;
+            case BUILDER: GLES20.glUniform4f(tintUniform, 0.56f, 0.54f, 0.46f, 1f); break;
+            case GUARD: GLES20.glUniform4f(tintUniform, 0.38f, 0.39f, 0.43f, 1f); break;
+            case SCHOLAR: GLES20.glUniform4f(tintUniform, 0.52f, 0.43f, 0.64f, 1f); break;
+            default: GLES20.glUniform4f(tintUniform, 0.56f, 0.55f, 0.50f, 1f); break;
+        }
     }
 
     /** Shared wolf-like predator silhouette; one draw call per predator. */
