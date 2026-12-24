@@ -127,6 +127,10 @@ public final class ResidentSimulationCore {
         rebuildSpatialGrid();
         for (ResidentProfile resident : residents) {
             if (!resident.isAlive()) {
+                if (resident.markDeathRecorded()) {
+                    history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.DEATH,
+                        resident.id(), -1L, "Житель умер");
+                }
                 if (pregnancyTimers.containsKey(resident.id())) {
                     history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.PREGNANCY_LOST,
                         resident.id(), pregnancyFatherIds.getOrDefault(resident.id(), -1L),
@@ -160,8 +164,10 @@ public final class ResidentSimulationCore {
                 pregnancyTimers.remove(resident.id());
                 pregnancyFatherIds.remove(resident.id());
                 reproductionCooldowns.remove(resident.id());
-                history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.DEATH, resident.id(), -1L,
-                    "Смерть от истощения");
+                if (resident.markDeathRecorded()) {
+                    history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.DEATH, resident.id(), -1L,
+                        "Смерть от истощения");
+                }
                 continue;
             }
 
