@@ -22,7 +22,7 @@ public final class WorldSaveData {
     }
     public WorldSaveData(long savedAtEpochMs,int worldDay,float cameraX,float cameraZ,float cameraYaw,float cameraDistance,
                          RpgCharacter character,Inventory items,Equipment equipment,MagicSystem magicSystem){
-        if(savedAtEpochMs<0||worldDay<0||character==null||items==null)throw new IllegalArgumentException("Invalid save data");
+        if(savedAtEpochMs<0||worldDay<0||character==null||items==null||items.getUsedSlots()>256)throw new IllegalArgumentException("Invalid save data");
         this.savedAtEpochMs=savedAtEpochMs;this.worldDay=worldDay;
         this.cameraX=finite(cameraX);this.cameraZ=finite(cameraZ);this.cameraYaw=finite(cameraYaw);this.cameraDistance=finite(cameraDistance);
         if(this.cameraDistance<=0f)throw new IllegalArgumentException("Camera distance must be positive");
@@ -71,7 +71,7 @@ public final class WorldSaveData {
         if(inventory.length()>256)throw new JSONException("Inventory exceeds save limit");
         for(int i=0;i<inventory.length();i++){
             JSONObject row=inventory.optJSONObject(i);
-            if(row==null||row.optString("item_id","").trim().isEmpty()||row.optInt("quantity",0)<1)
+            if(row==null||row.optString("item_id","").trim().isEmpty()||row.optString("item_id","").length()>64||row.optInt("quantity",0)<1)
                 throw new JSONException("Invalid inventory entry");
         }
     }
