@@ -20,6 +20,7 @@ final class WildlifePredatorSimulation {
         int packId;
         float x, z, radius, speed, health, hunger, cooldown;
         float targetX, targetZ;
+        float blockedSeconds, heading;
         long targetPreyId = -1L;
         boolean alive = true;
     }
@@ -46,6 +47,7 @@ final class WildlifePredatorSimulation {
     long id(int index) { return predators[index].id; }
     int packId(int index) { return predators[index].packId; }
     float hunger(int index) { return predators[index].hunger; }
+    float heading(int index) { return predators[index].heading; }
     float health(int index) { return predators[index].health; }
     boolean isHunting(int index) { return predators[index].targetPreyId >= 0L; }
     long targetPreyId(int index) { return predators[index].targetPreyId; }
@@ -242,11 +244,49 @@ final class WildlifePredatorSimulation {
         float nextX = predator.x + steerX * step;
         float nextZ = predator.z + steerZ * step;
         if (!WildlifeSimulation.isSafePosition(nextX, nextZ)) {
-            choosePatrolTarget(predator);
-            return;
+            // Try progressively wider steering offsets to route around shorelines and
+            // unsuitable terrain instead of repeatedly selecting a target through a barrier.
+            float bestScore = -Float.MAX_VALUE;
+            float bestX = predator.x;
+            float bestZ = predator.z;
+            final float[] offsets = { 0.30f, -0.30f, 0.62f, -0.62f,
+                0.95f, -0.95f, 1.28f, -1.28f, 1.57f, -1.57f };
+            for (float offset : offsets) {
+                float cosine = (float)Math.cos(offset);
+                float sine = (float)Math.sin(offset);
+                float candidateX = predator.x + (steerX * cosine - steerZ * sine) * step;
+                float candidateZ = predator.z + (steerX * sine + steerZ * cosine) * step;
+                if (!WildlifeSimulation.isSafePosition(candidateX, candidateZ)) continue;
+                float progressX = targetX - candidateX;
+                float progressZ = targetZ - candidateZ;
+                float score = length - (float)Math.sqrt(progressX * progressX + progressZ * progressZ);
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestX = candidateX;
+                    bestZ = candidateZ;
+                }
+            }
+            if (bestScore <= -Float.MAX_VALUE * 0.5f) {
+                predator.blockedSeconds += delta;
+                if (predator.blockedSeconds >= 0.75f) {
+                    predator.targetPreyId = -1L;
+                    predator.cooldown = Math.max(predator.cooldown, 1.5f);
+                    choosePatrolTarget(predator);
+                    predator.blockedSeconds = 0f;
+                }
+                return;
+            }
+            nextX = bestX;
+            nextZ = bestZ;
         }
+        float movedX = nextX - predator.x;
+        float movedZ = nextZ - predator.z;
         predator.x = nextX;
         predator.z = nextZ;
+        predator.blockedSeconds = 0f;
+        if (movedX * movedX + movedZ * movedZ > 0.000001f) {
+            predator.heading = (float)Math.atan2(movedZ, movedX);
+        }
     }
 
     private void refreshThreats() {
