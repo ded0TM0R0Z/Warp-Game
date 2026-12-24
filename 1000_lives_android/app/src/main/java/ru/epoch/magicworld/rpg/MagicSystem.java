@@ -51,7 +51,7 @@ public final class MagicSystem {
     }
     public CastResult cast(Skill skill,RpgCharacter caster,int targetsHit,long nowMs){
         Spell spell=SPELLS.get(skill);
-        if(spell==null||caster==null)return new CastResult(false,"Некорректное заклинание",0,0);
+        if(spell==null||caster==null)return new CastResult(false,"Некорректное заклинание",0,0);\n        if(!caster.isAlive())return new CastResult(false,"Персонаж не может колдовать в бессознательном состоянии",0,0);
         int rank=getRank(skill);
         if(rank==0)return new CastResult(false,"Навык не изучен",0,0);
         if(nowMs<0)return new CastResult(false,"Некорректное время",0,0);
