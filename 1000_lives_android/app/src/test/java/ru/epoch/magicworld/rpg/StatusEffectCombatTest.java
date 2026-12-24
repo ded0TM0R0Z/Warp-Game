@@ -63,6 +63,37 @@ public class StatusEffectCombatTest {
         assertEquals(target.maxHealth() - 48, target.getCurrentHealth());
     }
 
+    @Test public void multiTargetSpellDamageTotalSaturatesInsteadOfOverflowing() {
+        RpgCharacter caster = new RpgCharacter();
+        caster.addExperience(RpgCharacter.experienceRequired(1));
+        MagicSystem magic = new MagicSystem();
+        assertTrue(magic.learn(MagicSystem.Skill.CHAIN_LIGHTNING, caster));
+        RpgCharacter one = new RpgCharacter();
+        RpgCharacter two = new RpgCharacter();
+        RpgCharacter three = new RpgCharacter();
+        RpgCharacter four = new RpgCharacter();
+        StatusEffectSystem effects = new StatusEffectSystem();
+        assertTrue(effects.apply(caster, StatusEffectSystem.Type.FOCUS,
+                Integer.MAX_VALUE, 5000, 0, 0));
+        for (RpgCharacter target : new RpgCharacter[] {one, two, three, four}) {
+            assertTrue(effects.apply(target, StatusEffectSystem.Type.EXPOSED, 100, 5000, 0, 0));
+        }
+
+        CombatSystem.SpellCombatResult result = new CombatSystem(new Random(1)).castSpell(
+                magic, MagicSystem.Skill.CHAIN_LIGHTNING,
+                new CombatSystem.Fighter("caster", caster, 0, 0),
+                java.util.Arrays.asList(
+                        new CombatSystem.Fighter("one", one, 0, 0),
+                        new CombatSystem.Fighter("two", two, 0, 0),
+                        new CombatSystem.Fighter("three", three, 0, 0),
+                        new CombatSystem.Fighter("four", four, 0, 0)),
+                1000, effects);
+
+        assertTrue(result.success);
+        assertEquals(4, result.targetResults.size());
+        assertEquals(Integer.MAX_VALUE, result.totalDamage);
+    }
+
     @Test public void invalidSimulationTimeDoesNotConsumeRandomOrApplyAttack() {
         RpgCharacter attacker = new RpgCharacter();
         RpgCharacter defender = new RpgCharacter();
