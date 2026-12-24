@@ -115,4 +115,22 @@ public class ResidentAITest {
         assertTrue(ResidentAI.travelDecisionTime(80f, 0f) > far);
     }
 
+    @Test
+    public void hungryChildCanForageInsteadOfPlaying() {
+        assertEquals(ResidentAI.Goal.FIND_FOOD, ResidentAI.chooseGoal(
+            8, 84f, 16f, 28f, 12f, 0f, 0f,
+            "Собиратель", 0.6f, 0.5f, 0.8f, 0.4f,
+            true, false, false
+        ));
+    }
+
+    @Test
+    public void exhaustedChildChoosesRestInsteadOfPlaying() {
+        assertEquals(ResidentAI.Goal.REST, ResidentAI.chooseGoal(
+            8, 12f, 10f, 99f, 12f, 0f, 0f,
+            "Собиратель", 0.6f, 0.5f, 0.8f, 0.4f,
+            false, false, false
+        ));
+    }
+
 }
