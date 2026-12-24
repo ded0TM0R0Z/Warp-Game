@@ -158,8 +158,32 @@ public final class ResidentSimulationCore {
                 decisionTimers.put(resident.id(), timer);
             }
             performGoal(resident, delta, active ? 1f : 0.35f);
+            if (resident.isChild()
+                && goals.get(resident.id()) != ResidentDecisionEngine.Goal.FLEE
+                && nearestDanger(resident) == null) {
+                keepChildNearFamily(resident, delta, active ? 1f : 0.35f);
+            }
         }
         updateFamilies(delta);
+    }
+
+    private void keepChildNearFamily(ResidentProfile child, float delta, float scale) {
+        if (!child.hasParents()) return;
+        ResidentProfile mother = findResident(child.motherId());
+        ResidentProfile father = findResident(child.fatherId());
+        ResidentProfile guardian = null;
+        float bestDistance = Float.MAX_VALUE;
+        if (mother != null && mother.isAlive()) {
+            float d = distance(child.x(), child.z(), mother.x(), mother.z());
+            if (d < bestDistance) { bestDistance = d; guardian = mother; }
+        }
+        if (father != null && father.isAlive()) {
+            float d = distance(child.x(), child.z(), father.x(), father.z());
+            if (d < bestDistance) { bestDistance = d; guardian = father; }
+        }
+        if (guardian != null && bestDistance > 18f) {
+            moveToward(child, guardian.x(), guardian.z(), delta, scale);
+        }
     }
 
     private void updateFamilies(float delta) {
