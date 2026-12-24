@@ -424,4 +424,12 @@ public class RpgSystemsTest {
         assertEquals(0,character.getCurrentHealth());
         assertEquals(2,inventory.count("healing_potion")+inventory.count("mana_potion"));
     }
+
+    @Test public void ordinaryHealingCannotReviveACharacterAtZeroHealth(){
+        RpgCharacter character=new RpgCharacter();
+        character.damage(Integer.MAX_VALUE);
+        character.heal(Integer.MAX_VALUE);
+        assertEquals(0,character.getCurrentHealth());
+        assertFalse(character.isAlive());
+    }
 }

@@ -99,7 +99,7 @@ public final class RpgCharacter {
         currentMana = clamp(mana, 0, maxMana());
     }
     public void damage(int amount) { currentHealth = Math.max(0, currentHealth - Math.max(0, amount)); }
-    public void heal(int amount) { currentHealth = (int)Math.min(maxHealth(), (long)currentHealth + Math.max(0, amount)); }
+    public void heal(int amount) { if (isAlive()) currentHealth = (int)Math.min(maxHealth(), (long)currentHealth + Math.max(0, amount)); }
     public boolean spendMana(int amount) {
         if (amount < 0 || currentMana < amount) return false;
         currentMana -= amount; return true;
