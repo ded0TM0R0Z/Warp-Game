@@ -2,6 +2,7 @@ package ru.epoch.magicworld;
 
 /** Lightweight hazard volume shared by resident and wildlife perception. */
 public final class WorldDangerZone {
+    public static final int MAX_ZONES_PER_SIMULATION = 256;
     private final long id;
     private final float x;
     private final float z;
