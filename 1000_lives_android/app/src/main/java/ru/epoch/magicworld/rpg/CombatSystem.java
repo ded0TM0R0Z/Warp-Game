@@ -39,7 +39,7 @@ public final class CombatSystem {
     public Result castDamage(Fighter attacker,Fighter defender,int spellPower,int defensePierce){
         if(attacker==null||defender==null||!attacker.character.isAlive()||!defender.character.isAlive())
             return new Result(0,false,false,defender!=null&&!defender.character.isAlive());
-        int damage=Math.max(1,spellPower+attacker.character.spellPower()-Math.max(0,defender.character.armor()-Math.max(0,defensePierce)));
+        int damage=Math.max(1,spellPower-Math.max(0,defender.character.armor()-Math.max(0,defensePierce)));
         defender.character.damage(damage);
         return new Result(damage,false,false,!defender.character.isAlive());
     }
