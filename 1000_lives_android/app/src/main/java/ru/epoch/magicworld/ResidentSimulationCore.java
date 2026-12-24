@@ -695,8 +695,11 @@ public final class ResidentSimulationCore {
             if (d2 < 0.001f) {
                 float angle = (float)((mix64(pairKey(resident.id(), other.id())) >>> 11)
                     * 0x1.0p-53 * Math.PI * 2.0);
-                rx = (float)Math.cos(angle);
-                rz = (float)Math.sin(angle);
+                // Pair hashing is symmetric; invert the direction by ID so two residents
+                // occupying the exact same point do not receive the same escape vector.
+                float side = resident.id() < other.id() ? -1f : 1f;
+                rx = (float)Math.cos(angle) * side;
+                rz = (float)Math.sin(angle) * side;
                 d2 = 1f;
             }
             if (d2 < 9f) {
