@@ -463,6 +463,20 @@ final class WildlifeSimulation {
             }
         }
         if (!moved) {
+            // Flocking forces may point into a shoreline even when the route waypoint is
+            // reachable. Retry the waypoint direction without cohesion/alignment forces.
+            float directX = targetDx / targetDistance;
+            float directZ = targetDz / targetDistance;
+            float fallbackX = animal.x + directX * speed * deltaSeconds;
+            float fallbackZ = animal.z + directZ * speed * deltaSeconds;
+            if (isSafePosition(fallbackX, fallbackZ)
+                && !overlapsOtherAnimal(index, fallbackX, fallbackZ, 1.05f)) {
+                animal.x = fallbackX;
+                animal.z = fallbackZ;
+                moved = true;
+            }
+        }
+        if (!moved) {
             animal.blockedSeconds += deltaSeconds;
             animal.velocityX = 0f;
             animal.velocityZ = 0f;
