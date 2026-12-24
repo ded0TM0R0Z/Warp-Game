@@ -709,7 +709,7 @@ public final class ResidentSimulationCore {
         float steerX = dx / length + repelX * 0.9f;
         float steerZ = dz / length + repelZ * 0.9f;
         float steerLength = (float)Math.sqrt(steerX * steerX + steerZ * steerZ);
-        if (steerLength < 0.001f) {
+        if (steerLength < 0.12f) {
             steerX = dx / length;
             steerZ = dz / length;
             steerLength = 1f;
