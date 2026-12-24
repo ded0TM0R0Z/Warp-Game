@@ -546,7 +546,9 @@ public final class ResidentSimulationCore {
                 float candidateZ = clamp(resident.z() + (float)Math.sin(angle) * radius,
                     -halfDepth, halfDepth);
                 if (distance(resident.x(), resident.z(), candidateX, candidateZ) < 7f
-                    || !WorldPathfinder.isWalkable(candidateX, candidateZ, false)) continue;
+                    || !WorldPathfinder.isWalkable(candidateX, candidateZ, false)
+                    || !WorldPathfinder.hasDirectPath(resident.x(), resident.z(),
+                        candidateX, candidateZ, false)) continue;
 
                 float novelty = history.isEmpty() ? 30f : Float.MAX_VALUE;
                 for (float[] previous : history) {
@@ -573,7 +575,9 @@ public final class ResidentSimulationCore {
                     float candidateZ = clamp(resident.z() + (float)Math.sin(angle) * radius,
                         -halfDepth, halfDepth);
                     if (distance(resident.x(), resident.z(), candidateX, candidateZ) >= 5f
-                        && WorldPathfinder.isWalkable(candidateX, candidateZ, false)) {
+                        && WorldPathfinder.isWalkable(candidateX, candidateZ, false)
+                        && WorldPathfinder.hasDirectPath(resident.x(), resident.z(),
+                            candidateX, candidateZ, false)) {
                         bestX = candidateX;
                         bestZ = candidateZ;
                         bestScore = 0f;
