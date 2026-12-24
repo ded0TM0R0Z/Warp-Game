@@ -23,11 +23,12 @@ public class MapGeographyTest {
 
     @Test
     public void mapIsSquareAndKeepsACompactChunkGrid() {
-        assertEquals(576f, MapGeography.MAP_WIDTH, 0.001f);
+        assertEquals(672f, MapGeography.MAP_WIDTH, 0.001f);
         assertEquals(MapGeography.MAP_WIDTH, MapGeography.MAP_DEPTH, 0.001f);
         assertEquals(8, MapGeography.CHUNKS_X);
         assertEquals(8, MapGeography.CHUNKS_Z);
-        assertTrue(MapGeography.GRID_CELLS_X * MapGeography.GRID_CELLS_Z <= 40000);
+        assertEquals(3f, MapGeography.MAP_WIDTH / MapGeography.GRID_CELLS_X, 0.001f);
+        assertTrue(MapGeography.GRID_CELLS_X * MapGeography.GRID_CELLS_Z <= 51000);
     }
 
     @Test
@@ -114,8 +115,55 @@ public class MapGeographyTest {
     }
 
     @Test
-    public void desertAndFissureArePresentButDoNotDominateTheMap() {
+    public void desertIsLargeEnoughAndHasNoGreenGroundCover() {
         int desert = 0;
+        int samples = 0;
+        for (int z = 0; z <= 96; z++) {
+            for (int x = 0; x <= 96; x++) {
+                float wx = -MapGeography.MAP_WIDTH * 0.5f
+                    + MapGeography.MAP_WIDTH * x / 96f;
+                float wz = -MapGeography.MAP_DEPTH * 0.5f
+                    + MapGeography.MAP_DEPTH * z / 96f;
+                if (MapGeography.biomeAt(wx, wz) == BiomeMap.Biome.DESERT) desert++;
+                samples++;
+            }
+        }
+        assertTrue("the desert must occupy a visible share of the expanded world",
+            desert > samples / 16);
+        assertTrue("the desert must remain a distinct region, not a whole continent",
+            desert < samples / 4);
+        assertEquals(BiomeMap.Biome.DESERT,
+            MapGeography.biomeAt(-88f * MapGeography.WORLD_SCALE,
+                -96f * MapGeography.WORLD_SCALE));
+        assertTrue("desert must not generate grass",
+            !BiomeMap.supportsGroundCover(BiomeMap.Biome.DESERT));
+        assertTrue("desert must not generate flowers",
+            !BiomeMap.supportsFlowers(BiomeMap.Biome.DESERT));
+        assertTrue(BiomeMap.supportsGroundCover(BiomeMap.Biome.PLAINS));
+        assertTrue(BiomeMap.supportsFlowers(BiomeMap.Biome.SWAMP));
+    }
+
+    @Test
+    public void fissureIsWideDeepAndHasAnOreBearingFloor() {
+        float[] floor = MapGeography.riftPointAt(0f, 0f);
+        float[] lip = MapGeography.riftPointAt(0f, MapGeography.riftHalfWidth() + 4f);
+        float floorDepth = MapGeography.riftDepthAt(floor[0], floor[1]);
+        float floorHeight = MapGeography.terrainHeight(floor[0], floor[1]);
+        float lipHeight = MapGeography.terrainHeight(lip[0], lip[1]);
+        assertTrue("the fissure should be substantially deeper than the old crack",
+            floorDepth > 20f);
+        assertTrue("the fissure should be visibly wide",
+            MapGeography.riftHalfWidth() > 24f);
+        assertTrue("the fissure floor should sit far below its rim",
+            floorHeight < lipHeight - 12f);
+        assertTrue("the fissure should have enough length for multiple ore deposits",
+            MapGeography.riftHalfLength() > 140f);
+        float[] beyond = MapGeography.riftPointAt(MapGeography.riftHalfLength() + 8f, 0f);
+        assertEquals(0f, MapGeography.riftDepthAt(beyond[0], beyond[1]), 0.001f);
+    }
+
+    @Test
+    public void fissureBiomeAppearsButDoesNotDominateTheMap() {
         int canyon = 0;
         int samples = 0;
         for (int z = 0; z <= 96; z++) {
@@ -124,19 +172,15 @@ public class MapGeographyTest {
                     + MapGeography.MAP_WIDTH * x / 96f;
                 float wz = -MapGeography.MAP_DEPTH * 0.5f
                     + MapGeography.MAP_DEPTH * z / 96f;
-                BiomeMap.Biome biome = MapGeography.biomeAt(wx, wz);
-                if (biome == BiomeMap.Biome.DESERT) desert++;
-                if (biome == BiomeMap.Biome.CANYON) canyon++;
+                if (MapGeography.biomeAt(wx, wz) == BiomeMap.Biome.CANYON) canyon++;
                 samples++;
             }
         }
-        assertTrue("a visible desert region should exist", desert > 8);
-        assertTrue("the desert must remain a small location", desert < samples / 8);
-        assertTrue("the fissure should be visible but narrow", canyon > 0 && canyon < samples / 30);
-        assertTrue("the fissure floor should be lower than nearby ground",
-            MapGeography.riftDepthAt(-224f, 174f) > 7f);
-        assertEquals(0f, MapGeography.riftDepthAt(-224f, 245f), 0.001f);
+        assertTrue(canyon > 0);
+        assertTrue(canyon < samples / 8);
     }
+
+
 
     @Test
     public void terrainHasVisibleReliefWithoutUnboundedSpikes() {
@@ -153,7 +197,7 @@ public class MapGeographyTest {
         }
         assertTrue(max - min > 18f);
         assertTrue(max < 52f);
-        assertTrue(min > -9f);
+        assertTrue(min > -34f);
     }
 
     @Test

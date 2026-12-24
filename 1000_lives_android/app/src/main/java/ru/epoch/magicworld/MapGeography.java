@@ -4,13 +4,13 @@ import java.util.Arrays;
 
 /** Deterministic map geography with continuous terrain, river profiles and lake basins. */
 final class MapGeography {
-    static final float MAP_WIDTH = 576f;
-    static final float MAP_DEPTH = 576f;
+    static final float MAP_WIDTH = 672f;
+    static final float MAP_DEPTH = 672f;
 
-    static final int GRID_CELLS_X = 192;
-    static final int GRID_CELLS_Z = 192;
-    static final int CHUNK_CELLS_X = 24;
-    static final int CHUNK_CELLS_Z = 24;
+    static final int GRID_CELLS_X = 224;
+    static final int GRID_CELLS_Z = 224;
+    static final int CHUNK_CELLS_X = 28;
+    static final int CHUNK_CELLS_Z = 28;
     static final int CHUNKS_X = GRID_CELLS_X / CHUNK_CELLS_X;
     static final int CHUNKS_Z = GRID_CELLS_Z / CHUNK_CELLS_Z;
 
@@ -24,14 +24,17 @@ final class MapGeography {
     private static final float RIVER_VALLEY_RADIUS = 36f;
     private static final float LAKE_SHORE_WIDTH = 24f;
     private static final float[][] DESERT_PATCHES = scaledFeatures(new float[][] {
-        {-136f, -132f, 35f, 25f}
+        {-88f, -96f, 86f, 66f}
     });
 
-    private static final float RIFT_CENTER_X = -224f;
-    private static final float RIFT_CENTER_Z = 174f;
-    private static final float RIFT_HALF_LENGTH = 54f;
-    private static final float RIFT_HALF_WIDTH = 3.4f;
-    private static final float RIFT_DEPTH = 7.6f;
+    // A broad, tapered fissure with a stable ore-bearing floor.
+    private static final float RIFT_CENTER_X = -92f * WORLD_SCALE;
+    private static final float RIFT_CENTER_Z = 132f * WORLD_SCALE;
+    private static final float RIFT_HALF_LENGTH = 85f * WORLD_SCALE;
+    private static final float RIFT_HALF_WIDTH = 15f * WORLD_SCALE;
+    private static final float RIFT_FLOOR_HALF_WIDTH = 7.5f * WORLD_SCALE;
+    private static final float RIFT_DEPTH = 23f;
+    private static final float RIFT_END_FADE = 12f * WORLD_SCALE;
     private static final float RIFT_COS = 0.913f;
     private static final float RIFT_SIN = -0.408f;
 
@@ -187,14 +190,32 @@ final class MapGeography {
         float alongAbs = Math.abs(along);
         if (alongAbs >= RIFT_HALF_LENGTH) return 0f;
 
-        float endFade = smooth(clamp((RIFT_HALF_LENGTH - alongAbs) / 8f, 0f, 1f));
-        float centerWobble = 0.55f * (float)Math.sin(along * 0.105f);
-        float halfWidth = RIFT_HALF_WIDTH
-            + 0.38f * (float)Math.sin(along * 0.17f + 0.7f);
-        float lateral = Math.abs(across - centerWobble) / Math.max(1.8f, halfWidth);
-        float cut = 1f - smooth(clamp(lateral, 0f, 1f));
-        return RIFT_DEPTH * cut * endFade;
+        float endFade = smooth(clamp(
+            (RIFT_HALF_LENGTH - alongAbs) / RIFT_END_FADE, 0f, 1f));
+        float wobble = 0.90f * WORLD_SCALE
+            * (float)Math.sin(along / (18f * WORLD_SCALE));
+        float outerWidth = RIFT_HALF_WIDTH
+            * (1f + 0.055f * (float)Math.sin(along / (23f * WORLD_SCALE) + 0.6f));
+        float floorWidth = RIFT_FLOOR_HALF_WIDTH
+            * (1f + 0.07f * (float)Math.cos(along / (17f * WORLD_SCALE)));
+        float lateral = Math.abs(across - wobble);
+        float slopeT = clamp(
+            (lateral - floorWidth) / Math.max(1f, outerWidth - floorWidth), 0f, 1f);
+        float crossSection = 1f - smooth(slopeT);
+        return RIFT_DEPTH * crossSection * endFade;
     }
+
+    static float[] riftPointAt(float along, float across) {
+        return new float[] {
+            RIFT_CENTER_X + along * RIFT_COS - across * RIFT_SIN,
+            RIFT_CENTER_Z + along * RIFT_SIN + across * RIFT_COS
+        };
+    }
+
+    static float riftHalfLength() { return RIFT_HALF_LENGTH; }
+    static float riftHalfWidth() { return RIFT_HALF_WIDTH; }
+    static float riftFloorHalfWidth() { return RIFT_FLOOR_HALF_WIDTH; }
+    static float riftDepth() { return RIFT_DEPTH; }
 
     static BiomeMap.Biome biomeAt(float x, float z) {
         long main = projectToPolyline(x, z, MAIN_RIVER);
@@ -272,7 +293,7 @@ final class MapGeography {
                 height = Math.max(height, lakeLevel + 0.35f * influence);
             }
         }
-        return clamp(height - riftDepthAt(x, z), -8.5f, 48f);
+        return clamp(height - riftDepthAt(x, z), -34f, 48f);
     }
 
     /** Signed distance to the waterline ellipse; negative values are underwater. */
@@ -307,9 +328,9 @@ final class MapGeography {
                 3.6f * (float)Math.exp(-0.5f * (dx * dx + dz * dz)));
         }
         float desert = desertInfluence(x, z);
-        float dunes = 0.62f * (float)Math.sin(x * 0.073f
-            + (float)Math.sin(z * 0.021f))
-            + 0.48f * (float)Math.cos(z * 0.087f - x * 0.031f);
+        float dunes = 1.10f * (float)Math.sin(x * 0.028f
+            + (float)Math.sin(z * 0.019f))
+            + 0.72f * (float)Math.cos(z * 0.038f - x * 0.015f);
         return rolling + hills + mountainHeight(x, z) - lakeBasin + dunes * desert;
     }
 

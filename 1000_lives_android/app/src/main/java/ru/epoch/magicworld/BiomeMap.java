@@ -24,10 +24,18 @@ final class BiomeMap {
             case BERRIES:
                 return biome == Biome.FOREST || biome == Biome.SWAMP;
             case ORE:
-                return biome == Biome.MOUNTAINS;
+                return biome != Biome.RIVERBANK;
             default:
                 return false;
         }
+    }
+
+    static boolean supportsGroundCover(Biome biome) {
+        return biome == Biome.PLAINS || biome == Biome.SWAMP;
+    }
+
+    static boolean supportsFlowers(Biome biome) {
+        return biome == Biome.PLAINS || biome == Biome.SWAMP;
     }
 
     static float mountainStrength(float mountainNoise) {

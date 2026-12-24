@@ -30,7 +30,12 @@ public class BiomeMapTest {
         assertTrue(BiomeMap.supports(BiomeMap.Biome.FOREST, BiomeMap.Resource.WOOD));
         assertTrue(BiomeMap.supports(BiomeMap.Biome.FOREST, BiomeMap.Resource.BERRIES));
         assertTrue(BiomeMap.supports(BiomeMap.Biome.MOUNTAINS, BiomeMap.Resource.ORE));
-        assertTrue(!BiomeMap.supports(BiomeMap.Biome.PLAINS, BiomeMap.Resource.ORE));
+        assertTrue(BiomeMap.supports(BiomeMap.Biome.PLAINS, BiomeMap.Resource.ORE));
+        assertTrue(BiomeMap.supports(BiomeMap.Biome.DESERT, BiomeMap.Resource.ORE));
+        assertTrue(BiomeMap.supports(BiomeMap.Biome.CANYON, BiomeMap.Resource.ORE));
+        assertTrue(!BiomeMap.supports(BiomeMap.Biome.RIVERBANK, BiomeMap.Resource.ORE));
         assertTrue(!BiomeMap.supports(BiomeMap.Biome.SWAMP, BiomeMap.Resource.WOOD));
+        assertTrue(!BiomeMap.supportsGroundCover(BiomeMap.Biome.DESERT));
+        assertTrue(!BiomeMap.supportsFlowers(BiomeMap.Biome.DESERT));
     }
 }

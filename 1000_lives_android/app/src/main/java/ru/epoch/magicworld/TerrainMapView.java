@@ -335,117 +335,172 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         Random random = new Random(MapGeography.SEED ^ (chunkX * 73856093) ^ (chunkZ * 19349663));
 
         int treeCount = 0;
-        for (int attempt = 0; attempt < 2500 && treeCount < 88; attempt++) {
+        for (int attempt = 0; attempt < 2200 && treeCount < 78; attempt++) {
             float x = minX + random.nextFloat() * (maxX - minX);
             float z = minZ + random.nextFloat() * (maxZ - minZ);
             if (sampledBiomeAt(x, z) != BiomeMap.Biome.FOREST) continue;
-            float size = 0.86f + random.nextFloat() * 0.72f;
+            float size = 0.88f + random.nextFloat() * 0.74f;
             appendTree(out, x, renderedTerrainHeight(x, z), z, size, random);
             treeCount++;
         }
 
-        // A few isolated trees and groves break up large open meadow patches.
         int meadowTreeCount = 0;
         for (int attempt = 0; attempt < 700 && meadowTreeCount < 9; attempt++) {
             float x = minX + random.nextFloat() * (maxX - minX);
             float z = minZ + random.nextFloat() * (maxZ - minZ);
             if (sampledBiomeAt(x, z) != BiomeMap.Biome.PLAINS) continue;
-            float size = 0.48f + random.nextFloat() * 0.28f;
-            appendTree(out, x, renderedTerrainHeight(x, z), z, size, random);
+            appendTree(out, x, renderedTerrainHeight(x, z), z,
+                0.50f + random.nextFloat() * 0.30f, random);
             meadowTreeCount++;
         }
 
         int bushCount = 0;
-        for (int attempt = 0; attempt < 1400 && bushCount < 68; attempt++) {
+        for (int attempt = 0; attempt < 1100 && bushCount < 48; attempt++) {
             float x = minX + random.nextFloat() * (maxX - minX);
             float z = minZ + random.nextFloat() * (maxZ - minZ);
             BiomeMap.Biome biome = sampledBiomeAt(x, z);
             if (biome != BiomeMap.Biome.FOREST && biome != BiomeMap.Biome.SWAMP
-                && !(biome == BiomeMap.Biome.PLAINS && random.nextFloat() < 0.38f)) continue;
+                && !(biome == BiomeMap.Biome.PLAINS && random.nextFloat() < 0.30f)) continue;
             appendBush(out, x, renderedTerrainHeight(x, z), z,
-                0.62f + random.nextFloat() * 0.72f, random);
+                0.58f + random.nextFloat() * 0.76f, random);
             bushCount++;
         }
 
         int rockCount = 0;
-        for (int attempt = 0; attempt < 700 && rockCount < 22; attempt++) {
+        for (int attempt = 0; attempt < 520 && rockCount < 8; attempt++) {
+            float x = minX + random.nextFloat() * (maxX - minX);
+            float z = minZ + random.nextFloat() * (maxZ - minZ);
+            BiomeMap.Biome biome = sampledBiomeAt(x, z);
+            if (biome == BiomeMap.Biome.RIVERBANK || biome == BiomeMap.Biome.CANYON
+                || biome == BiomeMap.Biome.DESERT) continue;
+            appendRock(out, x, renderedTerrainHeight(x, z), z,
+                0.46f + random.nextFloat() * 0.76f, random);
+            rockCount++;
+        }
+
+        int mountainRockCount = 0;
+        for (int attempt = 0; attempt < 380 && mountainRockCount < 7; attempt++) {
             float x = minX + random.nextFloat() * (maxX - minX);
             float z = minZ + random.nextFloat() * (maxZ - minZ);
             if (sampledBiomeAt(x, z) != BiomeMap.Biome.MOUNTAINS) continue;
             appendRock(out, x, renderedTerrainHeight(x, z), z,
-                0.55f + random.nextFloat() * 1.30f, random);
-            rockCount++;
+                0.82f + random.nextFloat() * 1.15f, random);
+            mountainRockCount++;
         }
 
+        // Desert receives angular stones and cacti only: no grass, flowers or leafy bushes.
         int cactusCount = 0;
-        for (int attempt = 0; attempt < 360 && cactusCount < 12; attempt++) {
+        for (int attempt = 0; attempt < 820 && cactusCount < 8; attempt++) {
             float x = minX + random.nextFloat() * (maxX - minX);
             float z = minZ + random.nextFloat() * (maxZ - minZ);
             if (sampledBiomeAt(x, z) != BiomeMap.Biome.DESERT) continue;
             appendCactus(out, x, renderedTerrainHeight(x, z), z,
-                0.72f + random.nextFloat() * 0.60f, random);
+                0.84f + random.nextFloat() * 0.72f, random);
             cactusCount++;
         }
 
         int desertRockCount = 0;
-        for (int attempt = 0; attempt < 240 && desertRockCount < 14; attempt++) {
+        for (int attempt = 0; attempt < 680 && desertRockCount < 17; attempt++) {
             float x = minX + random.nextFloat() * (maxX - minX);
             float z = minZ + random.nextFloat() * (maxZ - minZ);
             if (sampledBiomeAt(x, z) != BiomeMap.Biome.DESERT) continue;
             appendDesertRock(out, x, renderedTerrainHeight(x, z), z,
-                0.42f + random.nextFloat() * 0.78f, random);
+                0.42f + random.nextFloat() * 1.0f, random);
             desertRockCount++;
         }
 
-        // Quiet grass tufts form a soft ground cover without turning meadows neon.
+        int logCount = 0;
+        for (int attempt = 0; attempt < 130 && logCount < 2; attempt++) {
+            float x = minX + random.nextFloat() * (maxX - minX);
+            float z = minZ + random.nextFloat() * (maxZ - minZ);
+            if (sampledBiomeAt(x, z) != BiomeMap.Biome.FOREST) continue;
+            appendFallenLog(out, x, renderedTerrainHeight(x, z), z,
+                0.72f + random.nextFloat() * 0.72f, random);
+            logCount++;
+        }
+
         int flowerCount = 0;
         int grassCount = 0;
-        for (int attempt = 0; attempt < 1500 && (flowerCount < 18 || grassCount < 112); attempt++) {
+        for (int attempt = 0; attempt < 1450 && (flowerCount < 15 || grassCount < 96); attempt++) {
             float x = minX + random.nextFloat() * (maxX - minX);
             float z = minZ + random.nextFloat() * (maxZ - minZ);
             BiomeMap.Biome biome = sampledBiomeAt(x, z);
-            if (biome == BiomeMap.Biome.MOUNTAINS || biome == BiomeMap.Biome.CANYON) continue;
-            float base = renderedTerrainHeight(x, z);
-            if ((biome == BiomeMap.Biome.PLAINS || biome == BiomeMap.Biome.DESERT)
-                && grassCount < 112) {
-                appendGrassClump(out, x, base, z, random);
+            if (!BiomeMap.supportsGroundCover(biome) && !BiomeMap.supportsFlowers(biome)) continue;
+            float ground = renderedTerrainHeight(x, z);
+            if (BiomeMap.supportsGroundCover(biome) && grassCount < 96) {
+                appendGrassClump(out, x, ground, z, random);
                 grassCount++;
             }
-            if ((biome == BiomeMap.Biome.PLAINS || biome == BiomeMap.Biome.SWAMP
-                || biome == BiomeMap.Biome.DESERT) && flowerCount < 18
-                && random.nextFloat() < 0.6f) {
-                appendFlower(out, x, base, z, random);
+            if (BiomeMap.supportsFlowers(biome) && flowerCount < 15
+                && random.nextFloat() < 0.55f) {
+                appendFlower(out, x, ground, z, random);
                 flowerCount++;
             }
+        }
+
+        int oreCount = 0;
+        for (int attempt = 0; attempt < 360 && oreCount < 2; attempt++) {
+            float x = minX + random.nextFloat() * (maxX - minX);
+            float z = minZ + random.nextFloat() * (maxZ - minZ);
+            BiomeMap.Biome biome = sampledBiomeAt(x, z);
+            if (!BiomeMap.supports(biome, BiomeMap.Resource.ORE)) continue;
+            appendOreVein(out, x, renderedTerrainHeight(x, z), z,
+                0.74f + random.nextFloat() * 0.46f, random);
+            oreCount++;
+        }
+
+        appendRiftOreForChunk(out, minX, minZ, maxX, maxZ, random);
+    }
+
+    private void appendRiftOreForChunk(FloatBuilder out, float minX, float minZ,
+                                       float maxX, float maxZ, Random random) {
+        float halfLength = MapGeography.riftHalfLength();
+        int deposits = 22;
+        float step = halfLength * 2f / deposits;
+        for (int i = 0; i < deposits; i++) {
+            float along = -halfLength + (i + 0.5f) * step
+                + (random.nextFloat() - 0.5f) * step * 0.28f;
+            float across = (random.nextFloat() - 0.5f)
+                * MapGeography.riftFloorHalfWidth() * 1.20f;
+            float[] point = MapGeography.riftPointAt(along, across);
+            float x = point[0], z = point[1];
+            if (x < minX || x >= maxX || z < minZ || z >= maxZ) continue;
+            if (MapGeography.riftDepthAt(x, z) < MapGeography.riftDepth() * 0.94f) continue;
+            appendOreVein(out, x, renderedTerrainHeight(x, z), z,
+                1.18f + random.nextFloat() * 0.68f, random);
         }
     }
 
     private void appendTree(FloatBuilder out, float x, float base, float z,
                             float size, Random random) {
-        float height = (4.8f + random.nextFloat() * 2.8f) * size;
-        float trunkHeight = height * (0.25f + random.nextFloat() * 0.08f);
+        float height = (5.5f + random.nextFloat() * 2.8f) * size;
+        float trunkHeight = height * (0.43f + random.nextFloat() * 0.06f);
         int bark = random.nextBoolean() ? 0xff684a31 : 0xff775638;
-        appendCylinder(out, x, base, z, 0.14f * size, trunkHeight, bark, 7);
+        appendCylinder(out, x, base, z, 0.15f * size, trunkHeight, bark, 7);
 
-        if (random.nextFloat() < 0.68f) {
+        if (random.nextFloat() < 0.48f) {
             int lower = random.nextBoolean() ? 0xff244d32 : 0xff2e5a36;
             int middle = random.nextBoolean() ? 0xff356b3f : 0xff3c7544;
             int upper = random.nextBoolean() ? 0xff477d4a : 0xff568a50;
-            appendCone(out, x, base + trunkHeight * 0.56f, z,
-                1.22f * size, height * 0.54f, lower, 9);
-            appendCone(out, x, base + trunkHeight + height * 0.23f, z,
-                0.91f * size, height * 0.47f, middle, 9);
-            appendCone(out, x, base + trunkHeight + height * 0.48f, z,
-                0.60f * size, height * 0.39f, upper, 9);
+            appendCone(out, x, base + trunkHeight * 0.58f, z,
+                1.20f * size, height * 0.46f, lower, 9);
+            appendCone(out, x, base + trunkHeight + height * 0.08f, z,
+                0.91f * size, height * 0.43f, middle, 9);
+            appendCone(out, x, base + trunkHeight + height * 0.27f, z,
+                0.61f * size, height * 0.38f, upper, 9);
         } else {
-            int a = random.nextBoolean() ? 0xff3d7142 : 0xff477d47;
-            int b = random.nextBoolean() ? 0xff4a824a : 0xff5a9052;
-            appendSphere(out, x, base + trunkHeight + height * 0.43f, z,
-                1.30f * size, 1.32f * size, 1.18f * size, a, 5, 6);
-            appendSphere(out, x - 0.75f * size, base + trunkHeight + height * 0.34f,
-                z + 0.13f * size, 0.91f * size, 1.03f * size, 0.91f * size, b, 4, 6);
-            appendSphere(out, x + 0.73f * size, base + trunkHeight + height * 0.38f,
-                z - 0.11f * size, 0.94f * size, 1.06f * size, 0.92f * size, a, 4, 6);
+            int dark = random.nextBoolean() ? 0xff315f37 : 0xff386a3b;
+            int mid = random.nextBoolean() ? 0xff3e7041 : 0xff487c48;
+            int light = random.nextBoolean() ? 0xff4c8149 : 0xff578b50;
+            float crownY = base + trunkHeight + height * 0.10f;
+            appendSphere(out, x, crownY, z,
+                1.22f * size, 1.26f * size, 1.16f * size, dark, 3, 6);
+            appendSphere(out, x - 0.72f * size, crownY + 0.08f * size,
+                z + 0.10f * size, 0.91f * size, 0.97f * size, 0.89f * size, mid, 3, 6);
+            appendSphere(out, x + 0.72f * size, crownY + 0.12f * size,
+                z - 0.13f * size, 0.93f * size, 0.98f * size, 0.91f * size, dark, 3, 6);
+            appendSphere(out, x - 0.08f * size, crownY + 0.86f * size,
+                z - 0.02f * size, 0.73f * size, 0.82f * size, 0.72f * size, light, 3, 6);
         }
     }
 
@@ -453,48 +508,243 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
                             float size, Random random) {
         int dark = random.nextBoolean() ? 0xff315f37 : 0xff386a3b;
         int light = random.nextBoolean() ? 0xff4c7e45 : 0xff5b8b4d;
-        appendSphere(out, x, base + 0.50f * size, z,
-            0.62f * size, 0.53f * size, 0.56f * size, dark, 4, 6);
-        appendSphere(out, x - 0.39f * size, base + 0.42f * size, z + 0.12f * size,
-            0.43f * size, 0.43f * size, 0.43f * size, light, 4, 6);
-        appendSphere(out, x + 0.38f * size, base + 0.40f * size, z - 0.10f * size,
-            0.46f * size, 0.42f * size, 0.43f * size, dark, 4, 6);
+        appendSphere(out, x, base + 0.43f * size, z,
+            0.62f * size, 0.48f * size, 0.56f * size, dark, 3, 6);
+        appendSphere(out, x - 0.34f * size, base + 0.38f * size, z + 0.12f * size,
+            0.40f * size, 0.40f * size, 0.40f * size, light, 3, 5);
+        appendSphere(out, x + 0.35f * size, base + 0.39f * size, z - 0.10f * size,
+            0.42f * size, 0.40f * size, 0.41f * size, dark, 3, 5);
     }
 
     private void appendRock(FloatBuilder out, float x, float base, float z,
                             float size, Random random) {
         int color = random.nextBoolean() ? 0xff777b73 : 0xff85877d;
-        appendSphere(out, x, base + 0.33f * size, z,
-            0.68f * size, 0.42f * size, 0.57f * size, color, 4, 6);
-        appendSphere(out, x + 0.42f * size, base + 0.24f * size, z + 0.25f * size,
-            0.37f * size, 0.28f * size, 0.34f * size, 0xff96958a, 3, 5);
+        appendFacetedBoulder(out, x, base, z,
+            0.70f * size, 0.58f * size, 0.62f * size, color, random);
+    }
+
+    private void appendFacetedBoulder(FloatBuilder out, float x, float base, float z,
+                                      float radiusX, float height, float radiusZ,
+                                      int baseColor, Random random) {
+        final int sides = 6;
+        float[] lx = new float[sides], ly = new float[sides], lz = new float[sides];
+        float[] ux = new float[sides], uy = new float[sides], uz = new float[sides];
+        for (int i = 0; i < sides; i++) {
+            float angle = (float)(Math.PI * 2.0 * i / sides)
+                + (random.nextFloat() - 0.5f) * 0.16f;
+            float c = (float)Math.cos(angle), s = (float)Math.sin(angle);
+            float lowerScale = 0.82f + random.nextFloat() * 0.34f;
+            float upperScale = 0.48f + random.nextFloat() * 0.30f;
+            lx[i] = x + c * radiusX * lowerScale;
+            ly[i] = base + height * random.nextFloat() * 0.07f;
+            lz[i] = z + s * radiusZ * lowerScale;
+            ux[i] = x + c * radiusX * upperScale + (random.nextFloat() - 0.5f) * radiusX * 0.18f;
+            uy[i] = base + height * (0.48f + random.nextFloat() * 0.22f);
+            uz[i] = z + s * radiusZ * upperScale + (random.nextFloat() - 0.5f) * radiusZ * 0.18f;
+        }
+        float topX = x + (random.nextFloat() - 0.5f) * radiusX * 0.30f;
+        float topZ = z + (random.nextFloat() - 0.5f) * radiusZ * 0.30f;
+        float topY = base + height;
+
+        for (int i = 0; i < sides; i++) {
+            int next = (i + 1) % sides;
+            int tone = adjustColor(baseColor, 0.82f + random.nextFloat() * 0.30f);
+            out.triangleUnflipped(
+                lx[i], ly[i], lz[i], ux[i], uy[i], uz[i],
+                ux[next], uy[next], uz[next], tone);
+            out.triangleUnflipped(
+                lx[i], ly[i], lz[i], ux[next], uy[next], uz[next],
+                lx[next], ly[next], lz[next],
+                adjustColor(baseColor, 0.78f + random.nextFloat() * 0.32f));
+            out.triangleUnflipped(
+                ux[i], uy[i], uz[i], topX, topY, topZ,
+                ux[next], uy[next], uz[next],
+                adjustColor(baseColor, 0.90f + random.nextFloat() * 0.32f));
+        }
     }
 
     private void appendCactus(FloatBuilder out, float x, float base, float z,
                               float size, Random random) {
-        float height = (1.0f + random.nextFloat() * 0.65f) * size;
+        float height = (2.20f + random.nextFloat() * 1.15f) * size;
         int green = random.nextBoolean() ? 0xff54724a : 0xff607d50;
         int light = 0xff70865a;
-        appendCylinder(out, x, base, z, 0.105f * size, height, green, 6);
+        appendTaperedCylinder(out, x, base, z,
+            0.22f * size, 0.15f * size, height, green, 10, random);
+
         if (random.nextBoolean()) {
-            float armX = x + (random.nextBoolean() ? 1f : -1f) * 0.19f * size;
-            float armBase = base + height * (0.32f + random.nextFloat() * 0.18f);
-            appendCylinder(out, armX, armBase, z, 0.065f * size,
-                height * 0.48f, light, 5);
+            float side = random.nextBoolean() ? 1f : -1f;
+            float jointY = base + height * (0.42f + random.nextFloat() * 0.10f);
+            float armX = x + side * 0.38f * size;
+            appendCylinderBetween(out,
+                x + side * 0.10f * size, jointY, z,
+                armX, jointY + 0.08f * size, z,
+                0.145f * size, green, 8);
+            appendTaperedCylinder(out, armX, jointY + 0.04f * size, z,
+                0.145f * size, 0.105f * size, height * 0.34f, light, 8, random);
+            appendSphere(out, x + side * 0.18f * size, jointY + 0.04f * size, z,
+                0.15f * size, 0.15f * size, 0.15f * size, green, 3, 5);
+
+            if (random.nextFloat() < 0.48f) {
+                float otherSide = -side;
+                float secondY = base + height * 0.62f;
+                float secondX = x + otherSide * 0.31f * size;
+                appendCylinderBetween(out,
+                    x + otherSide * 0.09f * size, secondY, z,
+                    secondX, secondY + 0.06f * size, z,
+                    0.11f * size, green, 7);
+                appendTaperedCylinder(out, secondX, secondY + 0.03f * size, z,
+                    0.11f * size, 0.075f * size, height * 0.24f, light, 7, random);
+            }
         }
-        if (random.nextFloat() < 0.55f) {
-            float armZ = z + (random.nextBoolean() ? 1f : -1f) * 0.17f * size;
-            float armBase = base + height * 0.54f;
-            appendCylinder(out, x, armBase, armZ, 0.06f * size,
-                height * 0.34f, green, 5);
+    }
+
+    private void appendTaperedCylinder(FloatBuilder out, float x, float base, float z,
+                                       float bottomRadius, float topRadius, float height,
+                                       int color, int segments, Random random) {
+        float topY = base + height;
+        for (int i = 0; i < segments; i++) {
+            double a0 = Math.PI * 2.0 * i / segments;
+            double a1 = Math.PI * 2.0 * (i + 1) / segments;
+            float c0 = (float)Math.cos(a0), s0 = (float)Math.sin(a0);
+            float c1 = (float)Math.cos(a1), s1 = (float)Math.sin(a1);
+            float bx0 = x + c0 * bottomRadius, bz0 = z + s0 * bottomRadius;
+            float bx1 = x + c1 * bottomRadius, bz1 = z + s1 * bottomRadius;
+            float tx0 = x + c0 * topRadius, tz0 = z + s0 * topRadius;
+            float tx1 = x + c1 * topRadius, tz1 = z + s1 * topRadius;
+            float nx0 = c0, nz0 = s0, nx1 = c1, nz1 = s1;
+            int faceColor = (i & 1) == 0 ? color : adjustColor(color, 1.07f);
+            out.vertex(bx0, base, bz0, nx0, 0.10f, nz0, faceColor);
+            out.vertex(tx0, topY, tz0, nx0, 0.10f, nz0, faceColor);
+            out.vertex(tx1, topY, tz1, nx1, 0.10f, nz1, faceColor);
+            out.vertex(bx0, base, bz0, nx0, 0.10f, nz0, faceColor);
+            out.vertex(tx1, topY, tz1, nx1, 0.10f, nz1, faceColor);
+            out.vertex(bx1, base, bz1, nx1, 0.10f, nz1, faceColor);
+            out.flatTriangle(x, topY, z,
+                x + c1 * topRadius, topY, z + s1 * topRadius,
+                x + c0 * topRadius, topY, z + s0 * topRadius,
+                adjustColor(color, 0.90f));
+        }
+    }
+
+    private void appendCylinderBetween(FloatBuilder out,
+                                       float ax, float ay, float az,
+                                       float bx, float by, float bz,
+                                       float radius, int color, int segments) {
+        float dx = bx - ax, dy = by - ay, dz = bz - az;
+        float length = Math.max(0.0001f, (float)Math.sqrt(dx * dx + dy * dy + dz * dz));
+        dx /= length; dy /= length; dz /= length;
+
+        float rx = 0f, ry = 1f, rz = 0f;
+        if (Math.abs(dy) > 0.90f) { rx = 1f; ry = 0f; }
+        float ux = dy * rz - dz * ry;
+        float uy = dz * rx - dx * rz;
+        float uz = dx * ry - dy * rx;
+        float uLength = Math.max(0.0001f, (float)Math.sqrt(ux * ux + uy * uy + uz * uz));
+        ux /= uLength; uy /= uLength; uz /= uLength;
+        float vx = dy * uz - dz * uy;
+        float vy = dz * ux - dx * uz;
+        float vz = dx * uy - dy * ux;
+
+        for (int i = 0; i < segments; i++) {
+            double a0 = Math.PI * 2.0 * i / segments;
+            double a1 = Math.PI * 2.0 * (i + 1) / segments;
+            float c0 = (float)Math.cos(a0), s0 = (float)Math.sin(a0);
+            float c1 = (float)Math.cos(a1), s1 = (float)Math.sin(a1);
+            float n0x = ux * c0 + vx * s0, n0y = uy * c0 + vy * s0, n0z = uz * c0 + vz * s0;
+            float n1x = ux * c1 + vx * s1, n1y = uy * c1 + vy * s1, n1z = uz * c1 + vz * s1;
+            float a0x = ax + n0x * radius, a0y = ay + n0y * radius, a0z = az + n0z * radius;
+            float b0x = bx + n0x * radius, b0y = by + n0y * radius, b0z = bz + n0z * radius;
+            float a1x = ax + n1x * radius, a1y = ay + n1y * radius, a1z = az + n1z * radius;
+            float b1x = bx + n1x * radius, b1y = by + n1y * radius, b1z = bz + n1z * radius;
+            out.vertex(a0x, a0y, a0z, n0x, n0y, n0z, color);
+            out.vertex(b0x, b0y, b0z, n0x, n0y, n0z, color);
+            out.vertex(b1x, b1y, b1z, n1x, n1y, n1z, color);
+            out.vertex(a0x, a0y, a0z, n0x, n0y, n0z, color);
+            out.vertex(b1x, b1y, b1z, n1x, n1y, n1z, color);
+            out.vertex(a1x, a1y, a1z, n1x, n1y, n1z, color);
         }
     }
 
     private void appendDesertRock(FloatBuilder out, float x, float base, float z,
                                   float size, Random random) {
         int color = random.nextBoolean() ? 0xff9a8058 : 0xffad9166;
-        appendSphere(out, x, base + 0.22f * size, z,
-            0.58f * size, 0.30f * size, 0.50f * size, color, 3, 5);
+        appendFacetedBoulder(out, x, base, z,
+            0.66f * size, 0.42f * size, 0.58f * size, color, random);
+    }
+
+    private void appendOreVein(FloatBuilder out, float x, float base, float z,
+                               float size, Random random) {
+        int host = random.nextBoolean() ? 0xff4f5551 : 0xff5d625d;
+        appendFacetedBoulder(out, x, base, z,
+            0.56f * size, 0.30f * size, 0.50f * size, host, random);
+        int[] minerals = {0xff67838a, 0xffa07b55, 0xff71818d, 0xff7c8b72};
+        int count = 2 + random.nextInt(3);
+        for (int i = 0; i < count; i++) {
+            float ox = (random.nextFloat() - 0.5f) * 0.62f * size;
+            float oz = (random.nextFloat() - 0.5f) * 0.58f * size;
+            float crystalBase = base + 0.10f * size;
+            float radius = 0.10f + random.nextFloat() * 0.09f;
+            float crystalHeight = (0.36f + random.nextFloat() * 0.42f) * size;
+            appendCrystal(out, x + ox, crystalBase, z + oz,
+                radius * size, crystalHeight, minerals[random.nextInt(minerals.length)], random);
+        }
+    }
+
+    private void appendCrystal(FloatBuilder out, float x, float base, float z,
+                               float radius, float height, int color, Random random) {
+        final int sides = 5;
+        float leanX = (random.nextFloat() - 0.5f) * radius * 0.75f;
+        float leanZ = (random.nextFloat() - 0.5f) * radius * 0.75f;
+        float[] lx = new float[sides], lz = new float[sides];
+        float[] ux = new float[sides], uz = new float[sides];
+        for (int i = 0; i < sides; i++) {
+            float angle = (float)(Math.PI * 2.0 * i / sides);
+            float c = (float)Math.cos(angle), s = (float)Math.sin(angle);
+            lx[i] = x + c * radius;
+            lz[i] = z + s * radius;
+            ux[i] = x + leanX + c * radius * 0.58f;
+            uz[i] = z + leanZ + s * radius * 0.58f;
+        }
+        float lowerY = base;
+        float upperY = base + height * 0.64f;
+        float tipX = x + leanX * 1.55f;
+        float tipZ = z + leanZ * 1.55f;
+        float tipY = base + height;
+        for (int i = 0; i < sides; i++) {
+            int next = (i + 1) % sides;
+            out.triangleUnflipped(
+                lx[i], lowerY, lz[i], ux[i], upperY, uz[i],
+                ux[next], upperY, uz[next], adjustColor(color, 0.90f + random.nextFloat() * 0.20f));
+            out.triangleUnflipped(
+                lx[i], lowerY, lz[i], ux[next], upperY, uz[next],
+                lx[next], lowerY, lz[next], adjustColor(color, 0.82f + random.nextFloat() * 0.18f));
+            out.triangleUnflipped(
+                ux[i], upperY, uz[i], tipX, tipY, tipZ,
+                ux[next], upperY, uz[next], adjustColor(color, 1.03f + random.nextFloat() * 0.18f));
+        }
+    }
+
+    private void appendFallenLog(FloatBuilder out, float x, float base, float z,
+                                 float size, Random random) {
+        float angle = random.nextFloat() * (float)(Math.PI * 2.0);
+        float dx = (float)Math.cos(angle) * 1.55f * size;
+        float dz = (float)Math.sin(angle) * 1.55f * size;
+        float y = base + 0.16f * size;
+        int bark = random.nextBoolean() ? 0xff654b35 : 0xff76583c;
+        appendCylinderBetween(out, x - dx, y, z - dz, x + dx, y + 0.04f * size, z + dz,
+            0.13f * size, bark, 7);
+        if (random.nextFloat() < 0.55f) {
+            appendCylinderBetween(out, x + dx * 0.10f, y + 0.07f * size, z + dz * 0.10f,
+                x + dx * 0.52f, y + 0.34f * size, z + dz * 0.52f,
+                0.055f * size, adjustColor(bark, 1.12f), 5);
+        }
+    }
+
+    private static int adjustColor(int color, float factor) {
+        int r = Math.max(0, Math.min(255, Math.round(((color >> 16) & 255) * factor)));
+        int g = Math.max(0, Math.min(255, Math.round(((color >> 8) & 255) * factor)));
+        int b = Math.max(0, Math.min(255, Math.round((color & 255) * factor)));
+        return 0xff000000 | (r << 16) | (g << 8) | b;
     }
 
     private void appendFlower(FloatBuilder out, float x, float base, float z, Random random) {
@@ -660,19 +910,16 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
     private GpuMesh upload(FloatBuilder builder) {
         if (builder.size() == 0) return null;
-        float[] data = builder.toArray();
-        FloatBuffer buffer = ByteBuffer.allocateDirect(data.length * 4)
-            .order(ByteOrder.nativeOrder()).asFloatBuffer();
-        buffer.put(data);
-        buffer.position(0);
+        int floatCount = builder.size();
+        FloatBuffer buffer = builder.toDirectBuffer();
 
         int[] ids = new int[1];
         GLES20.glGenBuffers(1, ids, 0);
         if (ids[0] == 0) return null;
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, ids[0]);
-        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, data.length * 4, buffer, GLES20.GL_STATIC_DRAW);
+        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, floatCount * 4, buffer, GLES20.GL_STATIC_DRAW);
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
-        return new GpuMesh(ids[0], data.length / FLOATS_PER_VERTEX);
+        return new GpuMesh(ids[0], floatCount / FLOATS_PER_VERTEX);
     }
 
     private void drawMesh(GpuMesh mesh) {
@@ -731,9 +978,11 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             "varying float vLight;\n" +
             "varying vec3 vWorldPosition;\n" +
             "void main(){ " +
-            "vec2 cell=floor(vWorldPosition.xz*2.2); " +
+            "vec2 cell=floor(vWorldPosition.xz*1.45); " +
             "float grain=fract(sin(dot(cell,vec2(12.9898,78.233)))*43758.5453); " +
-            "float texture=(grain-0.5)*0.036; " +
+            "float drift=sin(vWorldPosition.x*0.055+sin(vWorldPosition.z*0.037))*" +
+            "cos(vWorldPosition.z*0.049-vWorldPosition.x*0.031); " +
+            "float texture=(grain-0.5)*0.030+drift*0.008; " +
             "float groundMask=1.0-step(0.8,vColor.a); " +
             "vec3 shaded=vColor.rgb*(1.0+texture*groundMask)*vLight; " +
             "gl_FragColor=vec4(shaded,1.0); }";
@@ -820,10 +1069,12 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             data = new float[Math.max(128, initialCapacity)];
         }
         int size() { return size; }
-        float[] toArray() {
-            float[] result = new float[size];
-            System.arraycopy(data, 0, result, 0, size);
-            return result;
+        FloatBuffer toDirectBuffer() {
+            FloatBuffer buffer = ByteBuffer.allocateDirect(size * 4)
+                .order(ByteOrder.nativeOrder()).asFloatBuffer();
+            buffer.put(data, 0, size);
+            buffer.position(0);
+            return buffer;
         }
         private void ensure(int count) {
             int required = size + count;
@@ -858,6 +1109,20 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             float length = Math.max(0.0001f, (float)Math.sqrt(nx * nx + ny * ny + nz * nz));
             nx /= length; ny /= length; nz /= length;
             if (ny < 0f) { nx = -nx; ny = -ny; nz = -nz; }
+            vertex(ax, ay, az, nx, ny, nz, color);
+            vertex(bx, by, bz, nx, ny, nz, color);
+            vertex(cx, cy, cz, nx, ny, nz, color);
+        }
+        void triangleUnflipped(float ax, float ay, float az,
+                               float bx, float by, float bz,
+                               float cx, float cy, float cz, int color) {
+            float ux = bx - ax, uy = by - ay, uz = bz - az;
+            float vx = cx - ax, vy = cy - ay, vz = cz - az;
+            float nx = uy * vz - uz * vy;
+            float ny = uz * vx - ux * vz;
+            float nz = ux * vy - uy * vx;
+            float length = Math.max(0.0001f, (float)Math.sqrt(nx * nx + ny * ny + nz * nz));
+            nx /= length; ny /= length; nz /= length;
             vertex(ax, ay, az, nx, ny, nz, color);
             vertex(bx, by, bz, nx, ny, nz, color);
             vertex(cx, cy, cz, nx, ny, nz, color);
