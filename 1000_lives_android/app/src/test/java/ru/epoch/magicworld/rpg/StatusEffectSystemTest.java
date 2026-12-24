@@ -73,6 +73,27 @@ public class StatusEffectSystemTest {
         assertTrue(effects.getActiveEffects(character, 7000).isEmpty());
     }
 
+    @Test public void timeAwareQueriesIgnoreExpiredModifiersWithoutAdvance() {
+        RpgCharacter character = new RpgCharacter();
+        StatusEffectSystem effects = new StatusEffectSystem();
+        assertTrue(effects.apply(character, StatusEffectSystem.Type.FOCUS, 8, 1000, 0, 0));
+        assertTrue(effects.apply(character, StatusEffectSystem.Type.WEAKNESS, 3, 1000, 0, 0));
+        assertTrue(effects.apply(character, StatusEffectSystem.Type.GUARD, 5, 1000, 0, 0));
+        assertTrue(effects.apply(character, StatusEffectSystem.Type.EXPOSED, 40, 1000, 0, 0));
+
+        assertEquals(5, effects.getAttackModifier(character, 999));
+        assertEquals(5, effects.getDefenseModifier(character, 999));
+        assertEquals(40, effects.getDamageTakenPercent(character, 999));
+        assertTrue(effects.has(character, StatusEffectSystem.Type.FOCUS, 999));
+
+        assertEquals(0, effects.getAttackModifier(character, 1000));
+        assertEquals(0, effects.getDefenseModifier(character, 1000));
+        assertEquals(0, effects.getDamageTakenPercent(character, 1000));
+        assertEquals(0, effects.getMagnitude(character, StatusEffectSystem.Type.FOCUS, 1000));
+        assertFalse(effects.has(character, StatusEffectSystem.Type.FOCUS, 1000));
+        assertTrue(effects.has(character, StatusEffectSystem.Type.FOCUS));
+    }
+
     @Test public void invalidPeriodicConfigurationIsRejected() {
         StatusEffectSystem effects = new StatusEffectSystem();
         RpgCharacter character = new RpgCharacter();
