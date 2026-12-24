@@ -138,6 +138,12 @@ final class ResidentAI {
         return decisionTimer <= 0f && !actionActive;
     }
 
+    static float steeringScore(float alignment, float turnPenalty, float safetyMargin) {
+        float score = alignment * 10f - turnPenalty;
+        if (safetyMargin < 0f) score += safetyMargin * 12f - 25f;
+        return score;
+    }
+
     private static float clamp01(float value) {
         return Math.max(0f, Math.min(1f, value));
     }
