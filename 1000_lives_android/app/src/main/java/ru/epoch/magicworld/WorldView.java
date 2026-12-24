@@ -1055,6 +1055,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private void updateAgent(Agent a, float dt) {
         a.failedNodeTimer = Math.max(0f, a.failedNodeTimer - dt);
         a.failedTargetTimer = Math.max(0f, a.failedTargetTimer - dt);
+        a.avoidanceTimer = Math.max(0f, a.avoidanceTimer - dt);
         a.hunger = Math.min(100f, a.hunger + dt * 0.18f);
         a.thirst = Math.min(100f, a.thirst + dt * 0.24f);
         a.socialNeed = Math.min(100f, a.socialNeed + dt * 0.13f);
@@ -1190,15 +1191,24 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                     moveZ /= len;
                 }
                 float steeringAngle = chooseSteeringAngle(a, moveX, moveZ, cellX, cellZ);
-                moveX = (float)Math.cos(steeringAngle);
-                moveZ = (float)Math.sin(steeringAngle);
+                if (!a.hasMoveHeading) {
+                    a.moveHeading = steeringAngle;
+                    a.hasMoveHeading = true;
+                } else {
+                    a.moveHeading = ResidentAI.smoothAngle(a.moveHeading, steeringAngle,
+                        Math.max(0.04f, dt * 3.2f));
+                }
+                moveX = (float)Math.cos(a.moveHeading);
+                moveZ = (float)Math.sin(a.moveHeading);
                 float pace = (0.82f + (a.race % 3) * 0.07f) * (1f - a.fatigue * 0.0018f);
                 float step = Math.min(distance, dt * pace);
                 float nextX = a.x + moveX * step;
                 float nextZ = a.z + moveZ * step;
                 a.x = Math.max(-MAP_HALF_X + 2f, Math.min(MAP_HALF_X - 2f, nextX));
                 a.z = Math.max(-MAP_HALF_Z + 2f, Math.min(MAP_HALF_Z - 2f, nextZ));
-                a.facing = (float)Math.atan2(-moveX, -moveZ);
+                float desiredFacing = (float)Math.atan2(-moveX, -moveZ);
+                a.facing = ResidentAI.smoothAngle(a.facing, desiredFacing, Math.max(0.04f, dt * 4.0f));
+                updateAgentGridCell(a);
                 a.fatigue = Math.min(100f, a.fatigue + dt * 0.20f);
                 a.animation += dt * 6.0f;
 
@@ -1340,6 +1350,10 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             float alignment = preferredX * dirX + preferredZ * dirZ;
             float turnPenalty = Math.abs(offset) * 0.42f;
             float score = ResidentAI.steeringScore(alignment, turnPenalty, safetyMargin);
+            if (a.avoidanceTimer > 0f && a.avoidanceSide != 0 &&
+                Math.abs(offset) > 0.2f && Math.signum(offset) != a.avoidanceSide) {
+                score -= 4.5f;
+            }
 
             float edgeX = a.x + dirX * 2.5f;
             float edgeZ = a.z + dirZ * 2.5f;
@@ -1350,6 +1364,16 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 bestScore = score;
                 bestAngle = angle;
             }
+        }
+        float chosenOffset = bestAngle - baseAngle;
+        while (chosenOffset > Math.PI) chosenOffset -= (float)(Math.PI * 2.0);
+        while (chosenOffset < -Math.PI) chosenOffset += (float)(Math.PI * 2.0);
+        if (Math.abs(chosenOffset) > 0.2f) {
+            a.avoidanceSide = chosenOffset > 0f ? 1 : -1;
+            a.avoidanceTimer = 1.4f;
+        } else if (bestScore > 4f) {
+            a.avoidanceSide = 0;
+            a.avoidanceTimer = 0f;
         }
         return bestAngle;
     }
@@ -1366,7 +1390,33 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         for (int x = 0; x < agentGrid.length; x++) {
             for (int z = 0; z < agentGrid[x].length; z++) agentGrid[x][z].clear();
         }
-        for (Agent a : agents) agentGrid[gridX(a.x)][gridZ(a.z)].add(a);
+        for (Agent a : agents) {
+            a.gridCellX = gridX(a.x);
+            a.gridCellZ = gridZ(a.z);
+            agentGrid[a.gridCellX][a.gridCellZ].add(a);
+        }
+    }
+
+    private void updateAgentGridCell(Agent a) {
+        int nextX = gridX(a.x);
+        int nextZ = gridZ(a.z);
+        if (nextX == a.gridCellX && nextZ == a.gridCellZ) return;
+        if (a.gridCellX >= 0 && a.gridCellX < agentGrid.length &&
+            a.gridCellZ >= 0 && a.gridCellZ < agentGrid[0].length) {
+            agentGrid[a.gridCellX][a.gridCellZ].remove(a);
+        }
+        agentGrid[nextX][nextZ].add(a);
+        a.gridCellX = nextX;
+        a.gridCellZ = nextZ;
+    }
+
+    private void removeAgentFromGrid(Agent a) {
+        if (a.gridCellX >= 0 && a.gridCellX < agentGrid.length &&
+            a.gridCellZ >= 0 && a.gridCellZ < agentGrid[0].length) {
+            agentGrid[a.gridCellX][a.gridCellZ].remove(a);
+            a.gridCellX = -1;
+            a.gridCellZ = -1;
+        }
     }
 
     private void rebuildResourceReservations() {
@@ -1430,6 +1480,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             updateAgent(a, scaled);
             if (a.health <= 0f) {
                 if (selected == a.id) selected = -1;
+                removeAgentFromGrid(a);
                 agents.remove(i);
                 eventText = "Житель #" + (a.id + 1) + " погиб от истощения. Мир продолжает жить.";
             }
