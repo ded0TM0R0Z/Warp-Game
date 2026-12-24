@@ -647,8 +647,15 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
 
     private void drawWorld() {
         draw(ground, 0xff496b4d, 0f, 0f, 0f, 1f, 1f, 1f, 0f);
+        int[] patchColors = {0xff57764b, 0xff405d43, 0xff68744d, 0xff746b4b};
+        for (float[] patch : groundPatchData) {
+            float px = patch[0], pz = patch[1], radius = patch[2];
+            int color = patchColors[Math.min(3, (int)(patch[3] * 4f))];
+            draw(sphere, color, px, terrainHeight(px, pz) + 0.018f, pz,
+                radius, 0.035f, radius * (0.55f + patch[3] * 0.35f), patch[3] * 80f);
+        }
 
-        // A natural, uninhabited wilderness: no roads, houses or prebuilt settlements.
+        // Natural wilderness with distinct resource zones; no prebuilt settlements.
         for (float[] h : hillData) {
             float base = terrainHeight(h[0], h[1]);
             draw(cone, 0xff52645c, h[0], base, h[1], h[2] * 0.78f,
@@ -657,17 +664,19 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 h[2] * 0.38f, h[2] * 0.50f, h[2] * 0.35f, 0f);
         }
 
-        // A winding river cuts through the whole territory.
-        float[][] river = {
-            {-59f,-17f},{-43f,-11f},{-26f,-6f},{-9f,-2f},
-            {8f,2f},{25f,6f},{42f,11f},{59f,17f}
-        };
-        for (int i = 0; i < river.length - 1; i++) {
-            drawStrip(river[i][0], river[i][1], river[i+1][0], river[i+1][1],
-                3.0f, 0xff244e63);
-            drawStrip(river[i][0], river[i][1], river[i+1][0], river[i+1][1],
-                1.8f, 0xff438ca7);
+        // A winding river follows the terrain across the enlarged map.
+        float previousX = -MAP_HALF_X;
+        float previousZ = riverCenterZ(previousX);
+        for (int i = 1; i <= 30; i++) {
+            float nextX = -MAP_HALF_X + (MAP_HALF_X * 2f * i / 30f);
+            float nextZ = riverCenterZ(nextX);
+            drawStrip(previousX, previousZ, nextX, nextZ, 5.2f, 0xff244e63);
+            drawStrip(previousX, previousZ, nextX, nextZ, 3.1f, 0xff438ca7);
+            previousX = nextX;
+            previousZ = nextZ;
         }
+
+
 
         // Forests are scattered across the map, leaving natural clearings.
         for (float[] t : treeData) {
@@ -699,36 +708,102 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 0.22f, 0.78f, 0.22f, i * -13f);
         }
 
+        // Renewable food groves and mineral outcrops are visible world objects.
+        for (ResourceNode node : foodNodes) {
+            if (node == null || node.amount < 0.3f) continue;
+            float base = terrainHeight(node.x, node.z);
+            float fullness = node.amount / node.maxAmount;
+            draw(sphere, 0xff315f3a, node.x, base + 0.25f, node.z, 0.58f, 0.34f, 0.52f, 0f);
+            draw(sphere, 0xff427d43, node.x - 0.25f, base + 0.28f, node.z + 0.10f, 0.30f, 0.24f, 0.28f, 0f);
+            draw(sphere, 0xffa53e59, node.x + 0.18f, base + 0.34f + fullness * 0.05f, node.z - 0.12f,
+                0.10f, 0.11f, 0.10f, 0f);
+        }
+        for (ResourceNode node : oreNodes) {
+            if (node == null || node.amount < 0.3f) continue;
+            float base = terrainHeight(node.x, node.z);
+            draw(cone, 0xff68777b, node.x, base, node.z, 0.62f, 0.85f, 0.56f, node.x * 5f);
+            draw(cone, 0xff9babb0, node.x + 0.34f, base, node.z + 0.12f,
+                0.36f, 0.58f, 0.32f, node.z * 7f);
+        }
+
         for (Agent a : agents) drawAgent(a);
     }
 
     private void drawAgent(Agent a) {
         float base = terrainHeight(a.x, a.z);
-        float bob = (float)Math.sin(a.animation) * 0.045f;
+        float walk = (float)Math.sin(a.animation);
+        float bob = Math.abs(walk) * 0.045f;
         float h = a.stature;
         float w = a.build;
+        float yaw = (float)Math.toDegrees(a.facing);
         int clothes = RACE_COLORS[a.race];
-        draw(sphere, 0x50101915, a.x, base + 0.035f, a.z,
-            0.31f*w, 0.025f, 0.24f*w, 0f);
+        int darkClothes = clothes ^ 0x001b1b1b;
+        float legSwing = walk * 0.18f;
+        float armSwing = -walk * 0.16f;
+
+        draw(sphere, 0x70101915, a.x, base + 0.03f, a.z,
+            0.34f*w, 0.026f, 0.27f*w, 0f);
         if (a.id == selected) {
-            draw(ring, 0xffffd77b, a.x, base + 0.08f, a.z, 0.78f, 1f, 0.78f, 0f);
+            draw(ring, 0xffffd77b, a.x, base + 0.075f, a.z, 0.82f, 1f, 0.82f, 0f);
         }
 
-        draw(sphere, clothes, a.x, base + 0.66f*h + bob, a.z,
-            0.28f*w, 0.39f*h, 0.22f*w, 0f);
-        draw(sphere, clothes ^ 0x00151515, a.x, base + 0.34f*h + bob, a.z,
-            0.24f*w, 0.22f*h, 0.20f*w, 0f);
-        draw(cylinder, 0xff423a34, a.x - 0.105f*w, base + 0.02f,
-            a.z, 0.095f*w, 0.36f*h, 0.095f*w, 0f);
-        draw(cylinder, 0xff423a34, a.x + 0.105f*w, base + 0.02f,
-            a.z, 0.095f*w, 0.36f*h, 0.095f*w, 0f);
-        draw(sphere, clothes, a.x, base + 0.79f*h + bob, a.z,
-            0.43f*w, 0.12f*h, 0.17f*w, 0f);
+        // Separated limbs, boots and layered clothing give each resident a readable silhouette.
+        draw(cylinder, 0xff3d342d, a.x - 0.12f*w, base + 0.03f,
+            a.z + legSwing, 0.105f*w, 0.36f*h, 0.105f*w, yaw);
+        draw(cylinder, 0xff3d342d, a.x + 0.12f*w, base + 0.03f,
+            a.z - legSwing, 0.105f*w, 0.36f*h, 0.105f*w, yaw);
+        draw(sphere, 0xff282923, a.x - 0.12f*w, base + 0.08f, a.z + legSwing - 0.10f,
+            0.13f*w, 0.08f, 0.20f*w, yaw);
+        draw(sphere, 0xff282923, a.x + 0.12f*w, base + 0.08f, a.z - legSwing - 0.10f,
+            0.13f*w, 0.08f, 0.20f*w, yaw);
+        draw(sphere, clothes, a.x, base + 0.68f*h + bob, a.z,
+            0.29f*w, 0.39f*h, 0.23f*w, yaw);
+        draw(cylinder, 0xff9b794b, a.x, base + 0.42f*h + bob, a.z,
+            0.29f*w, 0.065f*h, 0.24f*w, yaw);
+        draw(sphere, darkClothes, a.x, base + 0.35f*h + bob, a.z,
+            0.25f*w, 0.19f*h, 0.20f*w, yaw);
+
+        draw(sphere, clothes, a.x - 0.30f*w, base + 0.82f*h + bob, a.z + armSwing,
+            0.13f*w, 0.17f*h, 0.13f*w, yaw);
+        draw(sphere, clothes, a.x + 0.30f*w, base + 0.82f*h + bob, a.z - armSwing,
+            0.13f*w, 0.17f*h, 0.13f*w, yaw);
+        draw(cylinder, a.skin, a.x - 0.32f*w, base + 0.55f*h + bob, a.z + armSwing,
+            0.075f*w, 0.29f*h, 0.075f*w, yaw);
+        draw(cylinder, a.skin, a.x + 0.32f*w, base + 0.55f*h + bob, a.z - armSwing,
+            0.075f*w, 0.29f*h, 0.075f*w, yaw);
+        draw(sphere, a.skin, a.x - 0.32f*w, base + 0.51f*h + bob, a.z + armSwing,
+            0.085f*w, 0.085f*h, 0.085f*w, yaw);
+        draw(sphere, a.skin, a.x + 0.32f*w, base + 0.51f*h + bob, a.z - armSwing,
+            0.085f*w, 0.085f*h, 0.085f*w, yaw);
+
         draw(sphere, a.skin, a.x, base + 1.08f*h + bob, a.z,
-            0.17f*h, 0.18f*h, 0.16f*h, 0f);
-        draw(sphere, a.hair, a.x, base + 1.20f*h + bob, a.z - 0.015f,
-            0.18f*h, 0.085f*h, 0.17f*h, 0f);
+            0.17f*h, 0.18f*h, 0.16f*h, yaw);
+        draw(sphere, a.hair, a.x, base + 1.20f*h + bob, a.z + 0.025f,
+            0.18f*h, 0.085f*h, 0.17f*h, yaw);
+        draw(sphere, 0xff292a27, a.x - 0.065f*h, base + 1.10f*h + bob, a.z - 0.145f*h,
+            0.022f*h, 0.026f*h, 0.014f*h, yaw);
+        draw(sphere, 0xff292a27, a.x + 0.065f*h, base + 1.10f*h + bob, a.z - 0.145f*h,
+            0.022f*h, 0.026f*h, 0.014f*h, yaw);
+
+        if (a.race == 1 || a.race == 4) {
+            draw(cone, a.skin, a.x - 0.15f*h, base + 1.08f*h + bob,
+                a.z, 0.055f*h, 0.23f*h, 0.055f*h, -20f + yaw);
+            draw(cone, a.skin, a.x + 0.15f*h, base + 1.08f*h + bob,
+                a.z, 0.055f*h, 0.23f*h, 0.055f*h, 20f + yaw);
+        }
+        if (a.race == 3) {
+            draw(cone, 0xffd8d0bb, a.x - 0.09f*h, base + 0.96f*h + bob,
+                a.z - 0.13f*h, 0.045f*h, 0.12f*h, 0.045f*h, yaw);
+            draw(cone, 0xffd8d0bb, a.x + 0.09f*h, base + 0.96f*h + bob,
+                a.z - 0.13f*h, 0.045f*h, 0.12f*h, 0.045f*h, yaw);
+        }
+        if (a.race == 5) {
+            draw(sphere, 0x706d9fdb, a.x, base + 0.68f*h + bob, a.z,
+                0.35f*w, 0.48f*h, 0.29f*w, 0f);
+        }
     }
+
+    private void drawStrip(
 
     private void drawStrip(float x1, float z1, float x2, float z2, float thickness, int color) {
         float dx = x2 - x1;
