@@ -29,6 +29,7 @@ public final class ResidentSimulationCore {
     private final Map<Long, Float> decisionTimers = new HashMap<>();
     private final Map<Long, float[]> explorationTargets = new HashMap<>();
     private final Map<Long, WorldPathfinder.Route> navigationRoutes = new HashMap<>();
+    private final Map<Long, Map<Long, Double>> failedResourceRoutes = new HashMap<>();
     private final Map<Long, Float> relationships = new LinkedHashMap<Long, Float>(256, 0.75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<Long, Float> eldest) {
             return size() > 8192;
@@ -157,6 +158,7 @@ public final class ResidentSimulationCore {
                 decisionTimers.remove(resident.id());
                 explorationTargets.remove(resident.id());
                 navigationRoutes.remove(resident.id());
+                failedResourceRoutes.remove(resident.id());
                 perceivedDanger.remove(resident.id());
                 pregnancyTimers.remove(resident.id());
                 pregnancyFatherIds.remove(resident.id());
@@ -632,6 +634,11 @@ public final class ResidentSimulationCore {
                     if (goal == ResidentDecisionEngine.Goal.SEEK_FOOD
                         || goal == ResidentDecisionEngine.Goal.SEEK_WATER
                         || goal == ResidentDecisionEngine.Goal.WORK) {
+                        WorldResourceNode failed = findTarget(resident.id());
+                        if (failed != null) {
+                            failedResourceRoutes.computeIfAbsent(resident.id(), key -> new HashMap<>())
+                                .put(failed.id(), worldTimeExactSeconds + 24d);
+                        }
                         releaseTarget(resident.id());
                         goals.put(resident.id(), ResidentDecisionEngine.Goal.EXPLORE);
                     } else if (goal == ResidentDecisionEngine.Goal.EXPLORE) {
@@ -739,6 +746,12 @@ public final class ResidentSimulationCore {
         float bestCost = Float.MAX_VALUE;
         for (WorldResourceNode node : resources) {
             if (node.type() != wanted || node.isDepleted()) continue;
+            Map<Long, Double> failed = failedResourceRoutes.get(resident.id());
+            if (failed != null) {
+                Double retryAt = failed.get(node.id());
+                if (retryAt != null && retryAt > worldTimeExactSeconds) continue;
+                if (retryAt != null) failed.remove(node.id());
+            }
             if (node.reservedBy() != -1L && node.reservedBy() != resident.id()) continue;
             int crowd = nearbyResidents(node.x(), node.z(), 5f).size();
             float d = distance(resident.x(), resident.z(), node.x(), node.z());
