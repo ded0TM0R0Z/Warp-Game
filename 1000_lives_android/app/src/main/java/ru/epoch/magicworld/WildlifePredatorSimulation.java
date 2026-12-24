@@ -137,6 +137,18 @@ final class WildlifePredatorSimulation {
             }
         }
         refreshThreats();
+        compactDeadPredators();
+    }
+
+    private void compactDeadPredators() {
+        int write = 0;
+        for (int read = 0; read < count; read++) {
+            Predator predator = predators[read];
+            if (!predator.alive) continue;
+            predators[write++] = predator;
+        }
+        for (int i = write; i < count; i++) predators[i] = null;
+        count = write;
     }
 
     private long findPrey(Predator predator) {
