@@ -48,8 +48,8 @@ public class RpgSystemsTest {
     @Test public void inventoryReplacementIsAtomic(){
         Inventory current=new Inventory(4,20);
         assertEquals(2,current.add(ItemCatalog.get("stone"),2));
-        Inventory oversized=new Inventory(4,20);
-        assertEquals(5,oversized.add(ItemCatalog.get("wood"),5));
+        Inventory oversized=new Inventory(8,50);
+        assertEquals(30,oversized.add(ItemCatalog.get("wood"),30));
         assertFalse(current.replaceContents(oversized));
         assertEquals(2,current.count("stone"));
         assertEquals(0,current.count("wood"));
