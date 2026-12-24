@@ -1310,49 +1310,57 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     }
 
     private Mesh createGround(float rx, float rz, int segments) {
-        ArrayList<Float> vertices = new ArrayList<>();
-        ArrayList<Float> colors = new ArrayList<>();
+        int gridSize = segments + 1;
+        int pointCount = gridSize * gridSize;
+        float[] points = new float[pointCount * 3];
+        float[] pointColors = new float[pointCount * 4];
         float stepX = (2f * rx) / segments;
         float stepZ = (2f * rz) / segments;
-        float[][][] points = new float[segments + 1][segments + 1][3];
-        float[][][] vertexColors = new float[segments + 1][segments + 1][4];
 
         for (int z = 0; z <= segments; z++) {
             for (int x = 0; x <= segments; x++) {
                 float wx = -rx + x * stepX;
                 float wz = -rz + z * stepZ;
                 float h = terrainHeight(wx, wz);
-                points[z][x][0] = wx;
-                points[z][x][1] = h;
-                points[z][x][2] = wz;
-                vertexColors[z][x] = terrainColor(wx, wz, h, Math.abs(wz - riverCenterZ(wx)));
+                int p = (z * gridSize + x) * 3;
+                points[p] = wx;
+                points[p + 1] = h;
+                points[p + 2] = wz;
+                float[] c = terrainColor(wx, wz, h, Math.abs(wz - riverCenterZ(wx)));
+                int cp = (z * gridSize + x) * 4;
+                pointColors[cp] = c[0];
+                pointColors[cp + 1] = c[1];
+                pointColors[cp + 2] = c[2];
+                pointColors[cp + 3] = 1f;
             }
         }
 
+        int vertexCount = segments * segments * 6;
+        float[] vertices = new float[vertexCount * 3];
+        float[] colors = new float[vertexCount * 4];
+        int out = 0;
         for (int z = 0; z < segments; z++) {
             for (int x = 0; x < segments; x++) {
-                float[] p00 = points[z][x];
-                float[] p10 = points[z][x+1];
-                float[] p01 = points[z+1][x];
-                float[] p11 = points[z+1][x+1];
-                addColoredTriangle(vertices, colors, p00, vertexColors[z][x],
-                    p01, vertexColors[z+1][x], p10, vertexColors[z][x+1]);
-                addColoredTriangle(vertices, colors, p10, vertexColors[z][x+1],
-                    p01, vertexColors[z+1][x], p11, vertexColors[z+1][x+1]);
+                int p00 = z * gridSize + x;
+                int p10 = p00 + 1;
+                int p01 = p00 + gridSize;
+                int p11 = p01 + 1;
+                out = appendGroundVertex(vertices, colors, out, points, pointColors, p00);
+                out = appendGroundVertex(vertices, colors, out, points, pointColors, p01);
+                out = appendGroundVertex(vertices, colors, out, points, pointColors, p10);
+                out = appendGroundVertex(vertices, colors, out, points, pointColors, p10);
+                out = appendGroundVertex(vertices, colors, out, points, pointColors, p01);
+                out = appendGroundVertex(vertices, colors, out, points, pointColors, p11);
             }
         }
         return mesh(vertices, colors);
     }
 
-    private void addColoredTriangle(ArrayList<Float> vertices, ArrayList<Float> colors,
-                                    float[] a, float[] ca, float[] b, float[] cb,
-                                    float[] c, float[] cc) {
-        vertices.add(a[0]); vertices.add(a[1]); vertices.add(a[2]);
-        vertices.add(b[0]); vertices.add(b[1]); vertices.add(b[2]);
-        vertices.add(c[0]); vertices.add(c[1]); vertices.add(c[2]);
-        for (float value : ca) colors.add(value);
-        for (float value : cb) colors.add(value);
-        for (float value : cc) colors.add(value);
+    private int appendGroundVertex(float[] vertices, float[] colors, int outVertex,
+                                   float[] points, float[] pointColors, int sourceVertex) {
+        System.arraycopy(points, sourceVertex * 3, vertices, outVertex * 3, 3);
+        System.arraycopy(pointColors, sourceVertex * 4, colors, outVertex * 4, 4);
+        return outVertex + 1;
     }
 
     private void addQuad(ArrayList<Float> v, float[] f) {
@@ -1371,26 +1379,25 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     }
 
     private Mesh mesh(ArrayList<Float> values) {
-        return mesh(values, null);
-    }
-
-    private Mesh mesh(ArrayList<Float> values, ArrayList<Float> colorValues) {
         float[] data = new float[values.size()];
         for (int i = 0; i < values.size(); i++) data[i] = values.get(i);
         ByteBuffer bb = ByteBuffer.allocateDirect(data.length * 4).order(ByteOrder.nativeOrder());
         FloatBuffer fb = bb.asFloatBuffer();
         fb.put(data);
         fb.position(0);
+        return new Mesh(fb, data.length / 3);
+    }
 
-        FloatBuffer colorBuffer = null;
-        if (colorValues != null) {
-            float[] colorData = new float[colorValues.size()];
-            for (int i = 0; i < colorValues.size(); i++) colorData[i] = colorValues.get(i);
-            ByteBuffer cb = ByteBuffer.allocateDirect(colorData.length * 4).order(ByteOrder.nativeOrder());
-            colorBuffer = cb.asFloatBuffer();
-            colorBuffer.put(colorData);
-            colorBuffer.position(0);
-        }
+    private Mesh mesh(float[] data, float[] colorData) {
+        ByteBuffer bb = ByteBuffer.allocateDirect(data.length * 4).order(ByteOrder.nativeOrder());
+        FloatBuffer fb = bb.asFloatBuffer();
+        fb.put(data);
+        fb.position(0);
+
+        ByteBuffer cb = ByteBuffer.allocateDirect(colorData.length * 4).order(ByteOrder.nativeOrder());
+        FloatBuffer colorBuffer = cb.asFloatBuffer();
+        colorBuffer.put(colorData);
+        colorBuffer.position(0);
         return new Mesh(fb, data.length / 3, colorBuffer);
     }
 
