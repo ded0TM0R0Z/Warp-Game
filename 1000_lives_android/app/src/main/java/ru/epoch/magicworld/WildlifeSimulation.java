@@ -445,9 +445,9 @@ final class WildlifeSimulation {
         }
 
         float steerX = targetDx / targetDistance
-            + cohesionX + alignmentX + separationX * 1.5f;
+            + cohesionX + alignmentX + separationX * 0.82f;
         float steerZ = targetDz / targetDistance
-            + cohesionZ + alignmentZ + separationZ * 1.5f;
+            + cohesionZ + alignmentZ + separationZ * 0.82f;
         float steerLength = (float)Math.sqrt(steerX * steerX + steerZ * steerZ);
         // Flocking forces can mathematically cancel the goal vector. Dividing a near-zero
         // vector by an arbitrary epsilon produces microscopic steps and apparent freezing.
@@ -570,16 +570,16 @@ final class WildlifeSimulation {
 
     private void chooseTarget(Animal animal) {
         for (int attempt = 0; attempt < 22; attempt++) {
-            float angle = random.nextFloat() * (float)(Math.PI * 2.0);
-            float distance = 7f + random.nextFloat() * 17f;
+            float angle = animal.heading + (random.nextFloat() - 0.5f) * 2.2f;
+            float distance = 10f + random.nextFloat() * 17f;
             float x = animal.x + (float)Math.cos(angle) * distance;
             float z = animal.z + (float)Math.sin(angle) * distance;
             if (isSafePosition(x, z)) {
-                WorldPathfinder.Route route = WorldPathfinder.hasDirectPath(
-                    animal.x, animal.z, x, z, true) ? null
+                boolean directPath = WorldPathfinder.hasDirectPath(
+                    animal.x, animal.z, x, z, true);
+                WorldPathfinder.Route route = directPath ? null
                     : WorldPathfinder.findRoute(animal.x, animal.z, x, z, true);
-                if (!WorldPathfinder.hasDirectPath(animal.x, animal.z, x, z, true)
-                    && route == null) continue;
+                if (!directPath && route == null) continue;
                 animal.targetX = x;
                 animal.targetZ = z;
                 if (route == null) navigationRoutes.remove(animal.id);
@@ -596,11 +596,11 @@ final class WildlifeSimulation {
                 float x = animal.x + (float)Math.cos(angle) * distance;
                 float z = animal.z + (float)Math.sin(angle) * distance;
                 if (isSafePosition(x, z) && !overlapsExisting(x, z, 1.25f)) {
-                    WorldPathfinder.Route route = WorldPathfinder.hasDirectPath(
-                        animal.x, animal.z, x, z, true) ? null
+                    boolean directPath = WorldPathfinder.hasDirectPath(
+                        animal.x, animal.z, x, z, true);
+                    WorldPathfinder.Route route = directPath ? null
                         : WorldPathfinder.findRoute(animal.x, animal.z, x, z, true);
-                    if (!WorldPathfinder.hasDirectPath(animal.x, animal.z, x, z, true)
-                        && route == null) continue;
+                    if (!directPath && route == null) continue;
                     animal.targetX = x;
                     animal.targetZ = z;
                     if (route == null) navigationRoutes.remove(animal.id);

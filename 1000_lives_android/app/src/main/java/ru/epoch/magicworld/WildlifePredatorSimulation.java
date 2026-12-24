@@ -208,16 +208,16 @@ final class WildlifePredatorSimulation {
 
     private void choosePatrolTarget(Predator predator) {
         for (int attempt = 0; attempt < 20; attempt++) {
-            float angle = random.nextFloat() * (float)(Math.PI * 2.0);
-            float distance = 8f + random.nextFloat() * 16f;
+            float angle = predator.heading + (random.nextFloat() - 0.5f) * 2.0f;
+            float distance = 10f + random.nextFloat() * 18f;
             float x = predator.x + (float)Math.cos(angle) * distance;
             float z = predator.z + (float)Math.sin(angle) * distance;
             if (WildlifeSimulation.isSafePosition(x, z)) {
-                WorldPathfinder.Route route = WorldPathfinder.hasDirectPath(
-                    predator.x, predator.z, x, z, true) ? null
+                boolean directPath = WorldPathfinder.hasDirectPath(
+                    predator.x, predator.z, x, z, true);
+                WorldPathfinder.Route route = directPath ? null
                     : WorldPathfinder.findRoute(predator.x, predator.z, x, z, true);
-                if (!WorldPathfinder.hasDirectPath(predator.x, predator.z, x, z, true)
-                    && route == null) continue;
+                if (!directPath && route == null) continue;
                 predator.targetX = x;
                 predator.targetZ = z;
                 if (route == null) navigationRoutes.remove(predator.id);
@@ -232,11 +232,11 @@ final class WildlifePredatorSimulation {
                 float x = predator.x + (float)Math.cos(angle) * distance;
                 float z = predator.z + (float)Math.sin(angle) * distance;
                 if (!WildlifeSimulation.isSafePosition(x, z)) continue;
-                WorldPathfinder.Route route = WorldPathfinder.hasDirectPath(
-                    predator.x, predator.z, x, z, true) ? null
+                boolean directPath = WorldPathfinder.hasDirectPath(
+                    predator.x, predator.z, x, z, true);
+                WorldPathfinder.Route route = directPath ? null
                     : WorldPathfinder.findRoute(predator.x, predator.z, x, z, true);
-                if (!WorldPathfinder.hasDirectPath(predator.x, predator.z, x, z, true)
-                    && route == null) continue;
+                if (!directPath && route == null) continue;
                 predator.targetX = x;
                 predator.targetZ = z;
                 if (route == null) navigationRoutes.remove(predator.id);
