@@ -14,6 +14,7 @@ on:
       - feature/1000-lives-refined-trees-menu-ground-texture
       - feature/1000-lives-v0.7.9-wildlife-biome-blending
       - feature/1000-lives-v0.8-living-world-ai
+      - debug/1000-lives-ai-validation
       - feature/1000-lives-v0.7.8-natural-density-surface-textures
     paths:
       - "1000_lives_android/**"
