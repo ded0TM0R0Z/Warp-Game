@@ -300,8 +300,20 @@ final class WildlifePredatorSimulation {
             float awayX = predator.x - other.x;
             float awayZ = predator.z - other.z;
             float separationSquared = awayX * awayX + awayZ * awayZ;
-            if (separationSquared > 0.0001f && separationSquared < 3.2f * 3.2f) {
-                float separationDistance = (float)Math.sqrt(separationSquared);
+            if (separationSquared < 3.2f * 3.2f) {
+                float separationDistance;
+                if (separationSquared <= 0.0001f) {
+                    long pairHash = predator.id * 0x9e3779b97f4a7c15L
+                        ^ other.id * 0xbf58476d1ce4e5b9L;
+                    float angle = (float)((pairHash >>> 11) * 0x1.0p-53
+                        * Math.PI * 2.0);
+                    float side = predator.id < other.id ? 1f : -1f;
+                    awayX = (float)Math.cos(angle) * side;
+                    awayZ = (float)Math.sin(angle) * side;
+                    separationDistance = 1f;
+                } else {
+                    separationDistance = (float)Math.sqrt(separationSquared);
+                }
                 float strength = (3.2f - separationDistance) / 3.2f;
                 separationX += awayX / separationDistance * strength;
                 separationZ += awayZ / separationDistance * strength;
