@@ -142,6 +142,16 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private float twoFingerAngle;
     private boolean moved;
     private boolean multiTouchGesture;
+    private volatile boolean firstPersonEnabled;
+    private volatile float playerForwardInput;
+    private volatile float playerStrafeInput;
+    private volatile float playerTurnInput;
+    private float playerX;
+    private float playerZ;
+    private float playerYaw;
+    private float playerPitch;
+    private long lastPlayerFrameMs = Long.MIN_VALUE;
+    private float savedMapDistance = 650f;
 
     public TerrainMapView(Context context) {
         this(context, null);
@@ -176,6 +186,60 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     }
 
     public float getTimeSpeed() { return worldClock.getSpeed(); }
+
+    public void setFirstPersonEnabled(boolean enabled) {
+        if (firstPersonEnabled == enabled) return;
+        firstPersonEnabled = enabled;
+        playerForwardInput = 0f;
+        playerStrafeInput = 0f;
+        playerTurnInput = 0f;
+        lastPlayerFrameMs = Long.MIN_VALUE;
+        if (enabled) {
+            savedMapDistance = cameraDistance;
+            playerX = cameraX;
+            playerZ = cameraZ;
+            playerYaw = cameraYaw;
+            playerPitch = 0f;
+        } else {
+            cameraX = playerX;
+            cameraZ = playerZ;
+            cameraYaw = playerYaw;
+            cameraDistance = Math.max(90f, Math.min(650f, savedMapDistance));
+        }
+        requestRender();
+    }
+
+    public boolean isFirstPersonEnabled() { return firstPersonEnabled; }
+
+    public void setFirstPersonMove(float forward, float strafe) {
+        playerForwardInput = Math.max(-1f, Math.min(1f, forward));
+        playerStrafeInput = Math.max(-1f, Math.min(1f, strafe));
+    }
+
+    public void setFirstPersonTurn(float direction) {
+        playerTurnInput = Math.max(-1f, Math.min(1f, direction));
+    }
+
+    private void updatePlayerMovement(long nowMs) {
+        if (lastPlayerFrameMs == Long.MIN_VALUE) {
+            lastPlayerFrameMs = nowMs;
+            return;
+        }
+        float dt = Math.max(0f, Math.min(0.05f, (nowMs - lastPlayerFrameMs) / 1000f));
+        lastPlayerFrameMs = nowMs;
+        playerYaw += playerTurnInput * 1.8f * dt;
+        float forward = playerForwardInput;
+        float strafe = playerStrafeInput;
+        float magnitude = (float)Math.sqrt(forward * forward + strafe * strafe);
+        if (magnitude > 1f) { forward /= magnitude; strafe /= magnitude; }
+        float speed = 11f;
+        playerX += ((float)Math.sin(playerYaw) * forward
+            + (float)Math.cos(playerYaw) * strafe) * speed * dt;
+        playerZ += (-(float)Math.cos(playerYaw) * forward
+            + (float)Math.sin(playerYaw) * strafe) * speed * dt;
+        playerX = Math.max(-HALF_WIDTH + 4f, Math.min(HALF_WIDTH - 4f, playerX));
+        playerZ = Math.max(-HALF_DEPTH + 4f, Math.min(HALF_DEPTH - 4f, playerZ));
+    }
 
     private void reportLoadProgress(int percentage, String stage) {
         if (loadListener != null) {
@@ -224,13 +288,24 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         GLES20.glClearColor(skyColor[0], skyColor[1], skyColor[2], 1f);
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
 
-        float horizontal = cameraDistance * (float)Math.cos(cameraPitch);
-        float eyeX = cameraX + (float)Math.sin(cameraYaw) * horizontal;
-        float eyeY = (float)Math.sin(cameraPitch) * cameraDistance;
-        float eyeZ = cameraZ + (float)Math.cos(cameraYaw) * horizontal;
-
-        Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ,
-            cameraX, 0.1f, cameraZ, 0f, 1f, 0f);
+        if (firstPersonEnabled) {
+            updatePlayerMovement(realtimeNowMs);
+            float eyeX = playerX;
+            float eyeY = MapGeography.terrainHeight(playerX, playerZ) + 1.72f;
+            float pitchCos = (float)Math.cos(playerPitch);
+            float targetX = eyeX + (float)Math.sin(playerYaw) * pitchCos;
+            float targetY = eyeY + (float)Math.sin(playerPitch);
+            float targetZ = playerZ - (float)Math.cos(playerYaw) * pitchCos;
+            Matrix.setLookAtM(view, 0, eyeX, eyeY, playerZ,
+                targetX, targetY, targetZ, 0f, 1f, 0f);
+        } else {
+            float horizontal = cameraDistance * (float)Math.cos(cameraPitch);
+            float eyeX = cameraX + (float)Math.sin(cameraYaw) * horizontal;
+            float eyeY = (float)Math.sin(cameraPitch) * cameraDistance;
+            float eyeZ = cameraZ + (float)Math.cos(cameraYaw) * horizontal;
+            Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ,
+                cameraX, 0.1f, cameraZ, 0f, 1f, 0f);
+        }
         Matrix.multiplyMM(viewProjection, 0, projection, 0, view, 0);
         extractFrustum(viewProjection);
 
@@ -2064,7 +2139,13 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
                     float dx = x - lastX;
                     float dy = y - lastY;
                     if (Math.abs(x - downX) + Math.abs(y - downY) > 8f) moved = true;
-                    if (moved) {
+                    if (firstPersonEnabled) {
+                        if (moved) {
+                            playerYaw -= dx * 0.0065f;
+                            playerPitch = Math.max(-0.65f, Math.min(0.65f,
+                                playerPitch - dy * 0.0045f));
+                        }
+                    } else if (moved) {
                         float scale = cameraDistance / Math.max(1, height) * 1.55f;
                         float rightX = (float)Math.cos(cameraYaw);
                         float rightZ = -(float)Math.sin(cameraYaw);
