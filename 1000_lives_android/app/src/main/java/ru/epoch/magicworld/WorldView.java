@@ -106,6 +106,10 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private final ResourceNode[] oreNodes = new ResourceNode[260];
     private final int[] foodReservations = new int[600];
     private final int[] oreReservations = new int[260];
+    private final float[] waterSpotX = new float[84];
+    private final float[] waterSpotZ = new float[84];
+    private final boolean[] waterSpotValid = new boolean[84];
+    private final int[] waterReservations = new int[84];
 
     public WorldView(Context context) {
         super(context);
@@ -123,6 +127,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         loadWorld();
         createEnvironment();
         buildObstacleGrid();
+        buildWaterSpots();
         createAgents();
         createResources();
     }
@@ -532,45 +537,57 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private boolean isActionState(String state) {
         return "Пьёт".equals(state) || "Ест".equals(state) || "Собирает".equals(state)
             || "Добывает руду".equals(state) || "Отдыхает".equals(state)
-            || "Общается".equals(state) || "Медитирует".equals(state);
+            || "Общается".equals(state) || "Ждёт общения".equals(state)
+            || "Играет".equals(state) || "Медитирует".equals(state);
+    }
+
+    private void buildWaterSpots() {
+        int index = 0;
+        for (float x = -MAP_HALF_X + 10f; x <= MAP_HALF_X - 10f; x += 12f) {
+            float center = riverCenterZ(x);
+            for (int side = 0; side < 2; side++) {
+                float z = center + (side == 0 ? -5.7f : 5.7f);
+                waterSpotX[index] = x;
+                waterSpotZ[index] = z;
+                waterSpotValid[index] = isWalkablePoint(x, z);
+                index++;
+            }
+        }
+        while (index < waterSpotX.length) {
+            waterSpotValid[index] = false;
+            index++;
+        }
     }
 
     private void assignWaterTarget(Agent a) {
         float bestScore = Float.MAX_VALUE;
-        float bestX = a.x;
-        float bestZ = riverCenterZ(a.x) + ((a.id & 1) == 0 ? -5.7f : 5.7f);
-        // Distributed river access points prevent the entire population from selecting one bank segment.
-        for (float x = -MAP_HALF_X + 10f; x <= MAP_HALF_X - 10f; x += 12f) {
-            float center = riverCenterZ(x);
-            for (int sideIndex = 0; sideIndex < 2; sideIndex++) {
-                float z = center + (sideIndex == 0 ? -5.7f : 5.7f);
-                if (!isWalkablePoint(x, z)) continue;
-                float dx = x - a.x;
-                float dz = z - a.z;
-                float score = dx * dx + dz * dz;
-                int crowd = 0;
-                for (Agent other : agents) {
-                    if (other == a || !isWaterState(other.state)) continue;
-                    float ox = other.targetX - x;
-                    float oz = other.targetZ - z;
-                    if (ox * ox + oz * oz < 100f) crowd++;
-                }
-                score += crowd * 1050f;
-                if (a.failedTargetTimer > 0f) {
-                    float fx = a.failedTargetX - x;
-                    float fz = a.failedTargetZ - z;
-                    if (fx * fx + fz * fz < 100f) score += 3200f;
-                }
-                if (score < bestScore) {
-                    bestScore = score;
-                    bestX = x;
-                    bestZ = z;
-                }
+        int bestSpot = -1;
+        for (int i = 0; i < waterSpotX.length; i++) {
+            if (!waterSpotValid[i]) continue;
+            float dx = waterSpotX[i] - a.x;
+            float dz = waterSpotZ[i] - a.z;
+            float score = dx * dx + dz * dz;
+            int occupied = Math.max(0, waterReservations[i] - (a.waterSpot == i ? 1 : 0));
+            score += occupied * 1050f;
+            if (a.failedTargetTimer > 0f) {
+                float fx = a.failedTargetX - waterSpotX[i];
+                float fz = a.failedTargetZ - waterSpotZ[i];
+                if (fx * fx + fz * fz < 100f) score += 3200f;
+            }
+            if (score < bestScore) {
+                bestScore = score;
+                bestSpot = i;
             }
         }
-        a.targetX = bestX;
-        a.targetZ = bestZ;
+        a.waterSpot = bestSpot;
         a.targetNode = -1;
+        if (bestSpot >= 0) {
+            a.targetX = waterSpotX[bestSpot];
+            a.targetZ = waterSpotZ[bestSpot];
+        } else {
+            a.targetX = a.x;
+            a.targetZ = riverCenterZ(a.x) + ((a.id & 1) == 0 ? -5.7f : 5.7f);
+        }
         a.state = "Идёт к воде";
         a.aiTimer = 18f;
     }
@@ -693,7 +710,8 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         Agent best = null;
         float bestScore = 22f * 22f;
         for (Agent candidate : agents) {
-            if (candidate == a || candidate.age < 10 || isActionState(candidate.state)) continue;
+            if (candidate == a || candidate.age < 10 || isActionState(candidate.state) ||
+                candidate.socialPartnerId >= 0 || ((candidate.age < 12) != (a.age < 12))) continue;
             float dx = candidate.x - a.x;
             float dz = candidate.z - a.z;
             float d2 = dx * dx + dz * dz;
@@ -705,12 +723,33 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         return best;
     }
 
+    private Agent findAgentById(int id) {
+        if (id < 0) return null;
+        for (Agent candidate : agents) if (candidate.id == id) return candidate;
+        return null;
+    }
+
+    private void releaseSocialReservation(Agent a) {
+        int partnerId = a.socialPartnerId;
+        a.socialPartnerId = -1;
+        Agent partner = findAgentById(partnerId);
+        if (partner != null && partner.socialPartnerId == a.id) {
+            partner.socialPartnerId = -1;
+            if ("Ждёт общения".equals(partner.state)) {
+                partner.state = "Исследует";
+                partner.aiTimer = 0f;
+            }
+        }
+    }
+
     private void chooseAgentGoal(Agent a) {
+        releaseSocialReservation(a);
+        a.waterSpot = -1;
         int foodIndex = bestFoodNode(a);
         int oreIndex = bestOreNode(a);
         Agent partner = a.socialNeed >= 58f ? findSocialPartner(a) : null;
         ResidentAI.Goal goal = ResidentAI.chooseGoal(
-            a.hunger, a.thirst, a.fatigue, a.socialNeed, a.food, a.ore, a.job,
+            a.age, a.hunger, a.thirst, a.fatigue, a.socialNeed, a.food, a.ore, a.job,
             a.curiosity, a.sociability, a.diligence, a.courage,
             foodIndex >= 0, oreIndex >= 0, partner != null
         );
@@ -755,8 +794,15 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                     a.targetX = partner.x - dx / len * 1.7f;
                     a.targetZ = partner.z - dz / len * 1.7f;
                     a.targetNode = -1;
+                    a.socialPartnerId = partner.id;
+                    partner.socialPartnerId = a.id;
+                    partner.targetX = partner.x;
+                    partner.targetZ = partner.z;
+                    partner.targetNode = -1;
+                    partner.state = "Ждёт общения";
+                    partner.actionTimer = 22f;
                     a.state = "Идёт общаться";
-                    a.aiTimer = 16f;
+                    a.aiTimer = 18f;
                 } else {
                     chooseTarget(a);
                 }
@@ -781,6 +827,9 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 a.state = "Идёт к кристаллам";
                 a.aiTimer = 18f;
                 return;
+            case CHILD_PLAY:
+                assignChildPlayTarget(a);
+                return;
             case PATROL:
                 float angle = random.nextFloat() * (float)(Math.PI * 2.0);
                 float radius = "Хранитель".equals(a.job) ? 8f + random.nextFloat() * 13f
@@ -799,9 +848,33 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         }
     }
 
+    private void assignChildPlayTarget(Agent a) {
+        float targetX = a.homeX;
+        float targetZ = a.homeZ;
+        boolean found = false;
+        for (int attempt = 0; attempt < 20; attempt++) {
+            float angle = random.nextFloat() * (float)(Math.PI * 2.0);
+            float radius = 4f + random.nextFloat() * 9f;
+            float x = Math.max(-MAP_HALF_X + 4f, Math.min(MAP_HALF_X - 4f,
+                a.homeX + (float)Math.cos(angle) * radius));
+            float z = Math.max(-MAP_HALF_Z + 4f, Math.min(MAP_HALF_Z - 4f,
+                a.homeZ + (float)Math.sin(angle) * radius));
+            if (isWalkablePoint(x, z)) {
+                targetX = x;
+                targetZ = z;
+                found = true;
+                break;
+            }
+        }
+        a.targetX = found ? targetX : a.homeX;
+        a.targetZ = found ? targetZ : a.homeZ;
+        a.targetNode = -1;
+        a.state = "Идёт играть";
+        a.aiTimer = 14f;
+    }
+
     private boolean isFoodState(String state) {
-        return "Идёт за пищей".equals(state) || "Ищет пищу".equals(state)
-            || "Собирает".equals(state) || "Ест".equals(state);
+        return ResidentAI.isFoodGoalActive(state);
     }
 
     private void updateAgent(Agent a, float dt) {
@@ -812,19 +885,19 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         a.socialNeed = Math.min(100f, a.socialNeed + dt * 0.13f);
         a.aiTimer -= dt;
 
-        // Critical needs interrupt low-priority actions instead of waiting for an animation to end.
+        // Critical needs interrupt routines immediately; active searches are not restarted every frame.
         if (a.thirst >= 88f && !isWaterState(a.state)) {
             assignWaterTarget(a);
-        } else if (a.hunger >= 94f && a.food >= 0.8f && !"Ест".equals(a.state)) {
+        } else if (a.hunger >= 94f && !isFoodState(a.state) && !isWaterState(a.state)) {
             chooseAgentGoal(a);
-        }
-
-        if (a.thirst > 64f && !isWaterState(a.state) && !isActionState(a.state)) {
-            assignWaterTarget(a);
-        } else if (a.hunger > 78f && !"Идёт за пищей".equals(a.state) &&
-            !"Собирает".equals(a.state) && !"Ест".equals(a.state) && !isWaterState(a.state) &&
-            !isActionState(a.state)) {
-            chooseAgentGoal(a);
+        } else if (!isActionState(a.state)) {
+            if (a.thirst > 64f && !isWaterState(a.state)) {
+                assignWaterTarget(a);
+            } else if (a.hunger > 78f && !isFoodState(a.state) && !isWaterState(a.state)) {
+                chooseAgentGoal(a);
+            } else if (ResidentAI.shouldReplan(a.aiTimer, false)) {
+                chooseAgentGoal(a);
+            }
         }
 
         if (isActionState(a.state)) {
@@ -866,6 +939,11 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 if (a.fatigue < 26f || a.actionTimer <= 0f) chooseAgentGoal(a);
             } else if ("Общается".equals(a.state)) {
                 a.socialNeed = Math.max(0f, a.socialNeed - dt * 14f);
+                if (a.actionTimer <= 0f) chooseAgentGoal(a);
+            } else if ("Ждёт общения".equals(a.state)) {
+                if (a.actionTimer <= 0f) chooseAgentGoal(a);
+            } else if ("Играет".equals(a.state)) {
+                a.fatigue = Math.min(100f, a.fatigue + dt * 0.09f);
                 if (a.actionTimer <= 0f) chooseAgentGoal(a);
             } else if ("Медитирует".equals(a.state)) {
                 a.fatigue = Math.max(0f, a.fatigue - dt * 2.2f);
@@ -971,30 +1049,32 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                     a.state = "Медитирует";
                     a.actionTimer = 4.2f;
                 } else if ("Идёт общаться".equals(a.state)) {
-                    a.state = "Общается";
-                    a.actionTimer = 3.2f;
-                    Agent partner = null;
-                    float partnerDistance = 2.8f * 2.8f;
-                    for (Agent candidate : agents) {
-                        if (candidate == a || isActionState(candidate.state)) continue;
-                        float px = candidate.x - a.x;
-                        float pz = candidate.z - a.z;
-                        float pd = px * px + pz * pz;
-                        if (pd < partnerDistance) {
-                            partnerDistance = pd;
-                            partner = candidate;
+                    Agent partner = findAgentById(a.socialPartnerId);
+                    if (partner != null && "Ждёт общения".equals(partner.state)) {
+                        float px = partner.x - a.x;
+                        float pz = partner.z - a.z;
+                        if (px * px + pz * pz <= 3.4f * 3.4f) {
+                            a.state = "Общается";
+                            partner.state = "Общается";
+                            a.actionTimer = 3.2f;
+                            partner.actionTimer = 3.2f;
+                            a.targetX = a.x;
+                            a.targetZ = a.z;
+                            partner.targetX = partner.x;
+                            partner.targetZ = partner.z;
+                            a.facing = (float)Math.atan2(-px, -pz);
+                            partner.facing = (float)Math.atan2(px, pz);
+                        } else {
+                            releaseSocialReservation(a);
+                            chooseAgentGoal(a);
                         }
+                    } else {
+                        releaseSocialReservation(a);
+                        chooseAgentGoal(a);
                     }
-                    if (partner != null) {
-                        partner.state = "Общается";
-                        partner.actionTimer = Math.max(partner.actionTimer, 3.2f);
-                        partner.targetX = partner.x;
-                        partner.targetZ = partner.z;
-                        a.socialNeed = Math.max(0f, a.socialNeed - 35f);
-                        partner.socialNeed = Math.max(0f, partner.socialNeed - 35f);
-                        a.facing = (float)Math.atan2(-(partner.x - a.x), -(partner.z - a.z));
-                        partner.facing = (float)Math.atan2(-(a.x - partner.x), -(a.z - partner.z));
-                    }
+                } else if ("Идёт играть".equals(a.state)) {
+                    a.state = "Играет";
+                    a.actionTimer = 3f + random.nextFloat() * 3f;
                 } else if ("Путешествует".equals(a.state) || "Патрулирует".equals(a.state) ||
                     "Ищет заросли".equals(a.state) || "Ищет материалы".equals(a.state) ||
                     "Обходит местность".equals(a.state) || "Изучает магию".equals(a.state)) {
@@ -1031,13 +1111,18 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private void rebuildResourceReservations() {
         for (int i = 0; i < foodReservations.length; i++) foodReservations[i] = 0;
         for (int i = 0; i < oreReservations.length; i++) oreReservations[i] = 0;
+        for (int i = 0; i < waterReservations.length; i++) waterReservations[i] = 0;
         for (Agent a : agents) {
-            if (a.targetNode < 0) continue;
-            if (a.targetNode < foodReservations.length && isFoodState(a.state)) {
-                foodReservations[a.targetNode]++;
-            } else if (a.targetNode < oreReservations.length &&
-                ("Идёт к руде".equals(a.state) || "Добывает руду".equals(a.state))) {
-                oreReservations[a.targetNode]++;
+            if (a.targetNode >= 0) {
+                if (a.targetNode < foodReservations.length && isFoodState(a.state)) {
+                    foodReservations[a.targetNode]++;
+                } else if (a.targetNode < oreReservations.length &&
+                    ("Идёт к руде".equals(a.state) || "Добывает руду".equals(a.state))) {
+                    oreReservations[a.targetNode]++;
+                }
+            }
+            if (a.waterSpot >= 0 && a.waterSpot < waterReservations.length && isWaterState(a.state)) {
+                waterReservations[a.waterSpot]++;
             }
         }
     }
@@ -1897,6 +1982,8 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         float actionTimer;
         float facing;
         int targetNode = -1;
+        int waterSpot = -1;
+        int socialPartnerId = -1;
         int failedNode = -1;
         float failedNodeTimer;
         float failedTargetX;
