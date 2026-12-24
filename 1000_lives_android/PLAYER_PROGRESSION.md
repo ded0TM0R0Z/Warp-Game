@@ -3,7 +3,8 @@
 ## Player camera and presentation
 
 - Switching between the map camera and first-person camera is animated on the render thread.
-- The player world position is preserved while the camera rises away from the character.
+- The player world position is preserved while the camera rises away from the character; the player avatar remains visible in map view.
+- First-person movement uses a fixed-base joystick, swipe look, jump and uphill grade limits.
 - First-person view includes visible empty hands. Equipment rendering can replace the empty-hand pose as weapon models become available.
 - The player sheet opens in the center of the screen. A character preview is shown on the left; overview, attributes, inventory and magic skills are on the right.
 - The player sheet is available in both map and first-person modes.
@@ -14,6 +15,7 @@
 - Strength is the primary source of physical damage: `5 + strength * 3 + dexterity / 4`.
 - Wisdom is the primary source of mana: `40 + wisdom * 12 + intelligence * 2 + magic * 2`.
 - Spell power uses wisdom, intelligence and magic: `4 + wisdom * 2 + intelligence + magic * 2`.
+- Sustained meditation also develops intelligence at a slower interval.
 - Attribute-point upgrades and action-based training use the same derived-stat formulas.
 
 ## Action-based progression
@@ -21,7 +23,8 @@
 - Strength locations require five deliberate strike actions for one strength increase.
 - Endurance locations train automatically while the player remains inside the zone.
 - If endurance is below the location's danger requirement, each completed interval damages health instead of granting endurance.
-- Meditation restores mana over time and increases wisdom. Wisdom training is faster at wisdom locations.
+- Meditation restores mana over time and increases wisdom; sustained meditation also increases intelligence. Wisdom training is faster at wisdom locations when the character meets the site's minimum wisdom requirement.
+- Training locations have minimum attribute gates. Entering an endurance site without the required endurance causes health damage instead of attribute progress.
 - Training uses the deterministic locations from `AttributeTrainingZones`; their geometry remains owned by the map/world branch.
 
 ## Resource harvesting
@@ -29,7 +32,7 @@
 - Visible generated trees and fallen logs provide wood.
 - Visible rocks and desert rocks provide stone.
 - Visible ore veins provide copper ore.
-- The player must be close to a resource and use the harvest action.
+- The player must be close to a resource and use the harvest action; a short first-person hand action plays on harvesting and training strikes.
 - Items are added to the player's existing slot- and weight-limited inventory.
 - A failed inventory pickup rolls the resource amount back.
 - Visual depletion and collision removal are handed off to the map/graphics owner in issue #50; the RPG branch does not duplicate the renderer or collision engine.
