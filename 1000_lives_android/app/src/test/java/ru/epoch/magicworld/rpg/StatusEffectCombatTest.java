@@ -94,6 +94,19 @@ public class StatusEffectCombatTest {
         assertEquals(Integer.MAX_VALUE, result.totalDamage);
     }
 
+    @Test public void alreadyDefeatedTargetCannotProduceASecondKillReward() {
+        RpgCharacter attacker = new RpgCharacter();
+        RpgCharacter target = new RpgCharacter();
+        target.damage(Integer.MAX_VALUE);
+        CombatSystem combat = new CombatSystem(new Random(1));
+        CombatSystem.Fighter victor = new CombatSystem.Fighter("attacker", attacker, 0, 0);
+        CombatSystem.Result result = combat.castDamage(
+                victor, new CombatSystem.Fighter("target", target, 0, 0), 100, 0);
+        assertEquals(0, result.damage);
+        assertFalse(result.defeated);
+        assertEquals(0, combat.awardExperienceForDefeat(victor, result, 500));
+    }
+
     @Test public void invalidSimulationTimeDoesNotConsumeRandomOrApplyAttack() {
         RpgCharacter attacker = new RpgCharacter();
         RpgCharacter defender = new RpgCharacter();
