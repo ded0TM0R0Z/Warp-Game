@@ -139,6 +139,33 @@ public class WorldSaveRepositoryTest {
         }
     }
 
+    @Test public void fractionalSkillRankIsRejected() {
+        String invalid = VALID_LEGACY.replace("\"version\":1", "\"version\":2")
+                .replace("\"inventory\":[]}",
+                        "\"inventory\":[],\"skills\":{\"wind_spirit\":1.5,"
+                                + "\"earthen_rift\":0,\"chain_lightning\":0}}");
+        try {
+            WorldSaveData.fromJson(invalid);
+            fail("Fractional skill rank must be rejected");
+        } catch (org.json.JSONException expected) {
+            assertTrue(expected.getMessage().contains("integer"));
+        }
+    }
+
+    @Test public void fractionalInventoryQuantityIsRejected() {
+        String invalid = VALID_LEGACY.replace("\"version\":1", "\"version\":2")
+                .replace("\"inventory\":[]}",
+                        "\"inventory\":[{\"item_id\":\"berries\",\"quantity\":1.5}],"
+                                + "\"skills\":{\"wind_spirit\":0,\"earthen_rift\":0,"
+                                + "\"chain_lightning\":0}}");
+        try {
+            WorldSaveData.fromJson(invalid);
+            fail("Fractional inventory quantity must be rejected");
+        } catch (org.json.JSONException expected) {
+            assertTrue(expected.getMessage().contains("integer"));
+        }
+    }
+
     private WorldSaveRepository.Storage memoryStorage(final Map<String, String> values) {
         return new WorldSaveRepository.Storage() {
             @Override public String read(String key) { return values.get(key); }
