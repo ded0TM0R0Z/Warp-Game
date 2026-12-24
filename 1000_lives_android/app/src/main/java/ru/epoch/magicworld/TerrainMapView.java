@@ -1187,6 +1187,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             animalLastX[i] = x;
             animalLastZ[i] = z;
             float ground = renderedTerrainHeight(x, z);
+            if (!isSphereVisible(x, ground + radius * 0.85f, z, radius * 2.0f)) continue;
 
             Matrix.setIdentityM(animalModel, 0);
             Matrix.translateM(animalModel, 0, x, ground, z);
@@ -1297,6 +1298,17 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             float distance = frustum[p] * chunk.x + frustum[p + 1] * chunk.y
                 + frustum[p + 2] * chunk.z + frustum[p + 3];
             if (distance < -chunk.radius) return false;
+        }
+        return true;
+    }
+
+    /** Frustum-culls wildlife using a conservative bound around the complete silhouette. */
+    private boolean isSphereVisible(float x, float y, float z, float radius) {
+        for (int i = 0; i < 6; i++) {
+            int p = i * 4;
+            float distance = frustum[p] * x + frustum[p + 1] * y
+                + frustum[p + 2] * z + frustum[p + 3];
+            if (distance < -radius) return false;
         }
         return true;
     }
