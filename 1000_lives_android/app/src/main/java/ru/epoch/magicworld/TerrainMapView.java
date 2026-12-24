@@ -117,7 +117,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private final Runnable clockTick = new Runnable() {
         @Override public void run() {
             requestRender();
-            clockHandler.postDelayed(this, firstPersonEnabled ? 16L : 140L);
+            clockHandler.postDelayed(this, (firstPersonEnabled || cameraTransitionActive) ? 16L : 140L);
         }
     };
 
@@ -139,6 +139,9 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private boolean moved;
     private boolean multiTouchGesture;
     private volatile boolean firstPersonEnabled;
+    private volatile boolean cameraTransitionActive;
+    private float cameraModeBlend;
+    private long cameraBlendLastFrameMs = Long.MIN_VALUE;
     private volatile float playerForwardInput;
     private volatile float playerStrafeInput;
     private volatile float playerTurnInput;
@@ -210,6 +213,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     public void setFirstPersonEnabled(boolean enabled) {
         if (firstPersonEnabled == enabled) return;
         firstPersonEnabled = enabled;
+        cameraTransitionActive = true;
         playerForwardInput = 0f;
         playerStrafeInput = 0f;
         playerTurnInput = 0f;
@@ -347,17 +351,46 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         GLES20.glClearColor(skyColor[0], skyColor[1], skyColor[2], 1f);
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
 
-        if (firstPersonEnabled) {
-            updatePlayerMovement(realtimeNowMs);
-            float eyeX = playerX;
-            float eyeY = MapGeography.walkingHeight(playerX, playerZ) + 1.72f;
+        if (firstPersonEnabled || cameraTransitionActive) {
+            if (firstPersonEnabled) updatePlayerMovement(realtimeNowMs);
+            if (cameraBlendLastFrameMs == Long.MIN_VALUE) cameraBlendLastFrameMs = realtimeNowMs;
+            float blendDt = Math.max(0f, Math.min(0.05f,
+                (realtimeNowMs - cameraBlendLastFrameMs) / 1000f));
+            cameraBlendLastFrameMs = realtimeNowMs;
+            float targetBlend = firstPersonEnabled ? 1f : 0f;
+            float blendDelta = targetBlend - cameraModeBlend;
+            float maxStep = blendDt * 3.4f;
+            cameraModeBlend += Math.max(-maxStep, Math.min(maxStep, blendDelta));
+            if (Math.abs(targetBlend - cameraModeBlend) < 0.002f) {
+                cameraModeBlend = targetBlend;
+                cameraTransitionActive = false;
+            }
+            float blend = cameraModeBlend * cameraModeBlend * (3f - 2f * cameraModeBlend);
+            float groundY = MapGeography.walkingHeight(playerX, playerZ);
+            float mapDistance = Math.max(90f, Math.min(1450f,
+                firstPersonEnabled ? savedMapDistance : cameraDistance));
+            float mapHorizontal = mapDistance * (float)Math.cos(cameraPitch);
+            float mapEyeX = playerX + (float)Math.sin(cameraYaw) * mapHorizontal;
+            float mapEyeY = groundY + (float)Math.sin(cameraPitch) * mapDistance;
+            float mapEyeZ = playerZ + (float)Math.cos(cameraYaw) * mapHorizontal;
+            float firstEyeX = playerX;
+            float firstEyeY = groundY + 1.72f;
+            float firstEyeZ = playerZ;
             float pitchCos = (float)Math.cos(playerPitch);
-            float targetX = eyeX + (float)Math.sin(playerYaw) * pitchCos;
-            float targetY = eyeY + (float)Math.sin(playerPitch);
-            float targetZ = playerZ - (float)Math.cos(playerYaw) * pitchCos;
-            Matrix.setLookAtM(view, 0, eyeX, eyeY, playerZ,
+            float firstTargetX = firstEyeX + (float)Math.sin(playerYaw) * pitchCos;
+            float firstTargetY = firstEyeY + (float)Math.sin(playerPitch);
+            float firstTargetZ = firstEyeZ - (float)Math.cos(playerYaw) * pitchCos;
+            float eyeX = mapEyeX + (firstEyeX - mapEyeX) * blend;
+            float eyeY = mapEyeY + (firstEyeY - mapEyeY) * blend;
+            float eyeZ = mapEyeZ + (firstEyeZ - mapEyeZ) * blend;
+            float mapTargetY = groundY + 0.1f;
+            float targetX = playerX + (firstTargetX - playerX) * blend;
+            float targetY = mapTargetY + (firstTargetY - mapTargetY) * blend;
+            float targetZ = playerZ + (firstTargetZ - playerZ) * blend;
+            Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ,
                 targetX, targetY, targetZ, 0f, 1f, 0f);
         } else {
+            cameraBlendLastFrameMs = Long.MIN_VALUE;
             float horizontal = cameraDistance * (float)Math.cos(cameraPitch);
             float eyeX = cameraX + (float)Math.sin(cameraYaw) * horizontal;
             float eyeY = (float)Math.sin(cameraPitch) * cameraDistance;
