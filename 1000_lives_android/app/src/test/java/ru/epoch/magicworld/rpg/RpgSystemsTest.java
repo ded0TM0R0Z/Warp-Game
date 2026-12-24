@@ -411,4 +411,17 @@ public class RpgSystemsTest {
             +"\\"weapon_id\\":\\""+"x".repeat(65)+"\\",\\"armor_id\\":null}";
         WorldSaveData.fromJson(invalid);
     }
+
+    @Test public void defeatedCharacterCannotConsumeHealingOrManaItems(){
+        Inventory inventory=new Inventory(4,20);
+        assertEquals(1,inventory.add(ItemCatalog.get("healing_potion"),1));
+        assertEquals(1,inventory.add(ItemCatalog.get("mana_potion"),1));
+        RpgCharacter character=new RpgCharacter();
+        character.damage(Integer.MAX_VALUE);
+        ItemUseService service=new ItemUseService();
+        assertFalse(service.use("healing_potion",inventory,character).used);
+        assertFalse(service.use("mana_potion",inventory,character).used);
+        assertEquals(0,character.getCurrentHealth());
+        assertEquals(2,inventory.count("healing_potion")+inventory.count("mana_potion"));
+    }
 }
