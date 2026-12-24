@@ -45,13 +45,15 @@ public class PlayerProgressionSystemTest {
         RpgProfile profile = new RpgProfile("player:test-strength", 8, 40);
         PlayerProgressionSystem system = new PlayerProgressionSystem();
         AttributeTrainingZones.Zone zone = zone(AttributeTrainingZones.Attribute.STRENGTH);
+        profile.getCharacter().restoreProgress(1, 0, 0, zone.requiredAttribute,
+            0, 0, 0, 0, 0, 0, 0, 100, 40);
         for (int i = 0; i < 4; i++) {
             system.recordPhysicalHit(profile, zone);
-            assertEquals(0, profile.getCharacter().getStrength());
+            assertEquals(zone.requiredAttribute, profile.getCharacter().getStrength());
         }
         PlayerProgressionSystem.Update result = system.recordPhysicalHit(profile, zone);
         assertTrue(result.changed);
-        assertEquals(1, profile.getCharacter().getStrength());
+        assertEquals(zone.requiredAttribute + 1, profile.getCharacter().getStrength());
     }
 
     @Test public void enduranceZoneRaisesAttributeWhenCharacterMeetsItsRequirement() {
@@ -59,11 +61,11 @@ public class PlayerProgressionSystemTest {
         AttributeTrainingZones.Zone zone = zone(AttributeTrainingZones.Attribute.ENDURANCE);
         RpgCharacter character = profile.getCharacter();
         character.restoreProgress(1, 0, 0, 0, 0, 0, 0, 0, 0,
-            zone.danger, 0, 100, 40);
+            zone.requiredAttribute, 0, 100, 40);
         int oldHealthLimit = character.maxHealth();
         PlayerProgressionSystem system = new PlayerProgressionSystem();
         advanceTenSeconds(system, profile, zone, false);
-        assertEquals(zone.danger + 1, character.getEndurance());
+        assertEquals(zone.requiredAttribute + 1, character.getEndurance());
         assertEquals(oldHealthLimit + 15, character.maxHealth());
     }
 
