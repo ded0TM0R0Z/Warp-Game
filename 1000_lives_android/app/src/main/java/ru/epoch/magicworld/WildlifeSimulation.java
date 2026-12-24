@@ -445,9 +445,9 @@ final class WildlifeSimulation {
         }
 
         float steerX = targetDx / targetDistance
-            + cohesionX + alignmentX + separationX * 1.5f;
+            + cohesionX + alignmentX + separationX * 0.82f;
         float steerZ = targetDz / targetDistance
-            + cohesionZ + alignmentZ + separationZ * 1.5f;
+            + cohesionZ + alignmentZ + separationZ * 0.82f;
         float steerLength = (float)Math.sqrt(steerX * steerX + steerZ * steerZ);
         // Flocking forces can mathematically cancel the goal vector. Dividing a near-zero
         // vector by an arbitrary epsilon produces microscopic steps and apparent freezing.
