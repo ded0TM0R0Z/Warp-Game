@@ -133,4 +133,13 @@ public class ResidentAITest {
         ));
     }
 
+    @Test
+    public void hungerReprioritizesOnceButDoesNotThrashFallbackGoals() {
+        assertTrue(ResidentAI.shouldReprioritizeForHunger(90f, 78f, false, false, false));
+        assertTrue(!ResidentAI.shouldReprioritizeForHunger(90f, 78f, false, false, true));
+        assertTrue(!ResidentAI.shouldReprioritizeForHunger(90f, 78f, true, false, false));
+        assertTrue(!ResidentAI.shouldReprioritizeForHunger(90f, 78f, false, true, false));
+        assertTrue(!ResidentAI.shouldReprioritizeForHunger(70f, 78f, false, false, false));
+    }
+
 }
