@@ -195,13 +195,14 @@ public class ResidentSimulationCoreTest {
         ResidentProfile resident = new ResidentProfile(1L, ResidentProfile.Sex.MALE,
             25f * 365.25f, ResidentProfile.Profession.NONE, 2f, 0f, 11L);
         sim.addResident(resident);
-        sim.addDangerZone(new WorldDangerZone(7L, 0f, 0f, 5f));
+        sim.addDangerZone(new WorldDangerZone(7L, 0f, 0f, 5f, WorldDangerZone.Kind.MONSTER));
         sim.advance(2f);
         assertEquals(ResidentDecisionEngine.Goal.FLEE, sim.goalOf(resident.id()));
         assertTrue("resident should increase distance from the danger zone", resident.x() > 2f);
         boolean dangerRecorded = false;
         for (WorldHistoryLog.Event event : sim.history().snapshot()) {
-            if (event.type == WorldHistoryLog.Type.DANGER_AVOIDED) dangerRecorded = true;
+            if (event.type == WorldHistoryLog.Type.DANGER_AVOIDED
+                && event.detail.contains("монстра")) dangerRecorded = true;
         }
         assertTrue("danger perception should be recorded in world history", dangerRecorded);
     }
