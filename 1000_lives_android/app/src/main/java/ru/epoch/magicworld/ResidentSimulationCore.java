@@ -200,7 +200,7 @@ public final class ResidentSimulationCore {
     }
 
     private void updateFamilies(float delta) {
-        if (population() >= MAX_POPULATION) return;
+        int currentPopulation = population();
         for (int i = 0; i < residents.size(); i++) {
             ResidentProfile mother = residents.get(i);
             if (!mother.isAlive() || mother.sex() != ResidentProfile.Sex.FEMALE
@@ -223,7 +223,7 @@ public final class ResidentSimulationCore {
                 boolean birthSucceeded = false;
                 if (father != null && father.isAlive()
                     && father.sex() == ResidentProfile.Sex.MALE
-                    && population() < MAX_POPULATION) {
+                    && currentPopulation < MAX_POPULATION) {
                     long childId = nextResidentId;
                     ResidentProfile.Sex childSex = ((childId ^ mother.id() ^ father.id()) & 1L) == 0L
                         ? ResidentProfile.Sex.FEMALE : ResidentProfile.Sex.MALE;
@@ -235,6 +235,7 @@ public final class ResidentSimulationCore {
                     addResident(child);
                     relationships.put(pairKey(child.id(), mother.id()), 100f);
                     relationships.put(pairKey(child.id(), father.id()), 100f);
+                    currentPopulation++;
                     birthSucceeded = true;
                 }
                 if (!birthSucceeded) {
@@ -246,7 +247,8 @@ public final class ResidentSimulationCore {
                 continue;
             }
 
-            if (reproductionCooldowns.getOrDefault(mother.id(), 0f) > 0f
+            if (currentPopulation >= MAX_POPULATION
+                || reproductionCooldowns.getOrDefault(mother.id(), 0f) > 0f
                 || mother.partnerId() < 0L || mother.health() < 70f
                 || mother.hunger() > 55f || mother.thirst() > 55f) continue;
             ResidentProfile father = findResident(mother.partnerId());
