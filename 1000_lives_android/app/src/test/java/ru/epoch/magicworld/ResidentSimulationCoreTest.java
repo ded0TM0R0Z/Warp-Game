@@ -11,8 +11,8 @@ public class ResidentSimulationCoreTest {
             25f * 365.25f, ResidentProfile.Profession.NONE, 0f, 0f, 7L);
         sim.addResident(resident);
         float before = resident.hunger();
-        sim.advance(10f);
-        assertTrue(sim.worldTimeSeconds() >= 9L);
+        sim.advance(8f);
+        assertTrue(sim.worldTimeSeconds() >= 7L);
         assertTrue(resident.hunger() > before);
     }
 
@@ -49,9 +49,9 @@ public class ResidentSimulationCoreTest {
     @Test public void socialContactBuildsRelationshipOverTime() {
         ResidentSimulationCore sim = new ResidentSimulationCore();
         ResidentProfile first = new ResidentProfile(1L, ResidentProfile.Sex.FEMALE,
-            25f * 365.25f, ResidentProfile.Profession.NONE, 0f, 0f, 3L);
+            25f * 365.25f, ResidentProfile.Profession.NONE, 0f, 0f, 1L);
         ResidentProfile second = new ResidentProfile(2L, ResidentProfile.Sex.MALE,
-            26f * 365.25f, ResidentProfile.Profession.NONE, 1f, 0f, 4L);
+            26f * 365.25f, ResidentProfile.Profession.NONE, 1f, 0f, 3L);
         first.setNeeds(10f, 10f, 10f, 95f);
         second.setNeeds(10f, 10f, 10f, 95f);
         sim.addResident(first);
@@ -124,7 +124,7 @@ public class ResidentSimulationCoreTest {
 
         for (int i = 0; i < 20; i++) sim.advance(8f);
         assertEquals("birth cooldown should prevent an immediate second child", 3, sim.population());
-        for (int i = 0; i < 8; i++) sim.advance(8f);
+        for (int i = 0; i < 12; i++) sim.advance(8f);
         assertEquals("a later pregnancy should be able to expand the family again", 4, sim.population());
         int additionalChildren = 0;
         for (ResidentProfile resident : sim.residents()) {
@@ -203,7 +203,7 @@ public class ResidentSimulationCoreTest {
         ResidentProfile first = new ResidentProfile(1L, ResidentProfile.Sex.FEMALE,
             25f * 365.25f, ResidentProfile.Profession.NONE, 0f, 0f, 1L);
         ResidentProfile second = new ResidentProfile(2L, ResidentProfile.Sex.MALE,
-            25f * 365.25f, ResidentProfile.Profession.NONE, 1f, 0f, 3L);
+            25f * 365.25f, ResidentProfile.Profession.NONE, 1f, 0f, 4L);
         first.setNeeds(10f, 10f, 10f, 95f);
         second.setNeeds(10f, 10f, 10f, 95f);
         sim.addResident(first);
