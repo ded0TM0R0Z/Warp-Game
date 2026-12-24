@@ -291,12 +291,7 @@ public final class MainActivity extends Activity {
 
         playerProfileToggle = createMenuAction("ПЕРСОНАЖ");
         playerProfileToggle.setVisibility(View.VISIBLE);
-        playerProfileToggle.setOnClickListener(v -> {
-            if (playerInfoPanel != null) {
-                playerInfoPanel.setVisibility(playerInfoPanel.getVisibility() == View.VISIBLE
-                    ? View.GONE : View.VISIBLE);
-            }
-        });
+        playerProfileToggle.setOnClickListener(v -> togglePlayerInfoPanel());
         LinearLayout.LayoutParams profileButtonParams =
             new LinearLayout.LayoutParams(dp(112), dp(42));
         profileButtonParams.leftMargin = dp(7);
@@ -457,6 +452,26 @@ public final class MainActivity extends Activity {
         if (menuDock != null) menuDock.setVisibility(enable ? View.GONE : View.VISIBLE);
         if (residentInfoPanel != null) residentInfoPanel.setVisibility(View.GONE);
         if (playerInfoPanel != null) playerInfoPanel.setVisibility(View.GONE);
+    }
+
+    private void togglePlayerInfoPanel() {
+        if (playerInfoPanel == null) return;
+        if (playerInfoPanel.getVisibility() == View.VISIBLE) {
+            playerInfoPanel.animate().alpha(0f).scaleX(0.94f).scaleY(0.94f)
+                .setDuration(140L).withEndAction(() -> {
+                    playerInfoPanel.setVisibility(View.GONE);
+                    playerInfoPanel.setAlpha(1f);
+                    playerInfoPanel.setScaleX(1f);
+                    playerInfoPanel.setScaleY(1f);
+                }).start();
+        } else {
+            playerInfoPanel.setAlpha(0f);
+            playerInfoPanel.setScaleX(0.94f);
+            playerInfoPanel.setScaleY(0.94f);
+            playerInfoPanel.setVisibility(View.VISIBLE);
+            playerInfoPanel.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .setDuration(180L).start();
+        }
     }
 
     private void toggleMeditation() {
