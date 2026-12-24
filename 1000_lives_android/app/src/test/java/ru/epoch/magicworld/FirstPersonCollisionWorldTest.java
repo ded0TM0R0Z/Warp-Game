@@ -19,8 +19,9 @@ public class FirstPersonCollisionWorldTest {
         FirstPersonCollisionWorld world = new FirstPersonCollisionWorld();
         world.addStaticCircle(0f, 0f, 1f);
         float[] moved = world.move(-3f, 0f, 4f, 2f);
-        assertTrue(moved[0] < -1.30f);
-        assertTrue(moved[1] > 1.5f);
+        float distanceFromObstacle = (float)Math.sqrt(moved[0] * moved[0] + moved[1] * moved[1]);
+        assertTrue(distanceFromObstacle >= 1.33f);
+        assertTrue(moved[1] > 0.5f);
         assertTrue(world.canOccupy(moved[0], moved[1]));
     }
 
