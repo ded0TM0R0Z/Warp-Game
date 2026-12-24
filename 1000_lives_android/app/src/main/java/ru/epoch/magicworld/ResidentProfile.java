@@ -5,7 +5,7 @@ public final class ResidentProfile {
     public enum Profession { NONE, GATHERER, FARMER, HUNTER, WOODCUTTER, STONECUTTER, MINER, CRAFTSMAN, BUILDER, GUARD, SCHOLAR }
     public enum Sex { FEMALE, MALE }
     /** Current simulation action; descriptive state only, with no animation dependency. */
-    public enum Activity { IDLE, WALKING, FLEEING, EATING, DRINKING, RESTING, SOCIALIZING,
+    public enum Activity { IDLE, WALKING, FLEEING, EATING, DRINKING, COLLECTING_WATER, RESTING, SOCIALIZING,
         CHOPPING_TREE, GATHERING_BERRIES, MINING_STONE, MINING_ORE }
 
     private final long id;
