@@ -59,31 +59,32 @@ public class WildlifeSimulationTest {
     }
 
     @Test
-    public void wellFedMatureHerdsCanProduceOffspring() {
+    public void longRunningHerdReproducesSafelyAndPreservesParentLinks() {
         WildlifeSimulation wildlife = new WildlifeSimulation(MapGeography.SEED);
         int initialPopulation = wildlife.count();
         wildlife.update(1_000L);
         for (long time = 1_180L; time <= 901_000L; time += 180L) {
             wildlife.update(time);
         }
+
         assertTrue("food-rich mature herds should reproduce over a long simulation",
             wildlife.count() > initialPopulation);
         assertTrue("reproduction must respect the population cap",
             wildlife.count() <= WildlifeSimulation.MAX_ANIMAL_COUNT);
-    }
 
-    @Test
-    public void newbornsKeepTheirHerdAndMotherLink() {
-        WildlifeSimulation wildlife = new WildlifeSimulation(MapGeography.SEED);
-        wildlife.update(1_000L);
-        for (long time = 1_180L; time <= 901_000L; time += 180L) {
-            wildlife.update(time);
-        }
-
-        int newborns = 0;
+        int offspring = 0;
         for (int i = 0; i < wildlife.count(); i++) {
+            assertTrue("surviving animal must have positive health", wildlife.health(i) > 0f);
+            assertTrue("food reserve must remain finite",
+                !Float.isNaN(wildlife.foodReserve(i)) && !Float.isInfinite(wildlife.foodReserve(i)));
+            assertTrue("coordinates must remain finite",
+                !Float.isNaN(wildlife.x(i)) && !Float.isInfinite(wildlife.x(i))
+                    && !Float.isNaN(wildlife.z(i)) && !Float.isInfinite(wildlife.z(i)));
+            assertTrue("animals must remain in suitable habitat",
+                WildlifeSimulation.isSafePosition(wildlife.x(i), wildlife.z(i)));
+
             if (wildlife.motherId(i) < 0L) continue;
-            newborns++;
+            offspring++;
             assertTrue("newborn identity must be unique", wildlife.id(i) != wildlife.motherId(i));
             int motherIndex = -1;
             for (int candidate = 0; candidate < wildlife.count(); candidate++) {
@@ -97,29 +98,7 @@ public class WildlifeSimulationTest {
                 wildlife.herdId(motherIndex), wildlife.herdId(i));
             assertTrue("offspring retain a smaller body scale", wildlife.radius(i) < 0.52f);
         }
-        assertTrue("successful births should preserve parent links", newborns > 0);
-    }
-
-    @Test
-    public void longRunningWildlifeRemainsFiniteAndWithinPopulationCap() {
-        WildlifeSimulation wildlife = new WildlifeSimulation(MapGeography.SEED);
-        wildlife.update(1_000L);
-        for (long time = 1_180L; time <= 901_000L; time += 180L) {
-            wildlife.update(time);
-        }
-
-        assertTrue("wildlife population must stay within its fixed memory budget",
-            wildlife.count() <= WildlifeSimulation.MAX_ANIMAL_COUNT);
-        for (int i = 0; i < wildlife.count(); i++) {
-            assertTrue("surviving animal must have positive health", wildlife.health(i) > 0f);
-            assertTrue("surviving animal must have finite food reserve",
-                !Float.isNaN(wildlife.foodReserve(i)) && !Float.isInfinite(wildlife.foodReserve(i)));
-            assertTrue("surviving animal must have finite coordinates",
-                !Float.isNaN(wildlife.x(i)) && !Float.isInfinite(wildlife.x(i))
-                    && !Float.isNaN(wildlife.z(i)) && !Float.isInfinite(wildlife.z(i)));
-            assertTrue("survivors must remain in suitable habitat",
-                WildlifeSimulation.isSafePosition(wildlife.x(i), wildlife.z(i)));
-        }
+        assertTrue("successful births should preserve parent links", offspring > 0);
     }
 
     @Test
