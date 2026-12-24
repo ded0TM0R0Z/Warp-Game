@@ -232,6 +232,24 @@ public class RpgSystemsTest {
         assertEquals(WorldSaveData.CURRENT_VERSION,2);
     }
 
+    @Test public void saveRepositoryMigratesLegacyStorageKey(){
+        final java.util.Map<String,String> values=new java.util.HashMap<>();
+        String legacy="{\"version\":1,\"saved_at\":10,\"world_day\":1,\"camera_x\":0,\"camera_z\":0,\"camera_yaw\":0,\"camera_distance\":8,"
+            +"\"character\":{\"level\":1,\"experience\":0,\"unspent_points\":0,\"health\":100,\"mana\":40,"
+            +"\"strength\":0,\"intelligence\":0,\"magic\":0,\"wisdom\":0,\"dexterity\":0,\"endurance\":0,\"charisma\":0},"
+            +"\"inventory\":[]}";
+        values.put("1000_lives_world_v1",legacy);
+        WorldSaveRepository.Storage storage=new WorldSaveRepository.Storage(){
+            @Override public String read(String key){return values.get(key);}
+            @Override public void writeAtomically(String key,String value){values.put(key,value);}
+            @Override public void delete(String key){values.remove(key);}
+        };
+        WorldSaveRepository.LoadResult result=new WorldSaveRepository(storage).load();
+        assertTrue(result.isSuccess());
+        assertTrue(values.containsKey("1000_lives_world_v2"));
+        assertTrue(values.containsKey("1000_lives_world_v1"));
+    }
+
     @Test public void saveRepositoryHandlesSaveLoadMissingAndDelete(){
         final java.util.Map<String,String> values=new java.util.HashMap<>();
         WorldSaveRepository.Storage storage=new WorldSaveRepository.Storage(){
