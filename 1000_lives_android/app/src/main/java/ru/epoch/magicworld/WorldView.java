@@ -1444,45 +1444,52 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     }
 
     private void updateSimulation(float dt) {
-        float scaled = dt * speed;
-        dayProgress += scaled;
-        while (dayProgress >= 7f) {
-            dayProgress -= 7f;
-            day++;
-            if (day % 365 == 0) {
-                for (Agent a : agents) a.age++;
-                tryBirths();
-            }
-            if (day % 20 == 0) {
-                String[] events = {
-                    "Собиратели обнаружили новые ягодные заросли на опушках леса.",
-                    "Путники нашли богатую жилу руды в восточных холмах.",
-                    "Несколько жителей проложили безопасную тропу вдоль реки.",
-                    "В лесах усилилась активность диких животных.",
-                    "Маги заметили нестабильный поток энергии возле кристаллических полей.",
-                    "После засухи жители стали чаще объединяться у речных переправ."
-                };
-                eventText = events[random.nextInt(events.length)];
-            }
-            saveWorld();
-        }
+        float scaled = Math.max(0f, dt * speed);
+        int steps = Math.max(1, Math.min(8, (int)Math.ceil(scaled / 0.04f)));
+        float stepDt = scaled / steps;
 
-        for (ResourceNode node : foodNodes) if (node != null) {
-            node.amount = Math.min(node.maxAmount, node.amount + node.regenRate * scaled);
-        }
-        for (ResourceNode node : oreNodes) if (node != null) {
-            node.amount = Math.min(node.maxAmount, node.amount + node.regenRate * scaled);
-        }
-        rebuildAgentGrid();
-        rebuildResourceReservations();
-        for (int i = agents.size() - 1; i >= 0; i--) {
-            Agent a = agents.get(i);
-            updateAgent(a, scaled);
-            if (a.health <= 0f) {
-                if (selected == a.id) selected = -1;
-                removeAgentFromGrid(a);
-                agents.remove(i);
-                eventText = "Житель #" + (a.id + 1) + " погиб от истощения. Мир продолжает жить.";
+        for (int step = 0; step < steps; step++) {
+            dayProgress += stepDt;
+            while (dayProgress >= 7f) {
+                dayProgress -= 7f;
+                day++;
+                if (day % 365 == 0) {
+                    for (Agent a : agents) a.age++;
+                    tryBirths();
+                }
+                if (day % 20 == 0) {
+                    String[] events = {
+                        "Собиратели обнаружили новые ягодные заросли на опушках леса.",
+                        "Путники нашли богатую жилу руды в горных районах.",
+                        "Несколько жителей проложили безопасную тропу вдоль реки.",
+                        "В лесах усилилась активность диких животных.",
+                        "Маги заметили нестабильный поток энергии возле кристаллических полей.",
+                        "После засухи жители стали чаще объединяться у речных переправ."
+                    };
+                    eventText = events[random.nextInt(events.length)];
+                }
+                saveWorld();
+            }
+
+            for (ResourceNode node : foodNodes) if (node != null) {
+                node.amount = Math.min(node.maxAmount, node.amount + node.regenRate * stepDt);
+            }
+            for (ResourceNode node : oreNodes) if (node != null) {
+                node.amount = Math.min(node.maxAmount, node.amount + node.regenRate * stepDt);
+            }
+
+            // Fixed substeps keep collision avoidance stable even at accelerated simulation speeds.
+            rebuildAgentGrid();
+            rebuildResourceReservations();
+            for (int i = agents.size() - 1; i >= 0; i--) {
+                Agent a = agents.get(i);
+                updateAgent(a, stepDt);
+                if (a.health <= 0f) {
+                    if (selected == a.id) selected = -1;
+                    removeAgentFromGrid(a);
+                    agents.remove(i);
+                    eventText = "Житель #" + (a.id + 1) + " погиб от истощения. Мир продолжает жить.";
+                }
             }
         }
         population = agents.size();
