@@ -558,16 +558,18 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     }
 
     private void appendTrainingWhirlwind(FloatBuilder out,float x,float y,float z) {
-        int[] tones={0x99d5c7a1,0x88c9b58e,0x77ead8b4};
-        for(int level=0;level<5;level++) {
-            float h=level*1.35f;
-            float radius=2.2f-level*0.31f;
-            float drift=(float)Math.sin(level*0.8f)*0.55f;
-            appendCylinder(out,x+drift,y+h,z,Math.max(0.35f,radius),0.18f,
-                tones[level%tones.length],18);
+        // Overlapping tapered cones create a continuous tilted dust funnel rather than stacked discs.
+        appendCone(out,x,y,z,2.35f,2.6f,0xffbda783,12);
+        appendCone(out,x+0.28f,y+1.55f,z-0.18f,1.58f,2.65f,0xffd0bd9b,12);
+        appendCone(out,x+0.52f,y+3.45f,z-0.32f,0.88f,2.45f,0xffdfcfb3,10);
+        appendSphere(out,x+0.62f,y+5.85f,z-0.38f,0.30f,0.48f,0.30f,0xffd7c6a5,3,6);
+        for(int i=0;i<5;i++) {
+            float a=i*1.256637f;
+            float px=x+(float)Math.cos(a)*(1.8f-i*0.18f);
+            float pz=z+(float)Math.sin(a)*(1.8f-i*0.18f);
+            appendSphere(out,px,y+0.7f+i*0.72f,pz,0.22f,0.20f,0.22f,
+                i%2==0?0xffc7b38f:0xffe0cfac,2,5);
         }
-        appendSphere(out,x,y+6.1f,z,0.34f,0.55f,0.34f,0xffd7c6a5,3,6);
-        appendSphere(out,x-1.1f,y+2.0f,z+0.4f,0.24f,0.24f,0.24f,0xffc4b18e,3,5);
     }
 
     private void appendLavaTrainingPool(FloatBuilder out,float x,float y,float z) {
