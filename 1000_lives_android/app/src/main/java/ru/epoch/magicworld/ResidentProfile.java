@@ -11,7 +11,8 @@ public final class ResidentProfile {
     private final float sociability, diligence, curiosity, courage;
     private Profession profession;
     private float ageDays, health = 100f, hunger, thirst, fatigue, socialNeed = 35f;
-    private float x, z, food, water, wood, ore;
+    private float x, z, previousX, previousZ, food, water, wood, ore;
+    private float headingRadians, previousHeadingRadians;
     private long partnerId = -1L;
     private boolean alive = true;
     private boolean deathRecorded;
@@ -32,6 +33,8 @@ public final class ResidentProfile {
         this.profession = profession == null ? Profession.NONE : profession;
         this.x = finite(x);
         this.z = finite(z);
+        this.previousX = this.x;
+        this.previousZ = this.z;
         long seed = mix64(personalitySeed ^ id);
         sociability = unit(seed);
         diligence = unit(mix64(seed + 0x9e3779b97f4a7c15L));
@@ -54,6 +57,18 @@ public final class ResidentProfile {
     public float socialNeed() { return socialNeed; }
     public float x() { return x; }
     public float z() { return z; }
+    /** World-space facing angle in radians; zero points along +X. */
+    public float headingRadians() { return headingRadians; }
+    /** Interpolated render position between the previous and current 30 Hz simulation steps. */
+    public float renderX(float alpha) { float t = Math.max(0f, Math.min(1f, finite(alpha))); return previousX + (x - previousX) * t; }
+    public float renderZ(float alpha) { float t = Math.max(0f, Math.min(1f, finite(alpha))); return previousZ + (z - previousZ) * t; }
+    /** Smooth shortest-arc facing interpolation; renderers should rotate the model by this angle. */
+    public float renderHeadingRadians(float alpha) {
+        float t = Math.max(0f, Math.min(1f, finite(alpha)));
+        float delta = (float)Math.atan2(Math.sin(headingRadians - previousHeadingRadians),
+            Math.cos(headingRadians - previousHeadingRadians));
+        return previousHeadingRadians + delta * t;
+    }
     public float food() { return food; }
     public float water() { return water; }
     public float wood() { return wood; }
@@ -86,8 +101,16 @@ public final class ResidentProfile {
     public void setHealth(float value) { health = clamp(value); }
     public void setPartnerId(long value) { partnerId = value < 0L ? -1L : value; }
     public void setPosition(float nextX, float nextZ) {
-        x = finite(nextX);
-        z = finite(nextZ);
+        float safeX = finite(nextX);
+        float safeZ = finite(nextZ);
+        float dx = safeX - x;
+        float dz = safeZ - z;
+        previousX = x;
+        previousZ = z;
+        previousHeadingRadians = headingRadians;
+        if (dx * dx + dz * dz > 0.000001f) headingRadians = (float)Math.atan2(dz, dx);
+        x = safeX;
+        z = safeZ;
     }
 
     public void addInventory(float food, float water, float wood, float ore) {

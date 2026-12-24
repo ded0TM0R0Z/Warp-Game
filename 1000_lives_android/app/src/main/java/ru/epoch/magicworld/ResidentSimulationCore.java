@@ -1,6 +1,7 @@
 package ru.epoch.magicworld;
 
 import java.util.ArrayList;
+import java.util.ArrayDeque;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
@@ -12,8 +13,8 @@ import java.util.LinkedHashMap;
  * Rendering, terrain queries and Android lifecycle are deliberately kept outside this class.
  */
 public final class ResidentSimulationCore {
-    private static final float FIXED_STEP_SECONDS = 0.25f;
-    private static final int MAX_STEPS_PER_ADVANCE = 32;
+    private static final float FIXED_STEP_SECONDS = 1f / 30f;
+    private static final int MAX_STEPS_PER_ADVANCE = 360;
     private static final float GRID_CELL_SIZE = 12f;
     private static final int MAX_POPULATION = 5000;
     private static final int MAX_RESOURCE_NODES = 4096;
@@ -21,6 +22,7 @@ public final class ResidentSimulationCore {
     private static final float BIRTH_COOLDOWN_SECONDS = 180f;
 
     private final ArrayList<ResidentProfile> residents = new ArrayList<>();
+    // Stable read-only live view used by TerrainMapView to avoid per-frame list allocation.
     private final List<ResidentProfile> residentView = java.util.Collections.unmodifiableList(residents);
     private final Map<Long, ResidentProfile> residentIndex = new HashMap<>();
     private final ArrayList<WorldResourceNode> resources = new ArrayList<>();
@@ -28,6 +30,12 @@ public final class ResidentSimulationCore {
     private final Map<Long, ResidentDecisionEngine.Goal> goals = new HashMap<>();
     private final Map<Long, Long> targets = new HashMap<>();
     private final Map<Long, Float> decisionTimers = new HashMap<>();
+    private final Map<Long, float[]> explorationTargets = new HashMap<>();
+    private final Map<Long, ArrayDeque<float[]>> explorationHistory = new HashMap<>();
+    private final Map<Long, WorldPathfinder.Route> navigationRoutes = new HashMap<>();
+    private final Map<Long, float[]> failedNavigationTargets = new HashMap<>();
+    private final Map<Long, Double> failedNavigationUntil = new HashMap<>();
+    private final Map<Long, Map<Long, Double>> failedResourceRoutes = new HashMap<>();
     private final Map<Long, Float> relationships = new LinkedHashMap<Long, Float>(256, 0.75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<Long, Float> eldest) {
             return size() > 8192;
@@ -102,16 +110,16 @@ public final class ResidentSimulationCore {
     }
 
     public long worldTimeSeconds() { return (long)worldTimeExactSeconds; }
+    /** Fractional progress between the last two fixed simulation steps, for render interpolation. */
+    public float interpolationAlpha() { return Math.max(0f, Math.min(1f, accumulator / FIXED_STEP_SECONDS)); }
     public int population() {
         int count = 0;
         for (ResidentProfile resident : residents) if (resident.isAlive()) count++;
         return count;
     }
-    /** Snapshot API for callers that need a stable population snapshot. */
     public List<ResidentProfile> residents() {
         return java.util.Collections.unmodifiableList(new ArrayList<>(residents));
     }
-
     /** Read-only live view for the render loop; avoids allocating a population copy per frame. */
     public List<ResidentProfile> residentsView() { return residentView; }
     public WorldHistoryLog history() { return history; }
@@ -126,9 +134,9 @@ public final class ResidentSimulationCore {
         accumulator = Math.min(FIXED_STEP_SECONDS * MAX_STEPS_PER_ADVANCE,
             accumulator + Math.min(elapsed, 60f));
         int steps = 0;
-        while (accumulator >= FIXED_STEP_SECONDS && steps < MAX_STEPS_PER_ADVANCE) {
+        while (accumulator + 0.000001f >= FIXED_STEP_SECONDS && steps < MAX_STEPS_PER_ADVANCE) {
             tick(FIXED_STEP_SECONDS);
-            accumulator -= FIXED_STEP_SECONDS;
+            accumulator = Math.max(0f, accumulator - FIXED_STEP_SECONDS);
             steps++;
         }
     }
@@ -158,6 +166,12 @@ public final class ResidentSimulationCore {
                 releaseTarget(resident.id());
                 goals.remove(resident.id());
                 decisionTimers.remove(resident.id());
+                explorationTargets.remove(resident.id());
+                explorationHistory.remove(resident.id());
+                navigationRoutes.remove(resident.id());
+                failedNavigationTargets.remove(resident.id());
+                failedNavigationUntil.remove(resident.id());
+                failedResourceRoutes.remove(resident.id());
                 perceivedDanger.remove(resident.id());
                 pregnancyTimers.remove(resident.id());
                 pregnancyFatherIds.remove(resident.id());
@@ -180,6 +194,10 @@ public final class ResidentSimulationCore {
                 releaseTarget(resident.id());
                 goals.remove(resident.id());
                 decisionTimers.remove(resident.id());
+                explorationTargets.remove(resident.id());
+                explorationHistory.remove(resident.id());
+                navigationRoutes.remove(resident.id());
+                failedResourceRoutes.remove(resident.id());
                 perceivedDanger.remove(resident.id());
                 pregnancyTimers.remove(resident.id());
                 pregnancyFatherIds.remove(resident.id());
@@ -201,14 +219,35 @@ public final class ResidentSimulationCore {
             } else {
                 decisionTimers.put(resident.id(), timer);
             }
-            performGoal(resident, delta, active ? 1f : 0.35f);
-            if (resident.isChild()
+            boolean childFollowingFamily = resident.isChild()
                 && goals.get(resident.id()) != ResidentDecisionEngine.Goal.FLEE
-                && nearestDanger(resident) == null) {
+                && goals.get(resident.id()) != ResidentDecisionEngine.Goal.SEEK_FOOD
+                && goals.get(resident.id()) != ResidentDecisionEngine.Goal.SEEK_WATER
+                && nearestDanger(resident) == null
+                && needsFamilyFollow(resident);
+            if (childFollowingFamily) {
+                // A child has one movement controller per tick. Do not first walk toward its
+                // activity and then overwrite that movement by following a parent.
                 keepChildNearFamily(resident, delta, active ? 1f : 0.35f);
+            } else {
+                performGoal(resident, delta, active ? 1f : 0.35f);
             }
         }
         updateFamilies(delta);
+    }
+
+    private boolean needsFamilyFollow(ResidentProfile child) {
+        if (!child.hasParents()) return false;
+        ResidentProfile mother = findResident(child.motherId());
+        ResidentProfile father = findResident(child.fatherId());
+        float nearest = Float.MAX_VALUE;
+        if (mother != null && mother.isAlive()) {
+            nearest = Math.min(nearest, distance(child.x(), child.z(), mother.x(), mother.z()));
+        }
+        if (father != null && father.isAlive()) {
+            nearest = Math.min(nearest, distance(child.x(), child.z(), father.x(), father.z()));
+        }
+        return nearest > 18f;
     }
 
     private void keepChildNearFamily(ResidentProfile child, float delta, float scale) {
@@ -332,6 +371,10 @@ public final class ResidentSimulationCore {
             current == null ? ResidentDecisionEngine.Goal.EXPLORE : current, scoreCurrent(resident, current));
         if (ResidentDecisionEngine.shouldSwitch(previous, candidate, 7f) || current == null) {
             releaseTarget(resident.id());
+            explorationTargets.remove(resident.id());
+            navigationRoutes.remove(resident.id());
+            failedNavigationTargets.remove(resident.id());
+            failedNavigationUntil.remove(resident.id());
             goals.put(resident.id(), candidate.goal);
         }
         if (goals.get(resident.id()) == ResidentDecisionEngine.Goal.SEEK_FOOD
@@ -473,9 +516,96 @@ public final class ResidentSimulationCore {
                 break;
             case EXPLORE:
             default:
+                explore(resident, delta, activityScale);
                 resident.changeNeeds(0f, 0f, 0.012f * delta, 0f);
                 break;
         }
+    }
+
+    /**
+     * Low-pressure roaming gives residents a persistent local destination instead of leaving
+     * EXPLORE as a stationary placeholder. Targets are stable until reached, preventing
+     * per-tick random direction changes and the resulting twitching.
+     */
+    private void explore(ResidentProfile resident, float delta, float scale) {
+        float[] target = explorationTargets.get(resident.id());
+        if (target == null || distance(resident.x(), resident.z(), target[0], target[1]) < 1.6f) {
+            long seed = mix64(resident.id() * 0x9e3779b97f4a7c15L
+                ^ Double.doubleToLongBits(worldTimeExactSeconds));
+            ArrayDeque<float[]> history = explorationHistory.computeIfAbsent(
+                resident.id(), key -> new ArrayDeque<>());
+            float randomUnit = (float)((seed >>> 11) * 0x1.0p-53);
+            float baseHeading = history.isEmpty()
+                ? randomUnit * (float)(Math.PI * 2.0) : resident.headingRadians();
+            // Keep a forward bias between destinations. This prevents aimless 180-degree
+            // reversals and short back-and-forth pacing while preserving natural variation.
+            float preferredHeading = baseHeading + (randomUnit - 0.5f) * 0.9f;
+            float halfWidth = Math.max(12f, MapGeography.MAP_WIDTH * 0.5f - 10f);
+            float halfDepth = Math.max(12f, MapGeography.MAP_DEPTH * 0.5f - 10f);
+            float bestScore = -Float.MAX_VALUE;
+            float bestX = resident.x();
+            float bestZ = resident.z();
+
+            for (int attempt = 0; attempt < 11; attempt++) {
+                long candidateSeed = mix64(seed ^ ((long)attempt * 0x9e3779b97f4a7c15L));
+                float angleOffset = (attempt - 5) * 0.17f;
+                float angle = preferredHeading + angleOffset;
+                float radius = 16f + (float)((candidateSeed >>> 11) * 0x1.0p-53) * 14f;
+                float candidateX = clamp(resident.x() + (float)Math.cos(angle) * radius,
+                    -halfWidth, halfWidth);
+                float candidateZ = clamp(resident.z() + (float)Math.sin(angle) * radius,
+                    -halfDepth, halfDepth);
+                if (distance(resident.x(), resident.z(), candidateX, candidateZ) < 7f
+                    || !WorldPathfinder.isWalkable(candidateX, candidateZ, false)
+                    || !WorldPathfinder.hasDirectPath(resident.x(), resident.z(),
+                        candidateX, candidateZ, false)) continue;
+
+                float novelty = history.isEmpty() ? 30f : Float.MAX_VALUE;
+                for (float[] previous : history) {
+                    novelty = Math.min(novelty,
+                        distance(candidateX, candidateZ, previous[0], previous[1]));
+                }
+                if (novelty < 10f) continue;
+                float score = novelty + radius * 0.18f - Math.abs(angleOffset) * 4f;
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestX = candidateX;
+                    bestZ = candidateZ;
+                }
+            }
+
+            // At map edges or around awkward terrain, widen the search rather than standing
+            // still or repeatedly choosing the same blocked destination.
+            if (bestScore == -Float.MAX_VALUE) {
+                for (int attempt = 0; attempt < 16; attempt++) {
+                    float angle = preferredHeading + attempt * ((float)Math.PI / 8f);
+                    float radius = 10f + (attempt % 4) * 2f;
+                    float candidateX = clamp(resident.x() + (float)Math.cos(angle) * radius,
+                        -halfWidth, halfWidth);
+                    float candidateZ = clamp(resident.z() + (float)Math.sin(angle) * radius,
+                        -halfDepth, halfDepth);
+                    if (distance(resident.x(), resident.z(), candidateX, candidateZ) >= 5f
+                        && WorldPathfinder.isWalkable(candidateX, candidateZ, false)
+                        && WorldPathfinder.hasDirectPath(resident.x(), resident.z(),
+                            candidateX, candidateZ, false)) {
+                        bestX = candidateX;
+                        bestZ = candidateZ;
+                        bestScore = 0f;
+                        break;
+                    }
+                }
+            }
+            if (bestScore == -Float.MAX_VALUE) {
+                explorationTargets.remove(resident.id());
+                return;
+            }
+
+            target = new float[] { bestX, bestZ };
+            explorationTargets.put(resident.id(), target);
+            history.addLast(new float[] { bestX, bestZ });
+            while (history.size() > 4) history.removeFirst();
+        }
+        moveToward(resident, target[0], target[1], delta, scale);
     }
 
     private void gatherOrWork(ResidentProfile resident, float delta, float scale,
@@ -518,8 +648,8 @@ public final class ResidentSimulationCore {
             return;
         }
         if (distance(resident.x(), resident.z(), partner.x(), partner.z()) <= 2.2f) {
-            resident.changeNeeds(0f, 0f, -0.01f * delta, -0.45f * delta);
-            partner.changeNeeds(0f, 0f, 0f, -0.30f * delta);
+            resident.changeNeeds(0f, 0f, -0.01f * delta, -0.55f * delta);
+            partner.changeNeeds(0f, 0f, 0f, -0.25f * delta);
             long key = pairKey(resident.id(), partner.id());
             float previousBond = relationships.getOrDefault(key, 0f);
             float compatibility = socialCompatibility(resident, partner);
@@ -580,10 +710,78 @@ public final class ResidentSimulationCore {
 
     private void moveToward(ResidentProfile resident, float targetX, float targetZ,
                             float delta, float scale) {
+        if (delta <= 0f) return;
         float dx = targetX - resident.x();
         float dz = targetZ - resident.z();
         float length = (float)Math.sqrt(dx * dx + dz * dz);
+        if (length < 0.001f) {
+            navigationRoutes.remove(resident.id());
+            return;
+        }
+
+        // Do not walk through lakes, rivers or the rift. Keep a cached A* route only while
+        // the target remains in the same grid cell; open ground still uses a direct segment.
+        float moveTargetX = targetX;
+        float moveTargetZ = targetZ;
+        if (WorldPathfinder.hasDirectPath(resident.x(), resident.z(), targetX, targetZ, false)) {
+            navigationRoutes.remove(resident.id());
+            failedNavigationTargets.remove(resident.id());
+            failedNavigationUntil.remove(resident.id());
+        } else {
+            float[] failedTarget = failedNavigationTargets.get(resident.id());
+            Double retryAt = failedNavigationUntil.get(resident.id());
+            if (failedTarget != null && retryAt != null
+                && retryAt > worldTimeExactSeconds
+                && Math.abs(targetX - failedTarget[0]) < 6f
+                && Math.abs(targetZ - failedTarget[1]) < 6f) {
+                if (goals.get(resident.id()) == ResidentDecisionEngine.Goal.SOCIALIZE) {
+                    goals.put(resident.id(), ResidentDecisionEngine.Goal.EXPLORE);
+                }
+                return;
+            }
+            failedNavigationTargets.remove(resident.id());
+            failedNavigationUntil.remove(resident.id());
+            WorldPathfinder.Route route = navigationRoutes.get(resident.id());
+            if (route == null || !route.matches(targetX, targetZ, false)) {
+                route = WorldPathfinder.findRoute(resident.x(), resident.z(), targetX, targetZ, false);
+                if (route == null) {
+                    navigationRoutes.remove(resident.id());
+                    failedNavigationTargets.put(resident.id(), new float[] { targetX, targetZ });
+                    failedNavigationUntil.put(resident.id(), worldTimeExactSeconds + 2.5d);
+                    ResidentDecisionEngine.Goal goal = goals.get(resident.id());
+                    if (goal == ResidentDecisionEngine.Goal.SEEK_FOOD
+                        || goal == ResidentDecisionEngine.Goal.SEEK_WATER
+                        || goal == ResidentDecisionEngine.Goal.WORK) {
+                        WorldResourceNode failed = findTarget(resident.id());
+                        if (failed != null) {
+                            failedResourceRoutes.computeIfAbsent(resident.id(), key -> new HashMap<>())
+                                .put(failed.id(), worldTimeExactSeconds + 24d);
+                        }
+                        releaseTarget(resident.id());
+                        goals.put(resident.id(), ResidentDecisionEngine.Goal.EXPLORE);
+                    } else if (goal == ResidentDecisionEngine.Goal.SOCIALIZE) {
+                        goals.put(resident.id(), ResidentDecisionEngine.Goal.EXPLORE);
+                    } else if (goal == ResidentDecisionEngine.Goal.EXPLORE) {
+                        explorationTargets.remove(resident.id());
+                    }
+                    return;
+                }
+                navigationRoutes.put(resident.id(), route);
+            }
+            float[] waypoint = route.waypoint(resident.x(), resident.z());
+            if (waypoint == null) {
+                navigationRoutes.remove(resident.id());
+            } else {
+                moveTargetX = waypoint[0];
+                moveTargetZ = waypoint[1];
+            }
+        }
+
+        dx = moveTargetX - resident.x();
+        dz = moveTargetZ - resident.z();
+        length = (float)Math.sqrt(dx * dx + dz * dz);
         if (length < 0.001f) return;
+
         float repelX = 0f, repelZ = 0f;
         List<ResidentProfile> nearby = nearbyResidents(resident.x(), resident.z(), 3f);
         for (ResidentProfile other : nearby) {
@@ -591,20 +789,101 @@ public final class ResidentSimulationCore {
             float rx = resident.x() - other.x();
             float rz = resident.z() - other.z();
             float d2 = rx * rx + rz * rz;
-            if (d2 > 0.001f && d2 < 9f) {
-                float strength = (3f - (float)Math.sqrt(d2)) / 3f;
-                repelX += rx / (float)Math.sqrt(d2) * strength;
-                repelZ += rz / (float)Math.sqrt(d2) * strength;
+            if (d2 < 0.001f) {
+                float angle = (float)((mix64(pairKey(resident.id(), other.id())) >>> 11)
+                    * 0x1.0p-53 * Math.PI * 2.0);
+                // Pair hashing is symmetric; invert the direction by ID so two residents
+                // occupying the exact same point do not receive the same escape vector.
+                float side = resident.id() < other.id() ? -1f : 1f;
+                rx = (float)Math.cos(angle) * side;
+                rz = (float)Math.sin(angle) * side;
+                d2 = 1f;
+            }
+            if (d2 < 9f) {
+                float distance = (float)Math.sqrt(d2);
+                float strength = (3f - distance) / 3f;
+                repelX += rx / distance * strength;
+                repelZ += rz / distance * strength;
             }
         }
-        float steerX = dx / length + repelX * 0.9f;
-        float steerZ = dz / length + repelZ * 0.9f;
+        float steerX = dx / length + repelX * 1.6f;
+        float steerZ = dz / length + repelZ * 1.6f;
         float steerLength = (float)Math.sqrt(steerX * steerX + steerZ * steerZ);
-        if (steerLength < 0.001f) return;
-        float speed = (resident.isChild() ? 0.62f : 0.9f) * scale;
+        if (steerLength < 0.12f) {
+            float repelLength = (float)Math.sqrt(repelX * repelX + repelZ * repelZ);
+            if (repelLength > 0.2f) {
+                steerX = repelX / repelLength;
+                steerZ = repelZ / repelLength;
+            } else {
+                steerX = dx / length;
+                steerZ = dz / length;
+            }
+            steerLength = 1f;
+        }
+        float speed = (resident.isChild() ? 0.72f : 1.15f) * scale;
         float step = Math.min(length, speed * delta);
-        resident.setPosition(resident.x() + steerX / steerLength * step,
-            resident.z() + steerZ / steerLength * step);
+        float nextX = resident.x() + steerX / steerLength * step;
+        float nextZ = resident.z() + steerZ / steerLength * step;
+
+        // A final local collision check keeps residents from occupying the same point.
+        boolean blocked = false;
+        for (ResidentProfile other : nearby) {
+            if (other.id() == resident.id()) continue;
+            float separationX = nextX - other.x();
+            float separationZ = nextZ - other.z();
+            float nextDistanceSquared = separationX * separationX + separationZ * separationZ;
+            float currentX = resident.x() - other.x();
+            float currentZ = resident.z() - other.z();
+            float currentDistanceSquared = currentX * currentX + currentZ * currentZ;
+            if (nextDistanceSquared < 0.85f * 0.85f
+                && nextDistanceSquared <= currentDistanceSquared + 0.0001f) {
+                blocked = true;
+                break;
+            }
+        }
+        if (blocked) {
+            float sideX = -dz / length;
+            float sideZ = dx / length;
+            float sign = (resident.id() & 1L) == 0L ? 1f : -1f;
+            float sideStep = Math.min(step, 0.55f * delta);
+            boolean foundSideStep = false;
+            for (int attempt = 0; attempt < 2; attempt++) {
+                float direction = attempt == 0 ? sign : -sign;
+                float alternateX = resident.x() + sideX * direction * sideStep;
+                float alternateZ = resident.z() + sideZ * direction * sideStep;
+                if (!WorldPathfinder.isWalkable(alternateX, alternateZ, false)) continue;
+                boolean alternateBlocked = false;
+                for (ResidentProfile other : nearby) {
+                    if (other.id() == resident.id()) continue;
+                    float sx = alternateX - other.x();
+                    float sz = alternateZ - other.z();
+                    float alternateDistanceSquared = sx * sx + sz * sz;
+                    float currentX = resident.x() - other.x();
+                    float currentZ = resident.z() - other.z();
+                    float currentDistanceSquared = currentX * currentX + currentZ * currentZ;
+                    if (alternateDistanceSquared < 0.85f * 0.85f
+                        && alternateDistanceSquared <= currentDistanceSquared + 0.0001f) {
+                        alternateBlocked = true;
+                        break;
+                    }
+                }
+                if (alternateBlocked) continue;
+                nextX = alternateX;
+                nextZ = alternateZ;
+                foundSideStep = true;
+                break;
+            }
+            if (!foundSideStep) return;
+        }
+        if (!WorldPathfinder.isWalkable(nextX, nextZ, false)) {
+            // Crowd steering must never push a resident into water or the rift. Retry the
+            // same step directly toward the active waypoint before declaring it blocked.
+            nextX = resident.x() + dx / length * step;
+            nextZ = resident.z() + dz / length * step;
+        }
+        if (WorldPathfinder.isWalkable(nextX, nextZ, false)) {
+            resident.setPosition(nextX, nextZ);
+        }
     }
 
     private void acquireTarget(ResidentProfile resident) {
@@ -620,6 +899,12 @@ public final class ResidentSimulationCore {
         float bestCost = Float.MAX_VALUE;
         for (WorldResourceNode node : resources) {
             if (node.type() != wanted || node.isDepleted()) continue;
+            Map<Long, Double> failed = failedResourceRoutes.get(resident.id());
+            if (failed != null) {
+                Double retryAt = failed.get(node.id());
+                if (retryAt != null && retryAt > worldTimeExactSeconds) continue;
+                if (retryAt != null) failed.remove(node.id());
+            }
             if (node.reservedBy() != -1L && node.reservedBy() != resident.id()) continue;
             int crowd = nearbyResidents(node.x(), node.z(), 5f).size();
             float d = distance(resident.x(), resident.z(), node.x(), node.z());
@@ -725,6 +1010,9 @@ public final class ResidentSimulationCore {
     private static float distance(float ax, float az, float bx, float bz) {
         float dx = ax - bx, dz = az - bz;
         return (float)Math.sqrt(dx * dx + dz * dz);
+    }
+    private static float clamp(float value, float minimum, float maximum) {
+        return Math.max(minimum, Math.min(maximum, value));
     }
     private static float finite(float value) {
         return Float.isNaN(value) || Float.isInfinite(value) ? 0f : value;
