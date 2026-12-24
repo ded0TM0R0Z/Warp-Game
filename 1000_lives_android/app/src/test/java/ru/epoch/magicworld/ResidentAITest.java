@@ -143,4 +143,13 @@ public class ResidentAITest {
         assertTrue(!ResidentAI.shouldReprioritizeForHunger(70f, 78f, false, false, false));
     }
 
+    @Test
+    public void lonelyChildChoosesPlayingWithAnotherChild() {
+        assertEquals(ResidentAI.Goal.SOCIALIZE, ResidentAI.chooseGoal(
+            9, 10f, 10f, 12f, 95f, 0f, 0f,
+            "Собиратель", 0.6f, 1f, 0.7f, 0.4f,
+            false, false, true
+        ));
+    }
+
 }
