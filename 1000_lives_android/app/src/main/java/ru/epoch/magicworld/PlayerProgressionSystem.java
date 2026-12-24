@@ -188,6 +188,8 @@ public final class PlayerProgressionSystem {
     }
 
     public void reset() {
+        if (!currentZoneId.isEmpty() && lastUpdateMs != Long.MIN_VALUE)
+            restUntilMs = lastUpdateMs + AttributeTrainingZones.REST_INTERVAL_MS;
         lastUpdateMs = Long.MIN_VALUE;
         enduranceProgressMs = 0L;
         manaProgressMs = 0L;
@@ -195,7 +197,6 @@ public final class PlayerProgressionSystem {
         intelligenceProgressMs = 0L;
         currentZoneId = "";
         zoneVisitXp = 0;
-        restUntilMs = 0L;
         strengthHits = 0;
     }
 
