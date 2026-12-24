@@ -2,7 +2,6 @@ package ru.epoch.magicworld.rpg;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -61,7 +60,7 @@ public final class StatusEffectSystem {
         }
     }
 
-    private final Map<RpgCharacter, Map<Type, ActiveEffect>> active = new IdentityHashMap<>();
+    private final Map<RpgCharacter, Map<Type, ActiveEffect>> active = new LinkedHashMap<>();
 
     /**
      * Applies or refreshes an effect. Periodic effects require intervalMs > 0;
