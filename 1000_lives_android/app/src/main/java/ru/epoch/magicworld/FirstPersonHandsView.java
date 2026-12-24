@@ -13,6 +13,8 @@ import android.view.View;
 public final class FirstPersonHandsView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
+    private boolean actionPose;
+    private long actionToken;
 
     public FirstPersonHandsView(Context context) {
         super(context);
@@ -20,6 +22,18 @@ public final class FirstPersonHandsView extends View {
         setClickable(false);
         setFocusable(false);
         setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+    }
+
+    public void playAction() {
+        actionPose = true;
+        long token = ++actionToken;
+        invalidate();
+        postDelayed(() -> {
+            if (token == actionToken) {
+                actionPose = false;
+                invalidate();
+            }
+        }, 190L);
     }
 
     @Override
@@ -31,6 +45,7 @@ public final class FirstPersonHandsView extends View {
         float unit = Math.min(w / 420f, h / 780f);
         canvas.save();
         canvas.scale(unit, unit);
+        if (actionPose) canvas.translate(0f, -16f);
         float width = w / unit;
         float height = h / unit;
 
