@@ -24,6 +24,7 @@ public class RpgProfileTest {
         assertEquals(54, character.maxMana());
         assertEquals(11, character.physicalDamage());
         assertEquals(7, character.spellPower());
+        assertEquals(1, character.getUnspentSkillPoints());
     }
 
     @Test public void profileRoundTripRestoresProgressEquipmentAndMagic() {
