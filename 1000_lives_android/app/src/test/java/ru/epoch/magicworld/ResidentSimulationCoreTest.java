@@ -118,6 +118,8 @@ public class ResidentSimulationCoreTest {
         for (int i = 0; i < 3; i++) sim.advance(8f);
         assertTrue("personality mismatch should produce a negative relationship",
             sim.relationship(first.id(), second.id()) < 0f);
+        assertEquals(-1L, first.partnerId());
+        assertEquals(-1L, second.partnerId());
         boolean conflictRecorded = false;
         for (WorldHistoryLog.Event event : sim.history().snapshot()) {
             if (event.type == WorldHistoryLog.Type.SOCIAL_CONFLICT) conflictRecorded = true;
