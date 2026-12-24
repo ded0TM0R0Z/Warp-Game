@@ -175,7 +175,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             } else {
                 cameraX = playerX;
                 cameraZ = playerZ;
-                cameraYaw = playerYaw;
+                cameraYaw = -playerYaw;
                 cameraDistance = 650f;
                 setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);
             }
