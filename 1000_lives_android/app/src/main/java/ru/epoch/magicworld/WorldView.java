@@ -609,49 +609,6 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         }
     }
 
-    private void updateSimulation(float dt) {
-        float scaled = dt * speed;
-        dayProgress += scaled;
-        if (dayProgress >= 7f) {
-            dayProgress -= 7f;
-            day++;
-            if (day % 30 == 0) {
-                // Until births and deaths are simulated, keep the count tied to real agents.
-                population = agents.size();
-                String[] events = {
-                    "Весенние дожди наполнили ручьи и пробудили новые травы.",
-                    "В скалах обнаружены светящиеся кристаллы неизвестного происхождения.",
-                    "Следопыты заметили миграцию крупных существ на востоке.",
-                    "Небольшая группа нашла безопасный проход через горный хребет.",
-                    "Ночью над лесом наблюдали необычное магическое свечение.",
-                    "После долгих странствий жители обнаружили богатую охотничью долину."
-                };
-                eventText = events[random.nextInt(events.length)];
-            }
-            saveWorld();
-        }
-
-        for (Agent a : agents) {
-            float dx = a.targetX - a.x;
-            float dz = a.targetZ - a.z;
-            float distance = (float) Math.sqrt(dx * dx + dz * dz);
-            if (distance < 0.18f) {
-                chooseTarget(a);
-            } else {
-                float move = Math.min(distance, scaled * (0.22f + (a.id % 5) * 0.025f));
-                a.x += dx / distance * move;
-                a.z += dz / distance * move;
-            }
-            a.animation += scaled * 1.6f;
-        }
-    }
-
-    private boolean nearCamera(float x, float z) {
-        float dx = x - cameraX, dz = z - cameraZ;
-        float range = cameraDistance * 0.92f + 18f;
-        return dx * dx + dz * dz <= range * range;
-    }
-
     private void drawWorld() {
         draw(ground, 0xff496b4d, 0f, 0f, 0f, 1f, 1f, 1f, 0f);
         int[] patchColors = {0xff57764b, 0xff405d43, 0xff68744d, 0xff746b4b};
