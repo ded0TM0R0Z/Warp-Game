@@ -1,0 +1,850 @@
+package ru.epoch.magicworld;
+
+import android.content.Context;
+import android.opengl.GLES20;
+import android.opengl.GLSurfaceView;
+import android.opengl.Matrix;
+import android.view.MotionEvent;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
+import java.util.Random;
+
+import javax.microedition.khronos.egl.EGLConfig;
+import javax.microedition.khronos.opengles.GL10;
+
+/**
+ * Map-only renderer. All terrain, vegetation, banks and water are baked once into static VBOs.
+ * The frame loop performs only camera math, chunk frustum tests and draw calls.
+ */
+public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView.Renderer {
+    private static final float HALF_WIDTH = MapGeography.MAP_WIDTH * 0.5f;
+    private static final float HALF_DEPTH = MapGeography.MAP_DEPTH * 0.5f;
+    private static final int FLOATS_PER_VERTEX = 10;
+    private static final int STRIDE_BYTES = FLOATS_PER_VERTEX * 4;
+
+    private final float[] projection = new float[16];
+    private final float[] view = new float[16];
+    private final float[] viewProjection = new float[16];
+    private final float[] frustum = new float[24];
+
+    private final float[][] heightMap = new float[MapGeography.GRID_CELLS_Z + 1][MapGeography.GRID_CELLS_X + 1];
+    private final float[][] normalX = new float[MapGeography.GRID_CELLS_Z + 1][MapGeography.GRID_CELLS_X + 1];
+    private final float[][] normalY = new float[MapGeography.GRID_CELLS_Z + 1][MapGeography.GRID_CELLS_X + 1];
+    private final float[][] normalZ = new float[MapGeography.GRID_CELLS_Z + 1][MapGeography.GRID_CELLS_X + 1];
+    private final BiomeMap.Biome[][] biomeMap = new BiomeMap.Biome[MapGeography.GRID_CELLS_Z + 1][MapGeography.GRID_CELLS_X + 1];
+
+    private Chunk[] chunks;
+    private GpuMesh bankMesh;
+    private GpuMesh waterMesh;
+
+    private int program;
+    private int positionAttribute;
+    private int normalAttribute;
+    private int colorAttribute;
+    private int matrixUniform;
+    private int lightUniform;
+
+    private int width = 1;
+    private int height = 1;
+
+    private float cameraX = 0f;
+    private float cameraZ = 0f;
+    private float cameraYaw = 0f;
+    private final float cameraPitch = 0.82f;
+    private float cameraDistance = 318f;
+
+    private float downX;
+    private float downY;
+    private float lastX;
+    private float lastY;
+    private float pinchDistance;
+    private float twoFingerAngle;
+    private boolean moved;
+
+    public TerrainMapView(Context context) {
+        super(context);
+        setEGLContextClientVersion(2);
+        setPreserveEGLContextOnPause(true);
+        setRenderer(this);
+        setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
+    }
+
+    @Override
+    public void onSurfaceCreated(GL10 unused, EGLConfig config) {
+        GLES20.glClearColor(0.56f, 0.70f, 0.79f, 1f);
+        GLES20.glEnable(GLES20.GL_DEPTH_TEST);
+        GLES20.glDepthFunc(GLES20.GL_LEQUAL);
+        GLES20.glDisable(GLES20.GL_BLEND);
+        GLES20.glDisable(GLES20.GL_CULL_FACE);
+
+        program = createProgram();
+        positionAttribute = GLES20.glGetAttribLocation(program, "aPosition");
+        normalAttribute = GLES20.glGetAttribLocation(program, "aNormal");
+        colorAttribute = GLES20.glGetAttribLocation(program, "aColor");
+        matrixUniform = GLES20.glGetUniformLocation(program, "uMvp");
+        lightUniform = GLES20.glGetUniformLocation(program, "uLightDirection");
+
+        buildWorldGeometry();
+    }
+
+    @Override
+    public void onSurfaceChanged(GL10 unused, int w, int h) {
+        width = Math.max(1, w);
+        height = Math.max(1, h);
+        GLES20.glViewport(0, 0, width, height);
+        Matrix.perspectiveM(projection, 0, 42f, (float)width / (float)height, 0.2f, 900f);
+    }
+
+    @Override
+    public void onDrawFrame(GL10 unused) {
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
+
+        float horizontal = cameraDistance * (float)Math.cos(cameraPitch);
+        float eyeX = cameraX + (float)Math.sin(cameraYaw) * horizontal;
+        float eyeY = (float)Math.sin(cameraPitch) * cameraDistance;
+        float eyeZ = cameraZ + (float)Math.cos(cameraYaw) * horizontal;
+
+        Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ,
+            cameraX, 0.1f, cameraZ, 0f, 1f, 0f);
+        Matrix.multiplyMM(viewProjection, 0, projection, 0, view, 0);
+        extractFrustum(viewProjection);
+
+        GLES20.glUseProgram(program);
+        GLES20.glUniformMatrix4fv(matrixUniform, 1, false, viewProjection, 0);
+        GLES20.glUniform3f(lightUniform, -0.42f, 0.84f, 0.34f);
+        GLES20.glEnableVertexAttribArray(positionAttribute);
+        GLES20.glEnableVertexAttribArray(normalAttribute);
+        GLES20.glEnableVertexAttribArray(colorAttribute);
+
+        if (chunks != null) {
+            for (Chunk chunk : chunks) {
+                if (chunk != null && isVisible(chunk)) drawMesh(chunk.mesh);
+            }
+        }
+        drawMesh(bankMesh);
+        drawMesh(waterMesh);
+
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
+        GLES20.glDisableVertexAttribArray(positionAttribute);
+        GLES20.glDisableVertexAttribArray(normalAttribute);
+        GLES20.glDisableVertexAttribArray(colorAttribute);
+    }
+
+    private void buildWorldGeometry() {
+        buildHeightAndBiomeMaps();
+        buildNormals();
+
+        chunks = new Chunk[MapGeography.CHUNKS_X * MapGeography.CHUNKS_Z];
+        int chunkIndex = 0;
+        float chunkWidth = MapGeography.MAP_WIDTH / MapGeography.CHUNKS_X;
+        float chunkDepth = MapGeography.MAP_DEPTH / MapGeography.CHUNKS_Z;
+
+        for (int cz = 0; cz < MapGeography.CHUNKS_Z; cz++) {
+            for (int cx = 0; cx < MapGeography.CHUNKS_X; cx++) {
+                int cellX0 = cx * MapGeography.CHUNK_CELLS_X;
+                int cellZ0 = cz * MapGeography.CHUNK_CELLS_Z;
+                FloatBuilder vertices = new FloatBuilder(18000);
+                appendTerrainChunk(vertices, cellX0, cellZ0);
+                appendNaturalDecoration(vertices, cx, cz, cellX0, cellZ0);
+
+                float centerX = -HALF_WIDTH + (cx + 0.5f) * chunkWidth;
+                float centerZ = -HALF_DEPTH + (cz + 0.5f) * chunkDepth;
+                chunks[chunkIndex++] = new Chunk(
+                    upload(vertices), centerX, 4.2f, centerZ,
+                    (float)Math.sqrt(chunkWidth * chunkWidth + chunkDepth * chunkDepth) * 0.62f + 25f
+                );
+            }
+        }
+
+        FloatBuilder banks = new FloatBuilder(12000);
+        FloatBuilder water = new FloatBuilder(10000);
+        appendRiver(banks, water, MapGeography.mainRiverCenterline(),
+            MapGeography.MAIN_RIVER_HALF_WIDTH, 0);
+        appendRiver(banks, water, MapGeography.tributaryCenterline(),
+            MapGeography.TRIBUTARY_HALF_WIDTH, 1);
+        appendLakes(banks, water);
+        bankMesh = upload(banks);
+        waterMesh = upload(water);
+    }
+
+    private void buildHeightAndBiomeMaps() {
+        for (int z = 0; z <= MapGeography.GRID_CELLS_Z; z++) {
+            float wz = -HALF_DEPTH + MapGeography.MAP_DEPTH * z / MapGeography.GRID_CELLS_Z;
+            for (int x = 0; x <= MapGeography.GRID_CELLS_X; x++) {
+                float wx = -HALF_WIDTH + MapGeography.MAP_WIDTH * x / MapGeography.GRID_CELLS_X;
+                heightMap[z][x] = MapGeography.terrainHeight(wx, wz);
+                biomeMap[z][x] = MapGeography.biomeAt(wx, wz);
+            }
+        }
+    }
+
+    private void buildNormals() {
+        float stepX = MapGeography.MAP_WIDTH / MapGeography.GRID_CELLS_X;
+        float stepZ = MapGeography.MAP_DEPTH / MapGeography.GRID_CELLS_Z;
+        for (int z = 0; z <= MapGeography.GRID_CELLS_Z; z++) {
+            int z0 = Math.max(0, z - 1);
+            int z1 = Math.min(MapGeography.GRID_CELLS_Z, z + 1);
+            for (int x = 0; x <= MapGeography.GRID_CELLS_X; x++) {
+                int x0 = Math.max(0, x - 1);
+                int x1 = Math.min(MapGeography.GRID_CELLS_X, x + 1);
+                float dx = (heightMap[z][x1] - heightMap[z][x0])
+                    / Math.max(stepX, (x1 - x0) * stepX);
+                float dz = (heightMap[z1][x] - heightMap[z0][x])
+                    / Math.max(stepZ, (z1 - z0) * stepZ);
+                float nx = -dx, ny = 1f, nz = -dz;
+                float inv = 1f / (float)Math.sqrt(nx * nx + ny * ny + nz * nz);
+                normalX[z][x] = nx * inv;
+                normalY[z][x] = ny * inv;
+                normalZ[z][x] = nz * inv;
+            }
+        }
+    }
+
+    private void appendTerrainChunk(FloatBuilder out, int startX, int startZ) {
+        for (int z = startZ; z < startZ + MapGeography.CHUNK_CELLS_Z; z++) {
+            for (int x = startX; x < startX + MapGeography.CHUNK_CELLS_X; x++) {
+                int x1 = x + 1, z1 = z + 1;
+                float wx0 = worldX(x), wx1 = worldX(x1);
+                float wz0 = worldZ(z), wz1 = worldZ(z1);
+
+                appendTerrainVertex(out, x, z, wx0, wz0);
+                appendTerrainVertex(out, x, z1, wx0, wz1);
+                appendTerrainVertex(out, x1, z, wx1, wz0);
+
+                appendTerrainVertex(out, x1, z, wx1, wz0);
+                appendTerrainVertex(out, x, z1, wx0, wz1);
+                appendTerrainVertex(out, x1, z1, wx1, wz1);
+            }
+        }
+    }
+
+    private void appendTerrainVertex(FloatBuilder out, int gx, int gz, float x, float z) {
+        float h = heightMap[gz][gx];
+        int color = terrainColor(biomeMap[gz][gx], h, x, z, normalY[gz][gx]);
+        out.vertex(x, h, z, normalX[gz][gx], normalY[gz][gx], normalZ[gz][gx], color);
+    }
+
+    private int terrainColor(BiomeMap.Biome biome, float height, float x, float z, float up) {
+        float r, g, b;
+        switch (biome) {
+            case MOUNTAINS:
+                if (height > 14f) { r = 0.60f; g = 0.61f; b = 0.57f; }
+                else if (height > 8f) { r = 0.46f; g = 0.47f; b = 0.42f; }
+                else { r = 0.38f; g = 0.40f; b = 0.34f; }
+                break;
+            case FOREST: r = 0.25f; g = 0.37f; b = 0.23f; break;
+            case SWAMP: r = 0.29f; g = 0.38f; b = 0.27f; break;
+            case RIVERBANK: r = 0.58f; g = 0.51f; b = 0.37f; break;
+            default: r = 0.39f; g = 0.52f; b = 0.30f; break;
+        }
+        float broadVariation = 0.985f
+            + 0.018f * (float)Math.sin(x * 0.052f + z * 0.037f)
+            * (float)Math.cos(z * 0.043f - x * 0.029f);
+        float slopeShade = 0.84f + 0.16f * Math.max(0f, up);
+        float altitudeShade = 1f - Math.max(0f, height) * 0.0025f;
+        float shade = broadVariation * slopeShade * altitudeShade;
+        if (biome == BiomeMap.Biome.MOUNTAINS && height > 14f) {
+            float snow = Math.min(0.20f, (height - 14f) * 0.018f);
+            r += snow; g += snow; b += snow;
+        }
+        return packColor(r * shade, g * shade, b * shade);
+    }
+
+    private void appendNaturalDecoration(FloatBuilder out, int chunkX, int chunkZ,
+                                          int cellX0, int cellZ0) {
+        float minX = worldX(cellX0);
+        float minZ = worldZ(cellZ0);
+        float maxX = worldX(cellX0 + MapGeography.CHUNK_CELLS_X);
+        float maxZ = worldZ(cellZ0 + MapGeography.CHUNK_CELLS_Z);
+        Random random = new Random(MapGeography.SEED ^ (chunkX * 73856093) ^ (chunkZ * 19349663));
+
+        int treeCount = 0;
+        for (int attempt = 0; attempt < 520 && treeCount < 25; attempt++) {
+            float x = minX + random.nextFloat() * (maxX - minX);
+            float z = minZ + random.nextFloat() * (maxZ - minZ);
+            if (MapGeography.biomeAt(x, z) != BiomeMap.Biome.FOREST || MapGeography.isWater(x, z)) continue;
+            if (MapGeography.distanceToWater(x, z) < 6.5f) continue;
+            float size = 0.78f + random.nextFloat() * 0.62f;
+            appendTree(out, x, MapGeography.terrainHeight(x, z), z, size, random);
+            treeCount++;
+        }
+
+        int bushCount = 0;
+        for (int attempt = 0; attempt < 270 && bushCount < 13; attempt++) {
+            float x = minX + random.nextFloat() * (maxX - minX);
+            float z = minZ + random.nextFloat() * (maxZ - minZ);
+            BiomeMap.Biome biome = MapGeography.biomeAt(x, z);
+            if (MapGeography.isWater(x, z)) continue;
+            if (biome != BiomeMap.Biome.FOREST && biome != BiomeMap.Biome.SWAMP) continue;
+            appendBush(out, x, MapGeography.terrainHeight(x, z), z,
+                0.65f + random.nextFloat() * 0.65f, random);
+            bushCount++;
+        }
+
+        int rockCount = 0;
+        for (int attempt = 0; attempt < 220 && rockCount < 11; attempt++) {
+            float x = minX + random.nextFloat() * (maxX - minX);
+            float z = minZ + random.nextFloat() * (maxZ - minZ);
+            if (MapGeography.biomeAt(x, z) != BiomeMap.Biome.MOUNTAINS || MapGeography.isWater(x, z)) continue;
+            appendRock(out, x, MapGeography.terrainHeight(x, z), z,
+                0.48f + random.nextFloat() * 1.15f, random);
+            rockCount++;
+        }
+
+        int flowerCount = 0;
+        int grassCount = 0;
+        for (int attempt = 0; attempt < 300 && (flowerCount < 13 || grassCount < 34); attempt++) {
+            float x = minX + random.nextFloat() * (maxX - minX);
+            float z = minZ + random.nextFloat() * (maxZ - minZ);
+            BiomeMap.Biome biome = MapGeography.biomeAt(x, z);
+            if (MapGeography.isWater(x, z) || biome == BiomeMap.Biome.MOUNTAINS) continue;
+            float base = MapGeography.terrainHeight(x, z);
+            if ((biome == BiomeMap.Biome.PLAINS || biome == BiomeMap.Biome.RIVERBANK)
+                && grassCount < 34 && MapGeography.distanceToWater(x, z) > 5f) {
+                appendGrassClump(out, x, base, z, random);
+                grassCount++;
+            }
+            if ((biome == BiomeMap.Biome.PLAINS || biome == BiomeMap.Biome.RIVERBANK
+                || biome == BiomeMap.Biome.SWAMP) && flowerCount < 13) {
+                appendFlower(out, x, base, z, random);
+                flowerCount++;
+            }
+        }
+    }
+
+    private void appendTree(FloatBuilder out, float x, float base, float z,
+                            float size, Random random) {
+        float height = (4.8f + random.nextFloat() * 2.8f) * size;
+        float trunkHeight = height * (0.25f + random.nextFloat() * 0.08f);
+        int bark = random.nextBoolean() ? 0xff684a31 : 0xff775638;
+        appendCylinder(out, x, base, z, 0.14f * size, trunkHeight, bark, 7);
+
+        if (random.nextFloat() < 0.68f) {
+            int lower = random.nextBoolean() ? 0xff244d32 : 0xff2e5a36;
+            int middle = random.nextBoolean() ? 0xff356b3f : 0xff3c7544;
+            int upper = random.nextBoolean() ? 0xff477d4a : 0xff568a50;
+            appendCone(out, x, base + trunkHeight * 0.56f, z,
+                1.22f * size, height * 0.54f, lower, 9);
+            appendCone(out, x, base + trunkHeight + height * 0.23f, z,
+                0.91f * size, height * 0.47f, middle, 9);
+            appendCone(out, x, base + trunkHeight + height * 0.48f, z,
+                0.60f * size, height * 0.39f, upper, 9);
+        } else {
+            int a = random.nextBoolean() ? 0xff3d7142 : 0xff477d47;
+            int b = random.nextBoolean() ? 0xff4a824a : 0xff5a9052;
+            appendSphere(out, x, base + trunkHeight + height * 0.43f, z,
+                1.30f * size, 1.32f * size, 1.18f * size, a, 6, 8);
+            appendSphere(out, x - 0.75f * size, base + trunkHeight + height * 0.34f,
+                z + 0.13f * size, 0.91f * size, 1.03f * size, 0.91f * size, b, 5, 7);
+            appendSphere(out, x + 0.73f * size, base + trunkHeight + height * 0.38f,
+                z - 0.11f * size, 0.94f * size, 1.06f * size, 0.92f * size, a, 5, 7);
+        }
+    }
+
+    private void appendBush(FloatBuilder out, float x, float base, float z,
+                            float size, Random random) {
+        int dark = random.nextBoolean() ? 0xff315f37 : 0xff386a3b;
+        int light = random.nextBoolean() ? 0xff4c7e45 : 0xff5b8b4d;
+        appendSphere(out, x, base + 0.50f * size, z,
+            0.62f * size, 0.53f * size, 0.56f * size, dark, 5, 7);
+        appendSphere(out, x - 0.39f * size, base + 0.42f * size, z + 0.12f * size,
+            0.43f * size, 0.43f * size, 0.43f * size, light, 5, 7);
+        appendSphere(out, x + 0.38f * size, base + 0.40f * size, z - 0.10f * size,
+            0.46f * size, 0.42f * size, 0.43f * size, dark, 5, 7);
+    }
+
+    private void appendRock(FloatBuilder out, float x, float base, float z,
+                            float size, Random random) {
+        int color = random.nextBoolean() ? 0xff777b73 : 0xff85877d;
+        appendSphere(out, x, base + 0.33f * size, z,
+            0.68f * size, 0.42f * size, 0.57f * size, color, 5, 7);
+        appendSphere(out, x + 0.42f * size, base + 0.24f * size, z + 0.25f * size,
+            0.37f * size, 0.28f * size, 0.34f * size, 0xff96958a, 4, 6);
+    }
+
+    private void appendFlower(FloatBuilder out, float x, float base, float z, Random random) {
+        int[] petals = {0xffe6d39a, 0xffd7a6a8, 0xffe8e0c7, 0xffb5a2c2};
+        int petal = petals[random.nextInt(petals.length)];
+        float stemHeight = 0.24f + random.nextFloat() * 0.16f;
+        appendCylinder(out, x, base, z, 0.025f, stemHeight, 0xff668047, 4);
+        appendSphere(out, x, base + stemHeight, z,
+            0.075f, 0.065f, 0.075f, petal, 4, 6);
+    }
+
+    private void appendGrassClump(FloatBuilder out, float x, float base, float z, Random random) {
+        for (int i = 0; i < 3; i++) {
+            float angle = random.nextFloat() * (float)(Math.PI * 2.0);
+            float dx = (float)Math.cos(angle);
+            float dz = (float)Math.sin(angle);
+            float sideX = -dz * 0.05f;
+            float sideZ = dx * 0.05f;
+            float lean = 0.07f + random.nextFloat() * 0.06f;
+            float h = 0.18f + random.nextFloat() * 0.14f;
+            float tx = x + dx * lean;
+            float tz = z + dz * lean;
+            int color = i == 0 ? 0xff698648 : 0xff829953;
+            out.triangle(
+                x - sideX, base, z - sideZ,
+                x + sideX, base, z + sideZ,
+                tx, base + h, tz, color);
+        }
+    }
+
+    private void appendCylinder(FloatBuilder out, float x, float base, float z,
+                                float radius, float height, int color, int segments) {
+        for (int i = 0; i < segments; i++) {
+            double a0 = Math.PI * 2.0 * i / segments;
+            double a1 = Math.PI * 2.0 * (i + 1) / segments;
+            float x0 = (float)Math.cos(a0), z0 = (float)Math.sin(a0);
+            float x1 = (float)Math.cos(a1), z1 = (float)Math.sin(a1);
+            float yTop = base + height;
+            float ax = x + x0 * radius, az = z + z0 * radius;
+            float bx = x + x1 * radius, bz = z + z1 * radius;
+            float nx0 = x0, nz0 = z0, nx1 = x1, nz1 = z1;
+            out.vertex(ax, base, az, nx0, 0f, nz0, color);
+            out.vertex(ax, yTop, az, nx0, 0f, nz0, color);
+            out.vertex(bx, yTop, bz, nx1, 0f, nz1, color);
+            out.vertex(ax, base, az, nx0, 0f, nz0, color);
+            out.vertex(bx, yTop, bz, nx1, 0f, nz1, color);
+            out.vertex(bx, base, bz, nx1, 0f, nz1, color);
+        }
+    }
+
+    private void appendCone(FloatBuilder out, float x, float base, float z,
+                            float radius, float height, int color, int segments) {
+        for (int i = 0; i < segments; i++) {
+            double a0 = Math.PI * 2.0 * i / segments;
+            double a1 = Math.PI * 2.0 * (i + 1) / segments;
+            float c0 = (float)Math.cos(a0), s0 = (float)Math.sin(a0);
+            float c1 = (float)Math.cos(a1), s1 = (float)Math.sin(a1);
+            float slope = radius / Math.max(0.01f, height);
+            float n0 = 1f / (float)Math.sqrt(c0 * c0 + slope * slope + s0 * s0);
+            float n1 = 1f / (float)Math.sqrt(c1 * c1 + slope * slope + s1 * s1);
+            float ax = x + c0 * radius, az = z + s0 * radius;
+            float bx = x + c1 * radius, bz = z + s1 * radius;
+            float tx = x, tz = z, ty = base + height;
+
+            out.vertex(ax, base, az, c0 * n0, slope * n0, s0 * n0, color);
+            out.vertex(tx, ty, tz, (c0 + c1) * 0.5f, 0.72f, (s0 + s1) * 0.5f, color);
+            out.vertex(bx, base, bz, c1 * n1, slope * n1, s1 * n1, color);
+        }
+    }
+
+    private void appendSphere(FloatBuilder out, float x, float y, float z,
+                              float rx, float ry, float rz, int color, int rings, int sectors) {
+        for (int ring = 0; ring < rings; ring++) {
+            double lat0 = -Math.PI * 0.5 + Math.PI * ring / rings;
+            double lat1 = -Math.PI * 0.5 + Math.PI * (ring + 1) / rings;
+            for (int sector = 0; sector < sectors; sector++) {
+                double lon0 = Math.PI * 2.0 * sector / sectors;
+                double lon1 = Math.PI * 2.0 * (sector + 1) / sectors;
+                appendSphereTriangle(out, x, y, z, rx, ry, rz, color, lat0, lon0, lat1, lon0, lat1, lon1);
+                appendSphereTriangle(out, x, y, z, rx, ry, rz, color, lat0, lon0, lat1, lon1, lat0, lon1);
+            }
+        }
+    }
+
+    private void appendSphereTriangle(FloatBuilder out, float cx, float cy, float cz,
+                                      float rx, float ry, float rz, int color,
+                                      double la, double loa, double lb, double lob,
+                                      double lc, double loc) {
+        appendSphereVertex(out, cx, cy, cz, rx, ry, rz, color, la, loa);
+        appendSphereVertex(out, cx, cy, cz, rx, ry, rz, color, lb, lob);
+        appendSphereVertex(out, cx, cy, cz, rx, ry, rz, color, lc, loc);
+    }
+
+    private void appendSphereVertex(FloatBuilder out, float cx, float cy, float cz,
+                                    float rx, float ry, float rz, int color,
+                                    double latitude, double longitude) {
+        float nx = (float)(Math.cos(latitude) * Math.cos(longitude));
+        float ny = (float)Math.sin(latitude);
+        float nz = (float)(Math.cos(latitude) * Math.sin(longitude));
+        out.vertex(cx + nx * rx, cy + ny * ry, cz + nz * rz,
+            nx, ny, nz, color);
+    }
+
+    private void appendRiver(FloatBuilder banks, FloatBuilder water, float[][] line,
+                             float halfWidth, int riverId) {
+        for (int i = 0; i < line.length - 1; i++) {
+            float[] p0 = line[Math.max(0, i - 1)];
+            float[] p1 = line[i];
+            float[] p2 = line[i + 1];
+            float[] p3 = line[Math.min(line.length - 1, i + 2)];
+            float tx = p2[0] - p1[0] + (p3[0] - p0[0]) * 0.22f;
+            float tz = p2[1] - p1[1] + (p3[1] - p0[1]) * 0.22f;
+            float length = Math.max(0.001f, (float)Math.sqrt(tx * tx + tz * tz));
+            float nx = -tz / length;
+            float nz = tx / length;
+
+            float t0 = i / (float)(line.length - 1);
+            float t1 = (i + 1) / (float)(line.length - 1);
+            float width0 = halfWidth * (riverId == 0 ? 1f : 1f + 0.33f * t0 * t0);
+            float width1 = halfWidth * (riverId == 0 ? 1f : 1f + 0.33f * t1 * t1);
+            appendWaterQuad(water,
+                p1[0] + nx * width0, p1[1] + nz * width0,
+                p1[0] - nx * width0, p1[1] - nz * width0,
+                p2[0] - nx * width1, p2[1] - nz * width1,
+                p2[0] + nx * width1, p2[1] + nz * width1,
+                i % 3 == 0 ? 0xff347fa1 : 0xff3c8cae);
+
+            float outer0 = width0 + 2.3f;
+            float outer1 = width1 + 2.3f;
+            appendBankQuad(banks, p1, p2, nx, nz, width0, width1, outer0, outer1, 1f);
+            appendBankQuad(banks, p1, p2, -nx, -nz, width0, width1, outer0, outer1, -1f);
+        }
+    }
+
+    private void appendBankQuad(FloatBuilder out, float[] p0, float[] p1,
+                                float nx, float nz, float inner0, float inner1,
+                                float outer0, float outer1, float side) {
+        float ix0 = p0[0] + nx * inner0 * side;
+        float iz0 = p0[1] + nz * inner0 * side;
+        float ix1 = p1[0] + nx * inner1 * side;
+        float iz1 = p1[1] + nz * inner1 * side;
+        float ox0 = p0[0] + nx * outer0 * side;
+        float oz0 = p0[1] + nz * outer0 * side;
+        float ox1 = p1[0] + nx * outer1 * side;
+        float oz1 = p1[1] + nz * outer1 * side;
+
+        float iy0 = MapGeography.WATER_SURFACE_HEIGHT + 0.08f;
+        float iy1 = iy0;
+        float oy0 = Math.max(-1.10f, MapGeography.terrainHeight(ox0, oz0) + 0.12f);
+        float oy1 = Math.max(-1.10f, MapGeography.terrainHeight(ox1, oz1) + 0.12f);
+        int color = 0xffb8a274;
+        out.triangle(ix0, iy0, iz0, ox0, oy0, oz0, ox1, oy1, oz1, color);
+        out.triangle(ix0, iy0, iz0, ox1, oy1, oz1, ix1, iy1, iz1, color);
+    }
+
+    private void appendWaterQuad(FloatBuilder out,
+                                 float ax, float az, float bx, float bz,
+                                 float cx, float cz, float dx, float dz, int color) {
+        float y = MapGeography.WATER_SURFACE_HEIGHT;
+        out.flatTriangle(ax, y, az, bx, y, bz, cx, y, cz, color);
+        out.flatTriangle(ax, y, az, cx, y, cz, dx, y, dz, color);
+    }
+
+    private void appendLakes(FloatBuilder banks, FloatBuilder water) {
+        float[][] lakes = MapGeography.lakes();
+        for (int lakeIndex = 0; lakeIndex < lakes.length; lakeIndex++) {
+            float[] lake = lakes[lakeIndex];
+            float cx = lake[0], cz = lake[1], rx = lake[2] * 0.94f, rz = lake[3] * 0.94f;
+            int segments = 56;
+            for (int i = 0; i < segments; i++) {
+                double a0 = Math.PI * 2.0 * i / segments;
+                double a1 = Math.PI * 2.0 * (i + 1) / segments;
+                float c0 = (float)Math.cos(a0), s0 = (float)Math.sin(a0);
+                float c1 = (float)Math.cos(a1), s1 = (float)Math.sin(a1);
+                float in0x = cx + c0 * rx, in0z = cz + s0 * rz;
+                float in1x = cx + c1 * rx, in1z = cz + s1 * rz;
+                float out0x = cx + c0 * (rx + 2.5f), out0z = cz + s0 * (rz + 2.5f);
+                float out1x = cx + c1 * (rx + 2.5f), out1z = cz + s1 * (rz + 2.5f);
+                float innerY = MapGeography.WATER_SURFACE_HEIGHT + 0.08f;
+                float outerY0 = Math.max(-1.1f, MapGeography.terrainHeight(out0x, out0z) + 0.12f);
+                float outerY1 = Math.max(-1.1f, MapGeography.terrainHeight(out1x, out1z) + 0.12f);
+                banks.triangle(in0x, innerY, in0z, out0x, outerY0, out0z,
+                    out1x, outerY1, out1z, 0xffb7a374);
+                banks.triangle(in0x, innerY, in0z, out1x, outerY1, out1z,
+                    in1x, innerY, in1z, 0xffb7a374);
+
+                water.flatTriangle(cx, MapGeography.WATER_SURFACE_HEIGHT, cz,
+                    in0x, MapGeography.WATER_SURFACE_HEIGHT, in0z,
+                    in1x, MapGeography.WATER_SURFACE_HEIGHT, in1z,
+                    lakeIndex == 0 ? 0xff397fa0 : 0xff4289a7);
+            }
+        }
+    }
+
+    private GpuMesh upload(FloatBuilder builder) {
+        if (builder.size() == 0) return null;
+        float[] data = builder.toArray();
+        FloatBuffer buffer = ByteBuffer.allocateDirect(data.length * 4)
+            .order(ByteOrder.nativeOrder()).asFloatBuffer();
+        buffer.put(data);
+        buffer.position(0);
+
+        int[] ids = new int[1];
+        GLES20.glGenBuffers(1, ids, 0);
+        if (ids[0] == 0) return null;
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, ids[0]);
+        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, data.length * 4, buffer, GLES20.GL_STATIC_DRAW);
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
+        return new GpuMesh(ids[0], data.length / FLOATS_PER_VERTEX);
+    }
+
+    private void drawMesh(GpuMesh mesh) {
+        if (mesh == null || mesh.vertexBuffer == 0 || mesh.vertexCount <= 0) return;
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, mesh.vertexBuffer);
+        GLES20.glVertexAttribPointer(positionAttribute, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, 0);
+        GLES20.glVertexAttribPointer(normalAttribute, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, 12);
+        GLES20.glVertexAttribPointer(colorAttribute, 4, GLES20.GL_FLOAT, false, STRIDE_BYTES, 24);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, mesh.vertexCount);
+    }
+
+    private boolean isVisible(Chunk chunk) {
+        for (int i = 0; i < 6; i++) {
+            int p = i * 4;
+            float distance = frustum[p] * chunk.x + frustum[p + 1] * chunk.y
+                + frustum[p + 2] * chunk.z + frustum[p + 3];
+            if (distance < -chunk.radius) return false;
+        }
+        return true;
+    }
+
+    private void extractFrustum(float[] m) {
+        setPlane(0, m[3] + m[0], m[7] + m[4], m[11] + m[8], m[15] + m[12]);
+        setPlane(1, m[3] - m[0], m[7] - m[4], m[11] - m[8], m[15] - m[12]);
+        setPlane(2, m[3] + m[1], m[7] + m[5], m[11] + m[9], m[15] + m[13]);
+        setPlane(3, m[3] - m[1], m[7] - m[5], m[11] - m[9], m[15] - m[13]);
+        setPlane(4, m[3] + m[2], m[7] + m[6], m[11] + m[10], m[15] + m[14]);
+        setPlane(5, m[3] - m[2], m[7] - m[6], m[11] - m[10], m[15] - m[14]);
+    }
+
+    private void setPlane(int index, float a, float b, float c, float d) {
+        float length = Math.max(0.0001f, (float)Math.sqrt(a * a + b * b + c * c));
+        int p = index * 4;
+        frustum[p] = a / length;
+        frustum[p + 1] = b / length;
+        frustum[p + 2] = c / length;
+        frustum[p + 3] = d / length;
+    }
+
+    private int createProgram() {
+        String vertex =
+            "attribute vec3 aPosition;\n" +
+            "attribute vec3 aNormal;\n" +
+            "attribute vec4 aColor;\n" +
+            "uniform mat4 uMvp;\n" +
+            "uniform vec3 uLightDirection;\n" +
+            "varying vec4 vColor;\n" +
+            "varying float vLight;\n" +
+            "void main(){ gl_Position=uMvp*vec4(aPosition,1.0); " +
+            "vec3 n=normalize(aNormal); float d=max(dot(n,normalize(uLightDirection)),0.0); " +
+            "vLight=0.62+0.38*d; vColor=aColor; }";
+        String fragment =
+            "precision mediump float;\n" +
+            "varying vec4 vColor;\n" +
+            "varying float vLight;\n" +
+            "void main(){ gl_FragColor=vec4(vColor.rgb*vLight,vColor.a); }";
+        int vs = compileShader(GLES20.GL_VERTEX_SHADER, vertex);
+        int fs = compileShader(GLES20.GL_FRAGMENT_SHADER, fragment);
+        int result = GLES20.glCreateProgram();
+        GLES20.glAttachShader(result, vs);
+        GLES20.glAttachShader(result, fs);
+        GLES20.glLinkProgram(result);
+        int[] status = new int[1];
+        GLES20.glGetProgramiv(result, GLES20.GL_LINK_STATUS, status, 0);
+        GLES20.glDeleteShader(vs);
+        GLES20.glDeleteShader(fs);
+        if (status[0] == 0) {
+            String error = GLES20.glGetProgramInfoLog(result);
+            GLES20.glDeleteProgram(result);
+            throw new IllegalStateException("Map shader link failed: " + error);
+        }
+        return result;
+    }
+
+    private int compileShader(int type, String source) {
+        int shader = GLES20.glCreateShader(type);
+        GLES20.glShaderSource(shader, source);
+        GLES20.glCompileShader(shader);
+        int[] status = new int[1];
+        GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, status, 0);
+        if (status[0] == 0) {
+            String error = GLES20.glGetShaderInfoLog(shader);
+            GLES20.glDeleteShader(shader);
+            throw new IllegalStateException("Map shader compile failed: " + error);
+        }
+        return shader;
+    }
+
+    private static float worldX(int gridX) {
+        return -HALF_WIDTH + MapGeography.MAP_WIDTH * gridX / MapGeography.GRID_CELLS_X;
+    }
+
+    private static float worldZ(int gridZ) {
+        return -HALF_DEPTH + MapGeography.MAP_DEPTH * gridZ / MapGeography.GRID_CELLS_Z;
+    }
+
+    private static int packColor(float r, float g, float b) {
+        int ri = Math.max(0, Math.min(255, Math.round(r * 255f)));
+        int gi = Math.max(0, Math.min(255, Math.round(g * 255f)));
+        int bi = Math.max(0, Math.min(255, Math.round(b * 255f)));
+        return 0xff000000 | (ri << 16) | (gi << 8) | bi;
+    }
+
+    private static final class GpuMesh {
+        final int vertexBuffer;
+        final int vertexCount;
+        GpuMesh(int vertexBuffer, int vertexCount) {
+            this.vertexBuffer = vertexBuffer;
+            this.vertexCount = vertexCount;
+        }
+    }
+
+    private static final class Chunk {
+        final GpuMesh mesh;
+        final float x, y, z, radius;
+        Chunk(GpuMesh mesh, float x, float y, float z, float radius) {
+            this.mesh = mesh;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.radius = radius;
+        }
+    }
+
+    private static final class FloatBuilder {
+        private float[] data;
+        private int size;
+        FloatBuilder(int initialCapacity) {
+            data = new float[Math.max(128, initialCapacity)];
+        }
+        int size() { return size; }
+        float[] toArray() {
+            float[] result = new float[size];
+            System.arraycopy(data, 0, result, 0, size);
+            return result;
+        }
+        private void ensure(int count) {
+            int required = size + count;
+            if (required > data.length) {
+                int next = Math.max(required, data.length + (data.length >> 1));
+                float[] grown = new float[next];
+                System.arraycopy(data, 0, grown, 0, size);
+                data = grown;
+            }
+        }
+        void vertex(float x, float y, float z, float nx, float ny, float nz, int color) {
+            ensure(FLOATS_PER_VERTEX);
+            data[size++] = x;
+            data[size++] = y;
+            data[size++] = z;
+            data[size++] = nx;
+            data[size++] = ny;
+            data[size++] = nz;
+            data[size++] = ((color >> 16) & 255) / 255f;
+            data[size++] = ((color >> 8) & 255) / 255f;
+            data[size++] = (color & 255) / 255f;
+            data[size++] = ((color >>> 24) & 255) / 255f;
+        }
+        void triangle(float ax, float ay, float az,
+                      float bx, float by, float bz,
+                      float cx, float cy, float cz, int color) {
+            float ux = bx - ax, uy = by - ay, uz = bz - az;
+            float vx = cx - ax, vy = cy - ay, vz = cz - az;
+            float nx = uy * vz - uz * vy;
+            float ny = uz * vx - ux * vz;
+            float nz = ux * vy - uy * vx;
+            float length = Math.max(0.0001f, (float)Math.sqrt(nx * nx + ny * ny + nz * nz));
+            nx /= length; ny /= length; nz /= length;
+            if (ny < 0f) { nx = -nx; ny = -ny; nz = -nz; }
+            vertex(ax, ay, az, nx, ny, nz, color);
+            vertex(bx, by, bz, nx, ny, nz, color);
+            vertex(cx, cy, cz, nx, ny, nz, color);
+        }
+        void flatTriangle(float ax, float ay, float az,
+                          float bx, float by, float bz,
+                          float cx, float cy, float cz, int color) {
+            vertex(ax, ay, az, 0f, 1f, 0f, color);
+            vertex(bx, by, bz, 0f, 1f, 0f, color);
+            vertex(cx, cy, cz, 0f, 1f, 0f, color);
+        }
+    }
+
+    private static float pointerDistance(MotionEvent event) {
+        if (event.getPointerCount() < 2) return 0f;
+        float dx = event.getX(1) - event.getX(0);
+        float dy = event.getY(1) - event.getY(0);
+        return (float)Math.sqrt(dx * dx + dy * dy);
+    }
+
+    private static float pointerAngle(MotionEvent event) {
+        if (event.getPointerCount() < 2) return 0f;
+        return (float)Math.atan2(event.getY(1) - event.getY(0),
+            event.getX(1) - event.getX(0));
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        float x = event.getX();
+        float y = event.getY();
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                downX = lastX = x;
+                downY = lastY = y;
+                moved = false;
+                pinchDistance = 0f;
+                twoFingerAngle = 0f;
+                return true;
+
+            case MotionEvent.ACTION_POINTER_DOWN:
+                if (event.getPointerCount() >= 2) {
+                    pinchDistance = pointerDistance(event);
+                    twoFingerAngle = pointerAngle(event);
+                    moved = true;
+                }
+                return true;
+
+            case MotionEvent.ACTION_MOVE:
+                if (event.getPointerCount() >= 2) {
+                    float nextDistance = pointerDistance(event);
+                    float nextAngle = pointerAngle(event);
+                    if (pinchDistance > 0f && nextDistance > 0f) {
+                        cameraDistance *= pinchDistance / nextDistance;
+                        cameraDistance = Math.max(62f, Math.min(540f, cameraDistance));
+                    }
+                    float delta = nextAngle - twoFingerAngle;
+                    while (delta > Math.PI) delta -= (float)(Math.PI * 2.0);
+                    while (delta < -Math.PI) delta += (float)(Math.PI * 2.0);
+                    cameraYaw -= delta * 1.12f;
+                    pinchDistance = nextDistance;
+                    twoFingerAngle = nextAngle;
+                    moved = true;
+                } else {
+                    float dx = x - lastX;
+                    float dy = y - lastY;
+                    if (Math.abs(x - downX) + Math.abs(y - downY) > 8f) moved = true;
+                    if (moved) {
+                        float scale = cameraDistance / Math.max(1, height) * 1.55f;
+                        float rightX = (float)Math.cos(cameraYaw);
+                        float rightZ = -(float)Math.sin(cameraYaw);
+                        float forwardX = -(float)Math.sin(cameraYaw);
+                        float forwardZ = -(float)Math.cos(cameraYaw);
+                        cameraX += (-dx * rightX + dy * forwardX) * scale;
+                        cameraZ += (-dx * rightZ + dy * forwardZ) * scale;
+                        cameraX = Math.max(-HALF_WIDTH + 8f, Math.min(HALF_WIDTH - 8f, cameraX));
+                        cameraZ = Math.max(-HALF_DEPTH + 8f, Math.min(HALF_DEPTH - 8f, cameraZ));
+                    }
+                    lastX = x;
+                    lastY = y;
+                }
+                requestRender();
+                return true;
+
+            case MotionEvent.ACTION_POINTER_UP:
+                pinchDistance = 0f;
+                twoFingerAngle = 0f;
+                int remaining = event.getActionIndex() == 0 ? 1 : 0;
+                if (remaining < event.getPointerCount()) {
+                    lastX = event.getX(remaining);
+                    lastY = event.getY(remaining);
+                    downX = lastX;
+                    downY = lastY;
+                    moved = false;
+                }
+                return true;
+
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                pinchDistance = 0f;
+                twoFingerAngle = 0f;
+                requestRender();
+                return true;
+
+            default:
+                return true;
+        }
+    }
+}
