@@ -47,6 +47,21 @@ public class RpgSystemsTest {
         assertFalse(magic.cast(MagicSystem.Skill.WIND_SPIRIT,c,1,2000).success);
         assertTrue(magic.cast(MagicSystem.Skill.WIND_SPIRIT,c,1,5000).success);
     }
+    @Test public void equipmentAndConsumablesUpdateInventoryAndStats(){
+        Inventory inventory=new Inventory(8,30);
+        assertEquals(1,inventory.add(ItemCatalog.get("iron_sword"),1));
+        Equipment equipment=new Equipment();
+        assertTrue(equipment.equip("iron_sword",inventory));
+        assertEquals(8,equipment.getAttackBonus());
+        RpgCharacter character=new RpgCharacter();
+        character.damage(30);
+        assertEquals(1,inventory.add(ItemCatalog.get("healing_potion"),1));
+        ItemUseService.UseResult result=new ItemUseService().use("healing_potion",inventory,character);
+        assertTrue(result.used);
+        assertEquals(15,character.getCurrentHealth());
+        assertEquals(0,inventory.count("healing_potion"));
+    }
+
     @Test public void inventoryPickupIsPartialWhenCapacityRunsOut(){
         Inventory inv=new Inventory(1,2);
         assertEquals(2,inv.add(item("ore",1,99),7));
