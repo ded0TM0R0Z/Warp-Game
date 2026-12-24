@@ -88,6 +88,54 @@ public class WorldSaveRepositoryTest {
         }
     }
 
+    @Test public void unknownItemInCurrentSaveFallsBackToLegacy() {
+        Map<String, String> values = new HashMap<>();
+        Inventory inventory = new Inventory(4, 20);
+        Item removed = new Item("removed_item", "Removed item",
+                Item.Type.RESOURCE, 1, 10, 1, 0, 0, 0, 0);
+        assertEquals(1, inventory.add(removed, 1));
+        WorldSaveData current = new WorldSaveData(20, 1, 0, 0, 0, 8,
+                new RpgCharacter(), inventory);
+        values.put("1000_lives_world_v2", current.toJson());
+        values.put("1000_lives_world_v1", VALID_LEGACY);
+
+        WorldSaveRepository.LoadResult result =
+                new WorldSaveRepository(memoryStorage(values)).load();
+
+        assertTrue(result.isSuccess());
+        assertEquals(1, result.data.level);
+        assertNotNull(result.warning);
+        assertTrue(result.warning.contains("повреждено"));
+        assertTrue(values.get("1000_lives_world_v2").contains("\\"version\\":2"));
+    }
+
+    @Test public void outOfRangeSkillRankInCurrentSaveFallsBackToLegacy() {
+        Map<String, String> values = new HashMap<>();
+        String invalidCurrent = VALID_LEGACY.replace("\\"version\\":1", "\\"version\\":2")
+                .replace("\\"inventory\\":[]}",
+                        "\\"inventory\\":[],\\"skills\\":{\\"wind_spirit\\":6,"
+                                + "\\"earthen_rift\\":0,\\"chain_lightning\\":0}}");
+        values.put("1000_lives_world_v2", invalidCurrent);
+        values.put("1000_lives_world_v1", VALID_LEGACY);
+
+        WorldSaveRepository.LoadResult result =
+                new WorldSaveRepository(memoryStorage(values)).load();
+
+        assertTrue(result.isSuccess());
+        assertNotNull(result.warning);
+        assertTrue(result.warning.contains("повреждено"));
+    }
+
+    @Test public void versionTwoSaveRequiresCompleteSkillRanks() {
+        String invalidCurrent = VALID_LEGACY.replace("\\"version\\":1", "\\"version\\":2");
+        try {
+            WorldSaveData.fromJson(invalidCurrent);
+            fail("Version two save without skill ranks must be rejected");
+        } catch (org.json.JSONException expected) {
+            assertTrue(expected.getMessage().contains("skill"));
+        }
+    }
+
     private WorldSaveRepository.Storage memoryStorage(final Map<String, String> values) {
         return new WorldSaveRepository.Storage() {
             @Override public String read(String key) { return values.get(key); }
