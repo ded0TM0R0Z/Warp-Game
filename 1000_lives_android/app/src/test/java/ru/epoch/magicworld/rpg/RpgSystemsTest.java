@@ -158,7 +158,7 @@ public class RpgSystemsTest {
         assertEquals(8,CombatSystem.withEquipment("equipped",character,equipment).bonusAttack);
     }
 
-    @Test public void saveRoundTripPreservesRpgInventoryEquipmentAndMagic(){
+    @Test public void saveRoundTripPreservesRpgInventoryEquipmentAndMagic() throws Exception {
         RpgCharacter character=new RpgCharacter();
         reachLevel(character,3);
         character.damage(17);
@@ -240,6 +240,7 @@ public class RpgSystemsTest {
         assertTrue(result.defeated);
         assertEquals(1,combat.awardExperienceForDefeat(victor,result,RpgCharacter.experienceRequired(1)));
         assertEquals(2,victorCharacter.getLevel());
+        assertEquals(0,combat.awardExperienceForDefeat(victor,result,500));
         assertEquals(0,combat.awardExperienceForDefeat(victor,null,500));
     }
 
