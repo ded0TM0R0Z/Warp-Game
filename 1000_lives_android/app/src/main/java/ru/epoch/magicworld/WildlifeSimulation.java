@@ -244,15 +244,7 @@ final class WildlifeSimulation {
             if (!animals[i].alive) continue;
             float dx = x - animals[i].x;
             float dz = z - animals[i].z;
-            float nextDistanceSquared = dx * dx + dz * dz;
-            if (nextDistanceSquared < minimumSquared) {
-                float currentX = moving.x - animals[i].x;
-                float currentZ = moving.z - animals[i].z;
-                float currentDistanceSquared = currentX * currentX + currentZ * currentZ;
-                // Permit a small step that increases separation when two agents already
-                // overlap; otherwise a hard collision check can trap them forever.
-                if (nextDistanceSquared <= currentDistanceSquared + 0.0001f) return true;
-            }
+            if (dx * dx + dz * dz < minimumSquared) return true;
         }
         return false;
     }
@@ -539,11 +531,20 @@ final class WildlifeSimulation {
 
     private boolean overlapsOtherAnimal(int movingIndex, float x, float z, float minimumDistance) {
         float minimumSquared = minimumDistance * minimumDistance;
+        Animal moving = animals[movingIndex];
         for (int i = 0; i < count; i++) {
             if (i == movingIndex || !animals[i].alive) continue;
             float dx = x - animals[i].x;
             float dz = z - animals[i].z;
-            if (dx * dx + dz * dz < minimumSquared) return true;
+            float nextDistanceSquared = dx * dx + dz * dz;
+            if (nextDistanceSquared < minimumSquared) {
+                float currentX = moving.x - animals[i].x;
+                float currentZ = moving.z - animals[i].z;
+                float currentDistanceSquared = currentX * currentX + currentZ * currentZ;
+                // Permit a small step that increases separation when two agents already
+                // overlap; otherwise a hard collision check can trap them forever.
+                if (nextDistanceSquared <= currentDistanceSquared + 0.0001f) return true;
+            }
         }
         return false;
     }
