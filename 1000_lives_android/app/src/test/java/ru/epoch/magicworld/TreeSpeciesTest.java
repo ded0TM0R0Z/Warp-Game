@@ -6,7 +6,7 @@ import static org.junit.Assert.assertTrue;
 
 public class TreeSpeciesTest {
     @Test
-    public void AllTreeSpeciesUseBalancedHeightRanges() {
+    public void allTreeSpeciesUseBalancedHeightRanges() {
         assertEquals(5.5f, TreeSpecies.heightFor(TreeSpecies.SPRUCE, 0f), 0.001f);
         assertEquals(7.0f, TreeSpecies.heightFor(TreeSpecies.SPRUCE, 1f), 0.001f);
         for (int species = TreeSpecies.OAK; species <= TreeSpecies.PINE; species++) {
