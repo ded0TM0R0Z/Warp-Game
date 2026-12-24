@@ -56,6 +56,28 @@ public class WildlifeSimulationTest {
                 WildlifeSimulation.isSafePosition(wildlife.x(i), wildlife.z(i)));
         }
         assertTrue("animals should autonomously move around the world", moved > 0);
+
+        float[] centerX = new float[8];
+        float[] centerZ = new float[8];
+        int[] groupSizes = new int[8];
+        for (int i = 0; i < wildlife.count(); i++) {
+            int herd = wildlife.herdId(i);
+            centerX[herd] += wildlife.x(i);
+            centerZ[herd] += wildlife.z(i);
+            groupSizes[herd]++;
+        }
+        for (int herd = 0; herd < groupSizes.length; herd++) {
+            if (groupSizes[herd] == 0) continue;
+            centerX[herd] /= groupSizes[herd];
+            centerZ[herd] /= groupSizes[herd];
+        }
+        for (int i = 0; i < wildlife.count(); i++) {
+            int herd = wildlife.herdId(i);
+            float dx = wildlife.x(i) - centerX[herd];
+            float dz = wildlife.z(i) - centerZ[herd];
+            assertTrue("herd members should not disperse far from their group",
+                dx * dx + dz * dz < 55f * 55f);
+        }
     }
 
     @Test
