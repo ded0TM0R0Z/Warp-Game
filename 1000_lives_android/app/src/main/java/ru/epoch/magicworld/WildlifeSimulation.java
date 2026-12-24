@@ -29,6 +29,8 @@ final class WildlifeSimulation {
     private static final float HALF_WORLD = MapGeography.MAP_WIDTH * 0.5f;
     private static final float EDGE_MARGIN = 8f;
     private static final float MIN_NEIGHBOR_DISTANCE = 1.35f;
+    private static final float SIMULATION_STEP_SECONDS = 1f / 30f;
+    private static final int MAX_STEPS_PER_UPDATE = 8;
 
     private final Animal[] animals = new Animal[MAX_ANIMAL_COUNT];
     private final float[] herdCenterX = new float[HERD_COUNT];
@@ -38,11 +40,13 @@ final class WildlifeSimulation {
     private final WorldHistoryLog history = new WorldHistoryLog(1024);
     private final ArrayList<WorldDangerZone> threats = new ArrayList<>();
     private final Map<Long, Long> perceivedThreats = new HashMap<>();
+    private final Map<Long, WorldPathfinder.Route> navigationRoutes = new HashMap<>();
     private final WildlifePredatorSimulation predators;
     private int count;
     private double worldTimeSeconds;
     private long nextAnimalId = 1L;
     private long lastUpdateRealtimeMs = Long.MIN_VALUE;
+    private float updateAccumulator;
 
     WildlifeSimulation(int seed) {
         random = new Random(seed ^ 0x6a09e667);
@@ -54,7 +58,11 @@ final class WildlifeSimulation {
     int predatorCount() { return predators.count(); }
     float predatorX(int index) { return predators.x(index); }
     float predatorZ(int index) { return predators.z(index); }
+    float predatorRenderX(int index) { return predators.renderX(index, interpolationAlpha()); }
+    float predatorRenderZ(int index) { return predators.renderZ(index, interpolationAlpha()); }
+    float predatorRenderHeading(int index) { return predators.renderHeading(index, interpolationAlpha()); }
     float predatorRadius(int index) { return predators.radius(index); }
+    float predatorHeading(int index) { return predators.heading(index); }
     long predatorId(int index) { return predators.id(index); }
     int predatorPackId(int index) { return predators.packId(index); }
     float predatorHunger(int index) { return predators.hunger(index); }
@@ -108,11 +116,18 @@ final class WildlifeSimulation {
     long worldTimeSeconds() { return (long)worldTimeSeconds; }
     float x(int index) { return animals[index].x; }
     float z(int index) { return animals[index].z; }
+    float renderX(int index) { Animal animal = animals[index]; float a = interpolationAlpha(); return animal.previousX + (animal.x - animal.previousX) * a; }
+    float renderZ(int index) { Animal animal = animals[index]; float a = interpolationAlpha(); return animal.previousZ + (animal.z - animal.previousZ) * a; }
+    float renderHeading(int index) { Animal animal = animals[index]; float a = interpolationAlpha(); float d = (float)Math.atan2(Math.sin(animal.heading - animal.previousHeading), Math.cos(animal.heading - animal.previousHeading)); return animal.previousHeading + d * a; }
+    float interpolationAlpha() { return Math.max(0f, Math.min(1f, updateAccumulator / SIMULATION_STEP_SECONDS)); }
     float radius(int index) { return animals[index].radius; }
     int colorIndex(int index) { return animals[index].colorIndex; }
     int species(int index) { return animals[index].species; }
     int herdId(int index) { return animals[index].herdId; }
     int state(int index) { return animals[index].state; }
+    float heading(int index) { return animals[index].heading; }
+    float velocityX(int index) { return animals[index].velocityX; }
+    float velocityZ(int index) { return animals[index].velocityZ; }
     float ageSeconds(int index) { return animals[index].ageSeconds; }
     float foodReserve(int index) { return animals[index].foodReserve; }
     float health(int index) { return animals[index].health; }
@@ -201,6 +216,8 @@ final class WildlifeSimulation {
         Animal animal = new Animal();
         animal.x = x;
         animal.z = z;
+        animal.previousX = x;
+        animal.previousZ = z;
         animal.herdId = herd;
         animal.colorIndex = color;
         animal.species = Math.abs(color) % SPECIES_SPEED.length;
@@ -214,6 +231,7 @@ final class WildlifeSimulation {
         animal.foodReserve = 38f + random.nextFloat() * 38f;
         animal.reproductionCooldown = 8f + random.nextFloat() * 28f;
         animal.heading = random.nextFloat() * (float)(Math.PI * 2.0);
+        animal.previousHeading = animal.heading;
         animal.state = WANDERING;
         animal.stateTimer = 9f + random.nextFloat() * 7f;
         animals[count++] = animal;
@@ -236,20 +254,30 @@ final class WildlifeSimulation {
             lastUpdateRealtimeMs = realtimeNowMs;
             return;
         }
-        long elapsed = realtimeNowMs - lastUpdateRealtimeMs;
+        long elapsed = Math.max(0L, realtimeNowMs - lastUpdateRealtimeMs);
         lastUpdateRealtimeMs = realtimeNowMs;
-        float deltaSeconds = Math.max(0f, Math.min(0.18f, elapsed / 1000f));
-        if (deltaSeconds <= 0f) return;
-        worldTimeSeconds += deltaSeconds;
-        rebuildHerdCenters();
-        for (int i = 0; i < count; i++) updateAnimal(i, deltaSeconds);
-        predators.update(deltaSeconds);
-        compactDeadAnimals();
+        // A bounded 30 Hz fixed step avoids frame-rate-dependent animal speeds and visible
+        // position jumps. Large background gaps are intentionally discarded.
+        updateAccumulator = Math.min(SIMULATION_STEP_SECONDS * MAX_STEPS_PER_UPDATE,
+            updateAccumulator + Math.min(0.25f, elapsed / 1000f));
+        int steps = 0;
+        while (updateAccumulator >= SIMULATION_STEP_SECONDS && steps < MAX_STEPS_PER_UPDATE) {
+            worldTimeSeconds += SIMULATION_STEP_SECONDS;
+            rebuildHerdCenters();
+            for (int i = 0; i < count; i++) updateAnimal(i, SIMULATION_STEP_SECONDS);
+            predators.update(SIMULATION_STEP_SECONDS);
+            compactDeadAnimals();
+            updateAccumulator -= SIMULATION_STEP_SECONDS;
+            steps++;
+        }
     }
 
     private void updateAnimal(int index, float deltaSeconds) {
         Animal animal = animals[index];
         if (!animal.alive) return;
+        animal.previousX = animal.x;
+        animal.previousZ = animal.z;
+        animal.previousHeading = animal.heading;
         animal.ageSeconds += deltaSeconds;
         animal.foodReserve = Math.max(0f, animal.foodReserve
             - 0.026f * SPECIES_METABOLISM[animal.species] * deltaSeconds);
@@ -324,6 +352,36 @@ final class WildlifeSimulation {
         float targetDx = animal.targetX - animal.x;
         float targetDz = animal.targetZ - animal.z;
         float targetDistance = (float)Math.sqrt(targetDx * targetDx + targetDz * targetDz);
+        if (!WorldPathfinder.hasDirectPath(animal.x, animal.z,
+            animal.targetX, animal.targetZ, true)) {
+            WorldPathfinder.Route route = navigationRoutes.get(animal.id);
+            if (route == null || !route.matches(animal.targetX, animal.targetZ, true)) {
+                route = WorldPathfinder.findRoute(animal.x, animal.z,
+                    animal.targetX, animal.targetZ, true);
+                if (route != null) navigationRoutes.put(animal.id, route);
+                else navigationRoutes.remove(animal.id);
+            }
+            if (route == null) {
+                animal.blockedSeconds += deltaSeconds;
+                animal.velocityX = 0f;
+                animal.velocityZ = 0f;
+                if (animal.blockedSeconds >= 0.75f) {
+                    chooseTarget(animal);
+                    animal.blockedSeconds = 0f;
+                }
+                return;
+            }
+            float[] waypoint = route.waypoint(animal.x, animal.z);
+            if (waypoint != null) {
+                targetDx = waypoint[0] - animal.x;
+                targetDz = waypoint[1] - animal.z;
+                targetDistance = (float)Math.sqrt(targetDx * targetDx + targetDz * targetDz);
+            } else {
+                navigationRoutes.remove(animal.id);
+            }
+        } else {
+            navigationRoutes.remove(animal.id);
+        }
         if (targetDistance < 1.8f || animal.stateTimer <= 0f) {
             settle(animal);
             return;
@@ -349,8 +407,20 @@ final class WildlifeSimulation {
                 herdNeighbors++;
             }
 
-            if (other.alive && distanceSquared < 3.8f * 3.8f && distanceSquared > 0.0001f) {
-                float distance = (float)Math.sqrt(distanceSquared);
+            if (other.alive && distanceSquared < 3.8f * 3.8f) {
+                float distance;
+                if (distanceSquared <= 0.0001f) {
+                    long pairHash = animal.id * 0x9e3779b97f4a7c15L
+                        ^ other.id * 0xbf58476d1ce4e5b9L;
+                    float angle = (float)((pairHash >>> 11) * 0x1.0p-53
+                        * Math.PI * 2.0);
+                    float side = animal.id < other.id ? 1f : -1f;
+                    dx = (float)Math.cos(angle) * side;
+                    dz = (float)Math.sin(angle) * side;
+                    distance = 1f;
+                } else {
+                    distance = (float)Math.sqrt(distanceSquared);
+                }
                 float strength = (3.8f - distance) / 3.8f;
                 separationX -= dx / distance * strength;
                 separationZ -= dz / distance * strength;
@@ -378,29 +448,82 @@ final class WildlifeSimulation {
             + cohesionX + alignmentX + separationX * 0.82f;
         float steerZ = targetDz / targetDistance
             + cohesionZ + alignmentZ + separationZ * 0.82f;
-        float steerLength = Math.max(0.0001f, (float)Math.sqrt(
-            steerX * steerX + steerZ * steerZ));
-        steerX /= steerLength;
-        steerZ /= steerLength;
+        float steerLength = (float)Math.sqrt(steerX * steerX + steerZ * steerZ);
+        // Flocking forces can mathematically cancel the goal vector. Dividing a near-zero
+        // vector by an arbitrary epsilon produces microscopic steps and apparent freezing.
+        if (steerLength < 0.12f) {
+            float separationLength = (float)Math.sqrt(
+                separationX * separationX + separationZ * separationZ);
+            if (separationLength > 0.2f) {
+                steerX = separationX / separationLength;
+                steerZ = separationZ / separationLength;
+            } else {
+                steerX = targetDx / targetDistance;
+                steerZ = targetDz / targetDistance;
+            }
+            steerLength = 1f;
+        } else {
+            steerX /= steerLength;
+            steerZ /= steerLength;
+        }
 
         float speed = animal.walkSpeed * (animal.state == ALERT ? 1.45f : 1f);
+        float previousX = animal.x;
+        float previousZ = animal.z;
         float nextX = animal.x + steerX * speed * deltaSeconds;
         float nextZ = animal.z + steerZ * speed * deltaSeconds;
 
-        if (!isSafePosition(nextX, nextZ) || overlapsOtherAnimal(index, nextX, nextZ, 1.05f)) {
-            animal.state = ALERT;
-            animal.stateTimer = 0.8f + random.nextFloat() * 1.0f;
-            chooseTarget(animal);
+        boolean moved = false;
+        if (isSafePosition(nextX, nextZ)
+            && !overlapsOtherAnimal(index, nextX, nextZ, 1.05f)) {
+            animal.x = nextX;
+            animal.z = nextZ;
+            moved = true;
+        } else {
+            // Slide along a blocked axis before abandoning the route. This prevents a single
+            // blocked diagonal step from freezing an animal against a bank or herd mate.
+            if (isSafePosition(nextX, animal.z)
+                && !overlapsOtherAnimal(index, nextX, animal.z, 1.05f)) {
+                animal.x = nextX;
+                moved = true;
+            } else if (isSafePosition(animal.x, nextZ)
+                && !overlapsOtherAnimal(index, animal.x, nextZ, 1.05f)) {
+                animal.z = nextZ;
+                moved = true;
+            }
+        }
+        if (!moved) {
+            // Flocking forces may point into a shoreline even when the route waypoint is
+            // reachable. Retry the waypoint direction without cohesion/alignment forces.
+            float directX = targetDx / targetDistance;
+            float directZ = targetDz / targetDistance;
+            float fallbackX = animal.x + directX * speed * deltaSeconds;
+            float fallbackZ = animal.z + directZ * speed * deltaSeconds;
+            if (isSafePosition(fallbackX, fallbackZ)
+                && !overlapsOtherAnimal(index, fallbackX, fallbackZ, 1.05f)) {
+                animal.x = fallbackX;
+                animal.z = fallbackZ;
+                moved = true;
+            }
+        }
+        if (!moved) {
+            animal.blockedSeconds += deltaSeconds;
             animal.velocityX = 0f;
             animal.velocityZ = 0f;
+            if (animal.blockedSeconds >= 0.55f) {
+                chooseTarget(animal);
+                animal.blockedSeconds = 0f;
+                animal.stateTimer = Math.max(animal.stateTimer, 2.5f);
+            }
             return;
         }
 
-        animal.x = nextX;
-        animal.z = nextZ;
-        animal.velocityX = steerX * speed;
-        animal.velocityZ = steerZ * speed;
-        animal.heading = (float)Math.atan2(steerZ, steerX);
+        animal.blockedSeconds = 0f;
+        animal.velocityX = (animal.x - previousX) / deltaSeconds;
+        animal.velocityZ = (animal.z - previousZ) / deltaSeconds;
+        if (animal.velocityX * animal.velocityX + animal.velocityZ * animal.velocityZ > 0.0001f) {
+            animal.heading = (float)Math.atan2(animal.velocityZ, animal.velocityX);
+        }
         if (animal.state == ALERT && animal.stateTimer <= 0f) {
             animal.state = WANDERING;
         }
@@ -408,16 +531,26 @@ final class WildlifeSimulation {
 
     private boolean overlapsOtherAnimal(int movingIndex, float x, float z, float minimumDistance) {
         float minimumSquared = minimumDistance * minimumDistance;
+        Animal moving = animals[movingIndex];
         for (int i = 0; i < count; i++) {
             if (i == movingIndex || !animals[i].alive) continue;
             float dx = x - animals[i].x;
             float dz = z - animals[i].z;
-            if (dx * dx + dz * dz < minimumSquared) return true;
+            float nextDistanceSquared = dx * dx + dz * dz;
+            if (nextDistanceSquared < minimumSquared) {
+                float currentX = moving.x - animals[i].x;
+                float currentZ = moving.z - animals[i].z;
+                float currentDistanceSquared = currentX * currentX + currentZ * currentZ;
+                // Permit a small step that increases separation when two agents already
+                // overlap; otherwise a hard collision check can trap them forever.
+                if (nextDistanceSquared <= currentDistanceSquared + 0.0001f) return true;
+            }
         }
         return false;
     }
 
     private void settle(Animal animal) {
+        navigationRoutes.remove(animal.id);
         animal.velocityX = 0f;
         animal.velocityZ = 0f;
         if (animal.foodReserve < 58f || random.nextFloat() < 0.68f) {
@@ -437,16 +570,47 @@ final class WildlifeSimulation {
 
     private void chooseTarget(Animal animal) {
         for (int attempt = 0; attempt < 22; attempt++) {
-            float angle = random.nextFloat() * (float)(Math.PI * 2.0);
-            float distance = 7f + random.nextFloat() * 17f;
+            float angle = animal.heading + (random.nextFloat() - 0.5f) * 2.2f;
+            float distance = 10f + random.nextFloat() * 17f;
             float x = animal.x + (float)Math.cos(angle) * distance;
             float z = animal.z + (float)Math.sin(angle) * distance;
             if (isSafePosition(x, z)) {
+                boolean directPath = WorldPathfinder.hasDirectPath(
+                    animal.x, animal.z, x, z, true);
+                WorldPathfinder.Route route = directPath ? null
+                    : WorldPathfinder.findRoute(animal.x, animal.z, x, z, true);
+                if (!directPath && route == null) continue;
                 animal.targetX = x;
                 animal.targetZ = z;
+                if (route == null) navigationRoutes.remove(animal.id);
+                else navigationRoutes.put(animal.id, route);
                 return;
             }
         }
+        // If random endpoints all landed in unsuitable terrain, search outward in a
+        // deterministic ring. This prevents repeated half-second idle cycles at shorelines.
+        float phase = (animal.id % 16L) * ((float)Math.PI / 128f);
+        for (float distance = 5f; distance <= 29f; distance += 3f) {
+            for (int direction = 0; direction < 16; direction++) {
+                float angle = phase + direction * ((float)Math.PI / 8f);
+                float x = animal.x + (float)Math.cos(angle) * distance;
+                float z = animal.z + (float)Math.sin(angle) * distance;
+                if (isSafePosition(x, z) && !overlapsExisting(x, z, 1.25f)) {
+                    boolean directPath = WorldPathfinder.hasDirectPath(
+                        animal.x, animal.z, x, z, true);
+                    WorldPathfinder.Route route = directPath ? null
+                        : WorldPathfinder.findRoute(animal.x, animal.z, x, z, true);
+                    if (!directPath && route == null) continue;
+                    animal.targetX = x;
+                    animal.targetZ = z;
+                    if (route == null) navigationRoutes.remove(animal.id);
+                    else navigationRoutes.put(animal.id, route);
+                    animal.stateTimer = Math.max(animal.stateTimer, 3f);
+                    return;
+                }
+            }
+        }
+        navigationRoutes.remove(animal.id);
         animal.targetX = animal.x;
         animal.targetZ = animal.z;
         animal.stateTimer = 0.5f;
@@ -563,7 +727,7 @@ final class WildlifeSimulation {
         int write = 0;
         for (int read = 0; read < count; read++) {
             Animal animal = animals[read];
-            if (!animal.alive) continue;
+            if (!animal.alive) { navigationRoutes.remove(animal.id); continue; }
             if (write != read) animals[write] = animal;
             write++;
         }
@@ -575,10 +739,11 @@ final class WildlifeSimulation {
         long id, motherId = -1L;
         boolean alive;
         float health = 100f;
-        float x, z, targetX, targetZ;
+        float x, z, previousX, previousZ, targetX, targetZ;
         float velocityX, velocityZ;
-        float radius, walkSpeed, heading, stateTimer;
+        float radius, walkSpeed, heading, previousHeading, stateTimer;
         float ageSeconds, foodReserve, reproductionCooldown, pregnancyTimer;
+        float blockedSeconds;
         int herdId, colorIndex, state, sex, species;
     }
 }
