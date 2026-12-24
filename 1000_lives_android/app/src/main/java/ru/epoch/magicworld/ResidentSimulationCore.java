@@ -144,6 +144,7 @@ public final class ResidentSimulationCore {
                 decisionTimers.remove(resident.id());
                 perceivedDanger.remove(resident.id());
                 pregnancyTimers.remove(resident.id());
+                pregnancyFatherIds.remove(resident.id());
                 reproductionCooldowns.remove(resident.id());
                 history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.DEATH, resident.id(), -1L,
                     "Смерть от истощения");
