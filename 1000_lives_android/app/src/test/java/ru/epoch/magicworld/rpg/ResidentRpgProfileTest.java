@@ -35,6 +35,16 @@ public class ResidentRpgProfileTest {
         assertEquals(1, profile.getInventory().count("copper_ore"));
     }
 
+    @Test public void fractionalWorkExperienceAccumulatesBeforeGrantingXp() {
+        ResidentRpgProfile profile = new ResidentRpgProfile("resident:9",
+            0.5f, 0.5f, 0.5f, 0.5f, ResidentProfile.Profession.NONE);
+
+        profile.awardExperience(0.4f);
+        assertEquals(0, profile.getCharacter().getExperience());
+        profile.awardExperience(0.6f);
+        assertEquals(1, profile.getCharacter().getExperience());
+    }
+
     @Test public void inventoryMirroringRemovesConsumedResources() {
         ResidentRpgProfile profile = new ResidentRpgProfile("resident:8",
             0.5f, 0.5f, 0.5f, 0.5f, ResidentProfile.Profession.NONE);
