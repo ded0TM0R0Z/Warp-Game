@@ -368,9 +368,22 @@ public final class MainActivity extends Activity {
         LinearLayout actionPad = new LinearLayout(this);
         actionPad.setOrientation(LinearLayout.VERTICAL);
         actionPad.setGravity(Gravity.CENTER);
+        TextView harvest = createMenuAction("ДОБЫЧА");
+        harvest.setOnClickListener(v -> {
+            if (mapView != null && playerProfile != null) {
+                mapView.harvestNearestResource(playerProfile, (message, success) -> {
+                    showProgressionMessage(message);
+                    if (success && playerInfoPanel != null) playerInfoPanel.refreshContent();
+                    if (success) savePlayerProfile();
+                });
+            }
+        });
+        actionPad.addView(harvest, new LinearLayout.LayoutParams(dp(112), dp(46)));
         TextView strike = createMenuAction("УДАР");
+        LinearLayout.LayoutParams strikeParams = new LinearLayout.LayoutParams(dp(112), dp(46));
+        strikeParams.topMargin = dp(7);
         strike.setOnClickListener(v -> performTrainingStrike());
-        actionPad.addView(strike, new LinearLayout.LayoutParams(dp(112), dp(46)));
+        actionPad.addView(strike, strikeParams);
         meditationToggle = createMenuAction("МЕДИТАЦИЯ");
         LinearLayout.LayoutParams meditationParams = new LinearLayout.LayoutParams(dp(112), dp(46));
         meditationParams.topMargin = dp(7);
