@@ -31,12 +31,14 @@ public final class WorldSaveRepository {
         catch(Exception e){return new LoadResult(null,"Не удалось прочитать сохранение");}
     }
     public void delete()throws Exception{storage.delete(SAVE_KEY);}
-    public static void restoreInventory(WorldSaveData data,Inventory inventory,ItemResolver resolver){
+    public static boolean restoreInventory(WorldSaveData data,Inventory inventory,ItemResolver resolver){
         if(data==null||inventory==null||resolver==null)throw new IllegalArgumentException("Restore arguments are required");
-        inventory.clear();
+        Inventory staged=new Inventory(inventory.getSlotLimit(),inventory.getWeightLimit());
         for(int i=0;i<data.getInventoryEntryCount();i++){
             Item item=resolver.resolve(data.getInventoryItemId(i));
-            if(item!=null)inventory.add(item,data.getInventoryQuantity(i));
+            int quantity=data.getInventoryQuantity(i);
+            if(item==null||quantity<1||staged.add(item,quantity)!=quantity)return false;
         }
+        return inventory.replaceContents(staged);
     }
 }
