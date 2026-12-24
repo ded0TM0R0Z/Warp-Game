@@ -87,6 +87,30 @@ public class ResidentSimulationCoreTest {
         assertTrue("serious incompatibility should be written to world history", conflictRecorded);
     }
 
+    @Test public void residentsPrioritizeFleeingFromNearbyDanger() {
+        ResidentSimulationCore sim = new ResidentSimulationCore();
+        ResidentProfile resident = new ResidentProfile(1L, ResidentProfile.Sex.MALE,
+            25f * 365.25f, ResidentProfile.Profession.NONE, 2f, 0f, 11L);
+        sim.addResident(resident);
+        sim.addDangerZone(new WorldDangerZone(7L, 0f, 0f, 5f));
+        sim.advance(2f);
+        assertEquals(ResidentDecisionEngine.Goal.FLEE, sim.goalOf(resident.id()));
+        assertTrue("resident should increase distance from the danger zone", resident.x() > 2f);
+    }
+
+    @Test public void residentsResumeNormalPlanningAfterDangerIsRemoved() {
+        ResidentSimulationCore sim = new ResidentSimulationCore();
+        ResidentProfile resident = new ResidentProfile(1L, ResidentProfile.Sex.FEMALE,
+            25f * 365.25f, ResidentProfile.Profession.NONE, 2f, 0f, 12L);
+        sim.addResident(resident);
+        sim.addDangerZone(new WorldDangerZone(9L, 0f, 0f, 5f));
+        sim.advance(2f);
+        assertEquals(ResidentDecisionEngine.Goal.FLEE, sim.goalOf(resident.id()));
+        assertTrue(sim.removeDangerZone(9L));
+        sim.advance(2f);
+        assertEquals(ResidentDecisionEngine.Goal.EXPLORE, sim.goalOf(resident.id()));
+    }
+
     @Test public void historyIsBounded() {
         WorldHistoryLog log = new WorldHistoryLog(32);
         for (int i = 0; i < 100; i++) {
