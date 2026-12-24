@@ -63,6 +63,8 @@ public final class RpgProfile {
         profile.character.restoreProgress(data.level, data.experience, data.unspentPoints,
                 data.strength, data.intelligence, data.magic, data.wisdom, data.dexterity,
                 data.skillPoints, data.endurance, data.charisma, data.health, data.mana);
+        profile.character.restoreTrainingExperience(data.strengthTrainingExperience,
+                data.enduranceTrainingExperience, data.wisdomTrainingExperience);
         if (!WorldSaveRepository.restoreInventory(data, profile.inventory, resolver::resolve))
             throw new IllegalArgumentException("Saved inventory cannot be restored completely");
         if (!data.restoreEquipment(profile.equipment, resolver))
