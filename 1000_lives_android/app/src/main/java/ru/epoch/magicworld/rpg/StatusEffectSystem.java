@@ -133,7 +133,8 @@ public final class StatusEffectSystem {
             }
             if (characterEntry.getValue().isEmpty()) characters.remove();
         }
-        return results == null ? Collections.<TickResult>emptyList() : results;
+        return results == null ? Collections.<TickResult>emptyList()
+                : Collections.unmodifiableList(results);
     }
 
     /** Returns active effects in stable application order without exposing mutable state. */
