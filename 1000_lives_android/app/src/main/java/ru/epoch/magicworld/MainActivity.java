@@ -416,6 +416,10 @@ public final class MainActivity extends Activity {
         playerInfoPanel.setEquipmentChangedListener(() -> {
             if (firstPersonHandsView != null) firstPersonHandsView.invalidate();
         });
+        playerInfoPanel.setProfileChangedListener(() -> {
+            updateSpellSlotLabels();
+            savePlayerProfile();
+        });
         playerInfoPanel.setVisibility(View.GONE);
         playerInfoPanel.setCloseListener(() -> playerInfoPanel.setVisibility(View.GONE));
         android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
