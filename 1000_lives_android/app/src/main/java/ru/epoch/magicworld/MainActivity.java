@@ -7,6 +7,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.FrameLayout;
@@ -53,7 +54,7 @@ public class MainActivity extends Activity implements WorldView.Listener {
         FrameLayout.LayoutParams statsParams = new FrameLayout.LayoutParams(
             dp(164), dp(40), Gravity.TOP | Gravity.START
         );
-        statsParams.setMargins(dp(14), dp(14), dp(8), dp(8));
+        statsParams.setMargins(dp(9), dp(10), 0, 0);
         FrameLayout statsPanel = collapsiblePanel(statsView, "МИР", 110, true);
         root.addView(statsPanel, statsParams);
         statsToggle = (Button)statsPanel.getTag();
@@ -71,7 +72,7 @@ public class MainActivity extends Activity implements WorldView.Listener {
         FrameLayout.LayoutParams controlsParams = new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT, dp(42), Gravity.TOP | Gravity.END
         );
-        controlsParams.setMargins(dp(8), dp(14), dp(14), dp(8));
+        controlsParams.setMargins(0, dp(10), dp(9), 0);
         root.addView(controls, controlsParams);
 
         hintView = panelText("1 палец — перемещение  •  2 пальца — вращение и масштаб", 11, 10);
@@ -79,13 +80,13 @@ public class MainActivity extends Activity implements WorldView.Listener {
             dp(370), dp(42), Gravity.TOP | Gravity.CENTER_HORIZONTAL
         );
         hintParams.setMargins(dp(8), dp(14), dp(8), dp(8));
-        root.addView(hintView, hintParams);
+        hintView.setVisibility(View.GONE);
 
         eventView = panelText("ЛЕТОПИСЬ\nСто жителей начинают жизнь в нетронутом мире.", 12, 12);
         FrameLayout.LayoutParams eventParams = new FrameLayout.LayoutParams(
             dp(164), dp(40), Gravity.BOTTOM | Gravity.START
         );
-        eventParams.setMargins(dp(14), dp(8), dp(8), dp(14));
+        eventParams.setMargins(dp(9), 0, 0, dp(10));
         FrameLayout eventPanel = collapsiblePanel(eventView, "ЛЕТОПИСЬ", 136, true);
         root.addView(eventPanel, eventParams);
         eventToggle = (Button)eventPanel.getTag();
@@ -94,7 +95,7 @@ public class MainActivity extends Activity implements WorldView.Listener {
         FrameLayout.LayoutParams selectedParams = new FrameLayout.LayoutParams(
             dp(176), dp(40), Gravity.BOTTOM | Gravity.END
         );
-        selectedParams.setMargins(dp(8), dp(8), dp(14), dp(14));
+        selectedParams.setMargins(0, 0, dp(9), dp(10));
         FrameLayout selectedPanel = collapsiblePanel(selectedView, "НАБЛЮДЕНИЕ", 205, true);
         root.addView(selectedPanel, selectedParams);
         selectedToggle = (Button)selectedPanel.getTag();
