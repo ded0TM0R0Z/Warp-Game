@@ -110,13 +110,13 @@ public final class CombatSystem {
         if(!cast.success)
             return new SpellCombatResult(false,cast.reason,0,Collections.<Result>emptyList());
         List<Result> results=new ArrayList<>();
-        int total=0;
+        long total=0;
         for(Fighter target:validTargets){
             Result result=castDamage(attacker,target,cast.damage,0,effects);
             results.add(result);
-            total+=result.damage;
+            total=Math.min(Integer.MAX_VALUE,total+result.damage);
         }
-        return new SpellCombatResult(true,"Успешно",total,results);
+        return new SpellCombatResult(true,"Успешно",(int)total,results);
     }
 
     public Result castDamage(Fighter attacker,Fighter defender,int spellPower,int defensePierce){
