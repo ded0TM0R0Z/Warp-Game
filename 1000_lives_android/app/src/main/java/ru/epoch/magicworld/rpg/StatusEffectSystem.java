@@ -159,24 +159,58 @@ public final class StatusEffectSystem {
         return Collections.unmodifiableList(snapshots);
     }
 
+    /**
+     * Time-aware queries should be used by UI and simulation code that may inspect
+     * effects between advance() calls. The legacy overloads below assume the caller
+     * has already advanced the system to its current simulation time.
+     */
+    public int getMagnitude(RpgCharacter character, Type type, long nowMs) {
+        return modifier(character, type, nowMs);
+    }
+
+    public boolean has(RpgCharacter character, Type type, long nowMs) {
+        if (character == null || type == null || nowMs < 0) return false;
+        Map<Type, ActiveEffect> effects = active.get(character);
+        ActiveEffect effect = effects == null ? null : effects.get(type);
+        return effect != null && effect.expiresAt > nowMs;
+    }
+
+    public int getAttackModifier(RpgCharacter character, long nowMs) {
+        return modifier(character, Type.FOCUS, nowMs)
+                - modifier(character, Type.WEAKNESS, nowMs);
+    }
+
+    public int getDefenseModifier(RpgCharacter character, long nowMs) {
+        return modifier(character, Type.GUARD, nowMs);
+    }
+
+    /** Percentage increase to damage received, capped to prevent unbounded multipliers. */
+    public int getDamageTakenPercent(RpgCharacter character, long nowMs) {
+        return Math.min(100, modifier(character, Type.EXPOSED, nowMs));
+    }
+
+    /** Legacy query; call advance(nowMs) first or use the time-aware overload. */
     public int getMagnitude(RpgCharacter character, Type type) {
         return modifier(character, type);
     }
 
+    /** Legacy query; call advance(nowMs) first or use the time-aware overload. */
     public boolean has(RpgCharacter character, Type type) {
         Map<Type, ActiveEffect> effects = active.get(character);
         return effects != null && effects.containsKey(type);
     }
 
+    /** Legacy query; call advance(nowMs) first or use the time-aware overload. */
     public int getAttackModifier(RpgCharacter character) {
         return modifier(character, Type.FOCUS) - modifier(character, Type.WEAKNESS);
     }
 
+    /** Legacy query; call advance(nowMs) first or use the time-aware overload. */
     public int getDefenseModifier(RpgCharacter character) {
         return modifier(character, Type.GUARD);
     }
 
-    /** Percentage increase to damage received, capped to prevent unbounded multipliers. */
+    /** Legacy query; call advance(nowMs) first or use the time-aware overload. */
     public int getDamageTakenPercent(RpgCharacter character) {
         return Math.min(100, modifier(character, Type.EXPOSED));
     }
@@ -193,6 +227,13 @@ public final class StatusEffectSystem {
         Map<Type, ActiveEffect> effects = active.get(character);
         ActiveEffect effect = effects == null ? null : effects.get(type);
         return effect == null ? 0 : effect.magnitude;
+    }
+
+    private int modifier(RpgCharacter character, Type type, long nowMs) {
+        if (character == null || type == null || nowMs < 0) return 0;
+        Map<Type, ActiveEffect> effects = active.get(character);
+        ActiveEffect effect = effects == null ? null : effects.get(type);
+        return effect == null || effect.expiresAt <= nowMs ? 0 : effect.magnitude;
     }
 
     private static boolean isPeriodic(Type type) {
