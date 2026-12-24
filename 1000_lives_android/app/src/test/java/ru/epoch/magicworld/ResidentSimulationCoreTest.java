@@ -104,6 +104,17 @@ public class ResidentSimulationCoreTest {
             }
         }
         assertTrue("family birth should be recorded in world history", birthRecorded);
+
+        child.setPosition(mother.x() + 40f, mother.z());
+        float distanceBeforeReturn = (float)Math.sqrt(
+            (child.x() - mother.x()) * (child.x() - mother.x())
+                + (child.z() - mother.z()) * (child.z() - mother.z()));
+        sim.advance(0.25f);
+        float distanceAfterReturn = (float)Math.sqrt(
+            (child.x() - mother.x()) * (child.x() - mother.x())
+                + (child.z() - mother.z()) * (child.z() - mother.z()));
+        assertTrue("children should return toward a living parent when separated",
+            distanceAfterReturn < distanceBeforeReturn);
     }
 
     @Test public void incompatiblePersonalitiesDevelopNegativeRelationships() {
