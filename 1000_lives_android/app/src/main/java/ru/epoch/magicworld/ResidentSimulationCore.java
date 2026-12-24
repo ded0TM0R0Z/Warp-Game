@@ -19,6 +19,7 @@ public final class ResidentSimulationCore {
     private static final float BIRTH_COOLDOWN_SECONDS = 180f;
 
     private final ArrayList<ResidentProfile> residents = new ArrayList<>();
+    private final Map<Long, ResidentProfile> residentIndex = new HashMap<>();
     private final ArrayList<WorldResourceNode> resources = new ArrayList<>();
     private final ArrayList<WorldDangerZone> dangerZones = new ArrayList<>();
     private final Map<Long, ResidentDecisionEngine.Goal> goals = new HashMap<>();
@@ -42,8 +43,9 @@ public final class ResidentSimulationCore {
 
     public void addResident(ResidentProfile resident) {
         if (resident == null) throw new IllegalArgumentException("resident is required");
-        if (findResident(resident.id()) != null) throw new IllegalArgumentException("duplicate resident id");
+        if (residentIndex.containsKey(resident.id())) throw new IllegalArgumentException("duplicate resident id");
         residents.add(resident);
+        residentIndex.put(resident.id(), resident);
         nextResidentId = Math.max(nextResidentId, resident.id() + 1L);
         goals.put(resident.id(), ResidentDecisionEngine.Goal.EXPLORE);
         decisionTimers.put(resident.id(), 0f);
@@ -530,8 +532,7 @@ public final class ResidentSimulationCore {
     }
 
     private ResidentProfile findResident(long id) {
-        for (ResidentProfile resident : residents) if (resident.id() == id) return resident;
-        return null;
+        return residentIndex.get(id);
     }
     private static int cell(float value) { return (int)Math.floor(value / GRID_CELL_SIZE); }
     private static long cellKey(int x, int z) { return (((long)x) << 32) ^ (z & 0xffffffffL); }
