@@ -24,7 +24,7 @@ final class WorldLighting {
         float daylight = daylightAtPhase(phase);
         float twilight = 1f - smoothstep(0.025f, 0.31f, Math.abs(elevation));
 
-        float nightR = 0.018f, nightG = 0.030f, nightB = 0.070f;
+        float nightR = 0.012f, nightG = 0.020f, nightB = 0.052f;
         float dayR = 0.49f, dayG = 0.68f, dayB = 0.80f;
         float duskR = 0.62f, duskG = 0.36f, duskB = 0.27f;
         float duskMix = twilight * 0.76f;
@@ -32,11 +32,19 @@ final class WorldLighting {
         skyRgb[1] = lerp(lerp(nightG, dayG, daylight), duskG, duskMix);
         skyRgb[2] = lerp(lerp(nightB, dayB, daylight), duskB, duskMix);
 
-        sunDirection[0] = (float)Math.cos(angle) * 0.52f;
-        sunDirection[1] = Math.max(0.10f, elevation);
-        sunDirection[2] = (float)Math.sin(angle) * 0.52f;
-        lightLevels[0] = 0.23f + 0.37f * daylight;
-        lightLevels[1] = 0.025f + 0.36f * daylight;
+        // Keep the sun below the horizon at night and normalize its direction for the shader.
+        float directionX = (float)Math.cos(angle) * 0.52f;
+        float directionY = elevation;
+        float directionZ = (float)Math.sin(angle) * 0.52f;
+        float length = (float)Math.sqrt(directionX * directionX
+            + directionY * directionY + directionZ * directionZ);
+        sunDirection[0] = directionX / length;
+        sunDirection[1] = directionY / length;
+        sunDirection[2] = directionZ / length;
+
+        // Night keeps a restrained ambient fill; direct sunlight fades almost completely.
+        lightLevels[0] = 0.14f + 0.41f * daylight;
+        lightLevels[1] = 0.005f + 0.415f * daylight;
     }
 
     static float daylightAtPhase(float phase) {
