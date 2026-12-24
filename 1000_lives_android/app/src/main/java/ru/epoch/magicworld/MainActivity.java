@@ -1,6 +1,7 @@
 package ru.epoch.magicworld;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -21,6 +22,7 @@ public class MainActivity extends Activity implements WorldView.Listener {
     private TextView selectedView;
     private TextView hintView;
     private Button pauseButton;
+    private Button inventoryButton;
     private Button speedButton;
     private Button statsToggle;
     private Button eventToggle;
@@ -51,8 +53,10 @@ public class MainActivity extends Activity implements WorldView.Listener {
         ));
 
         statsView = panelText("1000 ЖИЗНЕЙ\nДень 1  •  Население: 100", 15, 12);
+        boolean compactUi = getResources().getDisplayMetrics().widthPixels /
+            getResources().getDisplayMetrics().density < 450f;
         FrameLayout.LayoutParams statsParams = new FrameLayout.LayoutParams(
-            dp(164), dp(40), Gravity.TOP | Gravity.START
+            dp(compactUi ? 122 : 164), dp(40), Gravity.TOP | Gravity.START
         );
         statsParams.setMargins(dp(9), dp(10), 0, 0);
         FrameLayout statsPanel = collapsiblePanel(statsView, "МИР", 110, true);
@@ -62,11 +66,18 @@ public class MainActivity extends Activity implements WorldView.Listener {
         LinearLayout controls = new LinearLayout(this);
         controls.setOrientation(LinearLayout.HORIZONTAL);
         controls.setGravity(Gravity.CENTER_VERTICAL);
+        inventoryButton = makeButton("Инвентарь");
         pauseButton = makeButton("Пауза");
         speedButton = makeButton("Скорость ×1");
-        controls.addView(pauseButton, new LinearLayout.LayoutParams(dp(70), dp(40)));
-        LinearLayout.LayoutParams speedParams = new LinearLayout.LayoutParams(dp(90), dp(40));
-        speedParams.leftMargin = dp(8);
+        int inventoryWidth = compactUi ? 76 : 88;
+        int pauseWidth = compactUi ? 58 : 68;
+        int speedWidth = compactUi ? 76 : 88;
+        controls.addView(inventoryButton, new LinearLayout.LayoutParams(dp(inventoryWidth), dp(40)));
+        LinearLayout.LayoutParams pauseParams = new LinearLayout.LayoutParams(dp(pauseWidth), dp(40));
+        pauseParams.leftMargin = dp(4);
+        controls.addView(pauseButton, pauseParams);
+        LinearLayout.LayoutParams speedParams = new LinearLayout.LayoutParams(dp(speedWidth), dp(40));
+        speedParams.leftMargin = dp(4);
         controls.addView(speedButton, speedParams);
 
         FrameLayout.LayoutParams controlsParams = new FrameLayout.LayoutParams(
@@ -100,6 +111,7 @@ public class MainActivity extends Activity implements WorldView.Listener {
         root.addView(selectedPanel, selectedParams);
         selectedToggle = (Button)selectedPanel.getTag();
 
+        inventoryButton.setOnClickListener(v -> showInventoryMenu());
         pauseButton.setOnClickListener(v -> {
             world.togglePause();
             pauseButton.setText(world.isPaused() ? "Продолжить" : "Пауза");
@@ -191,6 +203,35 @@ public class MainActivity extends Activity implements WorldView.Listener {
 
     private int dp(float value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private void showInventoryMenu() {
+        world.requestInventoryData((residentLabels, residentIds, resourceSummary) -> runOnUiThread(() -> {
+            if (isFinishing()) return;
+            new AlertDialog.Builder(this)
+                .setTitle("Инвентарь")
+                .setItems(new String[] {
+                    "Жители мира (" + residentLabels.length + ")",
+                    "Запасы ресурсов"
+                }, (dialog, which) -> {
+                    if (which == 0) {
+                        new AlertDialog.Builder(this)
+                            .setTitle("Жители мира")
+                            .setItems(residentLabels, (residentDialog, index) ->
+                                world.selectResident(residentIds[index]))
+                            .setNegativeButton("Закрыть", null)
+                            .show();
+                    } else {
+                        new AlertDialog.Builder(this)
+                            .setTitle("Запасы мира")
+                            .setMessage(resourceSummary)
+                            .setPositiveButton("Закрыть", null)
+                            .show();
+                    }
+                })
+                .setNegativeButton("Закрыть", null)
+                .show();
+        }));
     }
 
     @Override
