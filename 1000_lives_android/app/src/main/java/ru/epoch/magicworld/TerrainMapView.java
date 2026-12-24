@@ -578,6 +578,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
                 FloatBuilder vertices = new FloatBuilder(24000);
                 appendTerrainChunk(vertices, cellX0, cellZ0);
                 appendNaturalDecoration(vertices, cx, cz, cellX0, cellZ0);
+                appendAttributeTrainingLandmarks(vertices, cx, cz, chunkWidth, chunkDepth);
 
                 float centerX = -HALF_WIDTH + (cx + 0.5f) * chunkWidth;
                 float centerZ = -HALF_DEPTH + (cz + 0.5f) * chunkDepth;
@@ -604,6 +605,168 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         bankMesh = null;
         waterMesh = upload(water);
         reportLoadProgress(98, "Загрузка карты в графическую память");
+    }
+
+    /** Adds the handcrafted 3D training landmarks to the terrain chunk that owns each site. */
+    private void appendAttributeTrainingLandmarks(FloatBuilder out, int chunkX, int chunkZ,
+                                                   float chunkWidth, float chunkDepth) {
+        float minX = -HALF_WIDTH + chunkX * chunkWidth;
+        float maxX = minX + chunkWidth;
+        float minZ = -HALF_DEPTH + chunkZ * chunkDepth;
+        float maxZ = minZ + chunkDepth;
+        for (AttributeTrainingZones.Zone zone : AttributeTrainingZones.all()) {
+            if (zone.x < minX || zone.x >= maxX || zone.z < minZ || zone.z >= maxZ) continue;
+            float x=zone.x, z=zone.z;
+            float ground=renderedTerrainHeight(x,z);
+            switch (zone.id) {
+                case "strength_cactus":
+                    appendTrainingCactus(out,x,ground,z);
+                    break;
+                case "strength_forge_stone":
+                    appendTrainingSlab(out,x,ground,z);
+                    break;
+                case "strength_boulder":
+                    appendTrainingBoulder(out,x,ground,z);
+                    break;
+                case "endurance_cliff":
+                    appendTrainingCliffMarkers(out,x,ground,z);
+                    break;
+                case "endurance_quicksand":
+                    appendQuicksandPit(out,x,ground,z);
+                    break;
+                case "endurance_whirlwind":
+                    appendTrainingWhirlwind(out,x,ground,z);
+                    break;
+                case "endurance_lava":
+                    appendLavaTrainingPool(out,x,ground,z);
+                    break;
+                case "wisdom_mat":
+                    appendMeditationMat(out,x,ground,z);
+                    break;
+                case "wisdom_sakura":
+                    appendSakuraTree(out,x,ground,z);
+                    break;
+                case "wisdom_monolith":
+                    appendWisdomMonolith(out,x,ground,z);
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+
+    private void appendTrainingBoulder(FloatBuilder out,float x,float y,float z) {
+        Random r=new Random(0x51A7L);
+        appendFacetedBoulder(out,x,y,z,3.8f,3.25f,3.5f,0xff777b73,r);
+        appendFacetedBoulder(out,x+2.7f,y,z-1.0f,1.0f,0.9f,0.9f,0xff85877d,r);
+        firstPersonCollisions.addStaticCircle(x,z,3.65f);
+    }
+
+    private void appendTrainingCactus(FloatBuilder out,float x,float y,float z) {
+        Random r=new Random(0xCA7C05L);
+        appendCactus(out,x,y,z,2.0f,r);
+        appendCactus(out,x-2.0f,y,z+1.4f,0.9f,r);
+        appendCactus(out,x+2.1f,y,z-1.2f,1.0f,r);
+    }
+
+    private void appendTrainingSlab(FloatBuilder out,float x,float y,float z) {
+        int stone=0xff77766e;
+        appendFacetedBoulder(out,x,y,z,3.0f,0.58f,2.15f,stone,new Random(0x51ABL));
+        appendFacetedBoulder(out,x,y+0.58f,z,2.45f,0.22f,1.65f,0xff918d80,new Random(0x51AC));
+        firstPersonCollisions.addStaticCircle(x,z,2.8f);
+    }
+
+    private void appendTrainingCliffMarkers(FloatBuilder out,float x,float y,float z) {
+        int rock=0xff77796f;
+        for(int i=0;i<5;i++) {
+            float px=x-4.0f+i*2.0f, pz=z+(i%2==0?1.2f:-1.2f);
+            float py=renderedTerrainHeight(px,pz);
+            appendFacetedBoulder(out,px,py,pz,0.62f,0.72f,0.58f,rock,new Random(700+i));
+            firstPersonCollisions.addStaticCircle(px,pz,0.55f);
+        }
+    }
+
+    private void appendQuicksandPit(FloatBuilder out,float x,float y,float z) {
+        int sand=0xffc7a66c, edge=0xff9f845a, dark=0xff806c4c;
+        out.flatTriangle(x-5.0f,y+0.025f,z-3.5f,x+5.0f,y+0.025f,z-3.5f,
+            x+5.0f,y+0.025f,z+3.5f,sand);
+        out.flatTriangle(x-5.0f,y+0.025f,z-3.5f,x+5.0f,y+0.025f,z+3.5f,
+            x-5.0f,y+0.025f,z+3.5f,sand);
+        appendCylinder(out,x,y,z,4.7f,0.12f,edge,32);
+        for(int i=0;i<4;i++) {
+            float rz=-2.2f+i*1.45f;
+            appendCylinder(out,x,y+0.035f,z+rz,3.5f-i*0.42f,0.035f,
+                i%2==0?0xffb8955f:0xffd2b37d,32);
+        }
+        appendFacetedBoulder(out,x-5.0f,y,z,0.65f,0.7f,0.65f,dark,new Random(51));
+        appendFacetedBoulder(out,x+5.0f,y,z,0.65f,0.7f,0.65f,dark,new Random(52));
+    }
+
+    private void appendTrainingWhirlwind(FloatBuilder out,float x,float y,float z) {
+        // Overlapping tapered cones create a continuous tilted dust funnel rather than stacked discs.
+        appendCone(out,x,y,z,2.35f,2.6f,0xffbda783,12);
+        appendCone(out,x+0.28f,y+1.55f,z-0.18f,1.58f,2.65f,0xffd0bd9b,12);
+        appendCone(out,x+0.52f,y+3.45f,z-0.32f,0.88f,2.45f,0xffdfcfb3,10);
+        appendSphere(out,x+0.62f,y+5.85f,z-0.38f,0.30f,0.48f,0.30f,0xffd7c6a5,3,6);
+        for(int i=0;i<5;i++) {
+            float a=i*1.256637f;
+            float px=x+(float)Math.cos(a)*(1.8f-i*0.18f);
+            float pz=z+(float)Math.sin(a)*(1.8f-i*0.18f);
+            appendSphere(out,px,y+0.7f+i*0.72f,pz,0.22f,0.20f,0.22f,
+                i%2==0?0xffc7b38f:0xffe0cfac,2,5);
+        }
+    }
+
+    private void appendLavaTrainingPool(FloatBuilder out,float x,float y,float z) {
+        int crust=0xff39332f, ember=0xffb84925, lava=0xffff762d, hot=0xffffc15a;
+        appendCylinder(out,x,y+0.05f,z,6.4f,0.42f,crust,48);
+        appendCylinder(out,x,y+0.18f,z,5.55f,0.10f,ember,48);
+        // Polygonal molten surface with alternating hot veins.
+        int segments=48;
+        for(int i=0;i<segments;i++) {
+            double a0=Math.PI*2*i/segments,a1=Math.PI*2*(i+1)/segments;
+            float x0=x+(float)Math.cos(a0)*5.35f,z0=z+(float)Math.sin(a0)*5.35f;
+            float x1=x+(float)Math.cos(a1)*5.35f,z1=z+(float)Math.sin(a1)*5.35f;
+            out.flatTriangle(x,y+0.245f,z,x0,y+0.245f,z0,x1,y+0.245f,z1,
+                i%5==0?hot:lava);
+        }
+        for(int i=0;i<7;i++) {
+            float a=i*(float)(Math.PI*2/7);
+            float px=x+(float)Math.cos(a)*4.5f,pz=z+(float)Math.sin(a)*4.5f;
+            appendSphere(out,px,y+0.32f,pz,0.24f,0.10f,0.34f,hot,2,5);
+        }
+    }
+
+    private void appendMeditationMat(FloatBuilder out,float x,float y,float z) {
+        int mat=0xff76533b, border=0xffc3a16b;
+        out.flatTriangle(x-1.3f,y+0.045f,z-0.8f,x+1.3f,y+0.045f,z-0.8f,
+            x+1.3f,y+0.045f,z+0.8f,mat);
+        out.flatTriangle(x-1.3f,y+0.045f,z-0.8f,x+1.3f,y+0.045f,z+0.8f,
+            x-1.3f,y+0.045f,z+0.8f,mat);
+        appendCylinder(out,x,y+0.06f,z-0.82f,1.35f,0.055f,border,4);
+        appendCylinder(out,x,y+0.06f,z+0.82f,1.35f,0.055f,border,4);
+        appendFacetedBoulder(out,x-2.0f,y,z+1.5f,0.42f,0.5f,0.4f,0xff77796f,new Random(63));
+    }
+
+    private void appendSakuraTree(FloatBuilder out,float x,float y,float z) {
+        int bark=0xff594332, pink=0xffe6a9c2, pale=0xffffd0dc, deep=0xffc982a1;
+        appendCylinder(out,x,y,z,0.48f,7.2f,bark,10);
+        appendCylinderBetween(out,x,y+4.0f,z,x-2.1f,y+5.4f,z+0.3f,0.24f,bark,8);
+        appendCylinderBetween(out,x,y+4.8f,z,x+2.0f,y+5.8f,z-0.4f,0.22f,bark,8);
+        appendCylinderBetween(out,x,y+5.7f,z,x-0.9f,y+7.0f,z-1.4f,0.16f,bark,7);
+        appendCylinderBetween(out,x,y+5.7f,z,x+1.1f,y+7.1f,z+1.4f,0.16f,bark,7);
+        appendSphere(out,x,y+7.5f,z,2.8f,1.65f,2.7f,pink,5,9);
+        appendSphere(out,x-2.0f,y+6.2f,z+0.5f,1.55f,1.25f,1.55f,deep,4,8);
+        appendSphere(out,x+2.0f,y+6.4f,z-0.6f,1.65f,1.3f,1.55f,pale,4,8);
+        appendSphere(out,x+0.2f,y+8.8f,z+0.2f,1.35f,0.85f,1.4f,pale,4,8);
+        firstPersonCollisions.addStaticCircle(x,z,0.75f);
+    }
+
+    private void appendWisdomMonolith(FloatBuilder out,float x,float y,float z) {
+        appendFacetedBoulder(out,x,y,z,1.05f,3.6f,0.85f,0xff626d70,new Random(81));
+        appendCylinder(out,x,y+3.45f,z,0.36f,0.10f,0xff9dc2bd,6);
+        appendSphere(out,x,y+3.8f,z,0.28f,0.28f,0.28f,0xffb9e2d9,3,6);
+        firstPersonCollisions.addStaticCircle(x,z,1.0f);
     }
 
     private void buildHeightAndBiomeMaps() {
