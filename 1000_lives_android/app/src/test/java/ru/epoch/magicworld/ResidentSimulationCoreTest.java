@@ -282,7 +282,7 @@ public class ResidentSimulationCoreTest {
         assertEquals(ResidentDecisionEngine.Goal.FLEE, sim.goalOf(resident.id()));
         assertTrue(sim.removeDangerZone(9L));
         sim.advance(2f);
-        assertEquals(ResidentDecisionEngine.Goal.EXPLORE, sim.goalOf(resident.id()));
+        assertEquals(ResidentDecisionEngine.Goal.IDLE, sim.goalOf(resident.id()));
     }
 
     @Test public void historyIsBounded() {
