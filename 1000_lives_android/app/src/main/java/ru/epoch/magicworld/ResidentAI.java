@@ -65,8 +65,18 @@ final class ResidentAI {
                 }
             }
 
-            if (bestGoal == Goal.EXPLORE) {
+            float playScore = 31f + clamp01(sociability) * 7f;
+            if (playScore > bestScore) {
+                bestScore = playScore;
                 bestGoal = Goal.CHILD_PLAY;
+            }
+            if (socialPartnerAvailable && socialNeed >= 66f) {
+                float socialScore = 30f + (socialNeed - 66f) * 1.05f
+                    + clamp01(sociability) * 16f;
+                if (socialScore > bestScore) {
+                    bestScore = socialScore;
+                    bestGoal = Goal.SOCIALIZE;
+                }
             }
             return bestGoal;
         }
