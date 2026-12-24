@@ -17,7 +17,7 @@ public class ResidentAITest {
     @Test
     public void residentEatsStoredFoodWhenHungerIsCritical() {
         assertEquals(ResidentAI.Goal.EAT, ResidentAI.chooseGoal(
-            91f, 12f, 20f, 20f, 3f, 0f,
+            30, 91f, 12f, 20f, 20f, 3f, 0f,
             "Следопыт", 0.5f, 0.4f, 0.6f, 0.6f,
             true, true, true
         ));
@@ -26,7 +26,7 @@ public class ResidentAITest {
     @Test
     public void exhaustedResidentChoosesRestOverRoutineWork() {
         assertEquals(ResidentAI.Goal.REST, ResidentAI.chooseGoal(
-            12f, 10f, 98f, 20f, 0f, 0f,
+            30, 12f, 10f, 98f, 20f, 0f, 0f,
             "Охотник", 0.4f, 0.4f, 0.5f, 0.7f,
             true, true, true
         ));
@@ -35,7 +35,7 @@ public class ResidentAITest {
     @Test
     public void professionAndInventoryInfluenceRoutineGoal() {
         assertEquals(ResidentAI.Goal.MINE, ResidentAI.chooseGoal(
-            12f, 14f, 20f, 12f, 0f, 1f,
+            30, 12f, 14f, 20f, 12f, 0f, 1f,
             "Ремесленник", 0.4f, 0.3f, 0.9f, 0.4f,
             true, true, false
         ));
