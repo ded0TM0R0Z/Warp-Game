@@ -709,12 +709,18 @@ public final class ResidentSimulationCore {
                 repelZ += rz / distance * strength;
             }
         }
-        float steerX = dx / length + repelX * 0.9f;
-        float steerZ = dz / length + repelZ * 0.9f;
+        float steerX = dx / length + repelX * 1.6f;
+        float steerZ = dz / length + repelZ * 1.6f;
         float steerLength = (float)Math.sqrt(steerX * steerX + steerZ * steerZ);
         if (steerLength < 0.12f) {
-            steerX = dx / length;
-            steerZ = dz / length;
+            float repelLength = (float)Math.sqrt(repelX * repelX + repelZ * repelZ);
+            if (repelLength > 0.2f) {
+                steerX = repelX / repelLength;
+                steerZ = repelZ / repelLength;
+            } else {
+                steerX = dx / length;
+                steerZ = dz / length;
+            }
             steerLength = 1f;
         }
         float speed = (resident.isChild() ? 0.72f : 1.15f) * scale;
@@ -728,7 +734,12 @@ public final class ResidentSimulationCore {
             if (other.id() == resident.id()) continue;
             float separationX = nextX - other.x();
             float separationZ = nextZ - other.z();
-            if (separationX * separationX + separationZ * separationZ < 0.85f * 0.85f) {
+            float nextDistanceSquared = separationX * separationX + separationZ * separationZ;
+            float currentX = resident.x() - other.x();
+            float currentZ = resident.z() - other.z();
+            float currentDistanceSquared = currentX * currentX + currentZ * currentZ;
+            if (nextDistanceSquared < 0.85f * 0.85f
+                && nextDistanceSquared <= currentDistanceSquared + 0.0001f) {
                 blocked = true;
                 break;
             }
@@ -749,7 +760,12 @@ public final class ResidentSimulationCore {
                     if (other.id() == resident.id()) continue;
                     float sx = alternateX - other.x();
                     float sz = alternateZ - other.z();
-                    if (sx * sx + sz * sz < 0.85f * 0.85f) {
+                    float alternateDistanceSquared = sx * sx + sz * sz;
+                    float currentX = resident.x() - other.x();
+                    float currentZ = resident.z() - other.z();
+                    float currentDistanceSquared = currentX * currentX + currentZ * currentZ;
+                    if (alternateDistanceSquared < 0.85f * 0.85f
+                        && alternateDistanceSquared <= currentDistanceSquared + 0.0001f) {
                         alternateBlocked = true;
                         break;
                     }
