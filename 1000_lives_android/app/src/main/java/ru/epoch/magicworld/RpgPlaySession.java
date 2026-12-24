@@ -184,12 +184,41 @@ final class RpgPlaySession {
         return lastMessage;
     }
 
+    String damagePlayerForTest() {
+        RpgCharacter character = profile.getCharacter();
+        if (!character.isAlive() || character.getCurrentHealth() <= 1) {
+            lastMessage = "Здоровье слишком низкое для тестового урона.";
+        } else {
+            int damage = Math.min(25, character.getCurrentHealth() - 1);
+            character.damage(damage);
+            lastMessage = "Тренировочный урон: -" + damage + " HP.";
+        }
+        return lastMessage;
+    }
+
+    String spendStrengthPoint() {
+        boolean spent = profile.getCharacter().spendAttributePoint("strength");
+        lastMessage = spent ? "Сила увеличена на 1." : "Нет свободных очков характеристик.";
+        return lastMessage;
+    }
+
+    String upgradeSkill(MagicSystem.Skill skill) {
+        boolean upgraded = profile.getMagic().upgrade(skill, profile.getCharacter());
+        lastMessage = upgraded ? "Ранг навыка повышен до "
+                + profile.getMagic().getRank(skill) + "." : "Нет очков навыков или достигнут максимум.";
+        return lastMessage;
+    }
+
     String inventorySummary() {
         StringBuilder text = new StringBuilder("ИНВЕНТАРЬ");
         for (ru.epoch.magicworld.rpg.Inventory.Stack stack : profile.getInventory().getStacks()) {
             text.append("\n").append(stack.getItem().getName())
                     .append(" ×").append(stack.getQuantity());
         }
+        text.append("\nОружие: ").append(profile.getEquipment().getWeapon() == null
+                ? "нет" : profile.getEquipment().getWeapon().getName());
+        text.append("\nБроня: ").append(profile.getEquipment().getArmor() == null
+                ? "нет" : profile.getEquipment().getArmor().getName());
         text.append("\nВес: ").append(String.format(java.util.Locale.US, "%.1f / %.1f",
                 profile.getInventory().getCurrentWeight(), profile.getInventory().getWeightLimit()));
         return text.toString();
@@ -202,7 +231,9 @@ final class RpgPlaySession {
                 + "   ОПЫТ " + c.getExperience() + "/" + c.getExperienceToNextLevel()
                 + "\nАТК " + (c.physicalDamage() + profile.getEquipment().getAttackBonus())
                 + "   ЗАЩ " + (c.armor() + profile.getEquipment().getDefenseBonus())
-                + "   ЦЕЛЬ " + target.getCurrentHealth() + "/" + target.maxHealth();
+                + "   ЦЕЛЬ " + target.getCurrentHealth() + "/" + target.maxHealth()
+                + (profile.getStatusEffects().has(c, StatusEffectSystem.Type.FOCUS, now())
+                    ? "\nФОКУС АКТИВЕН" : "");
     }
 
     String lastMessage() {

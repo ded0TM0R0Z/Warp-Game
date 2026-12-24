@@ -227,10 +227,11 @@ public final class MainActivity extends Activity {
 
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.VERTICAL);
-        actions.setPadding(dp(5), dp(5), dp(5), dp(5));
+        actions.setPadding(dp(4), dp(4), dp(4), dp(4));
         actions.setBackground(roundedBackground(0x99131d17, 0x66536c54));
-        String[] labels = {"УДАР", "ВЕТЕР", "РАЗЛОМ", "МОЛНИЯ", "ЗЕЛЬЕ HP",
-                "ЗЕЛЬЕ MP", "КРАФТ", "ФОКУС", "СУМКА", "СОХРАНИТЬ"};
+        String[] labels = {"УДАР", "ВЕТЕР", "РАЗЛОМ", "МОЛНИЯ", "ЗЕЛЬЕ HP", "ЗЕЛЬЕ MP",
+                "КРАФТ", "ФОКУС", "СУМКА", "УРОН", "СИЛА +", "ВЕТЕР +",
+                "РАЗЛОМ +", "МОЛНИЯ +", "СОХРАНИТЬ"};
         Runnable[] actionsRun = {
                 () -> runRpgAction(rpgSession.attack()),
                 () -> runRpgAction(rpgSession.cast(ru.epoch.magicworld.rpg.MagicSystem.Skill.WIND_SPIRIT)),
@@ -241,20 +242,36 @@ public final class MainActivity extends Activity {
                 () -> runRpgAction(rpgSession.craftHealingPotion()),
                 () -> runRpgAction(rpgSession.applyFocus()),
                 () -> { combatLog.setText(rpgSession.inventorySummary()); updateRpgHud(); },
+                () -> runRpgAction(rpgSession.damagePlayerForTest()),
+                () -> runRpgAction(rpgSession.spendStrengthPoint()),
+                () -> runRpgAction(rpgSession.upgradeSkill(ru.epoch.magicworld.rpg.MagicSystem.Skill.WIND_SPIRIT)),
+                () -> runRpgAction(rpgSession.upgradeSkill(ru.epoch.magicworld.rpg.MagicSystem.Skill.EARTHEN_RIFT)),
+                () -> runRpgAction(rpgSession.upgradeSkill(ru.epoch.magicworld.rpg.MagicSystem.Skill.CHAIN_LIGHTNING)),
                 () -> { rpgSession.save(); runRpgAction(rpgSession.lastMessage()); }
         };
-        for (int i = 0; i < labels.length; i++) {
-            final Runnable action = actionsRun[i];
-            TextView button = createMenuAction(labels[i]);
-            button.setTextSize(10f);
-            LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(
-                    dp(100), dp(32));
-            buttonParams.bottomMargin = dp(3);
-            actions.addView(button, buttonParams);
-            button.setOnClickListener(v -> action.run());
+        for (int i = 0; i < labels.length; i += 2) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(32));
+            rowParams.bottomMargin = dp(3);
+            actions.addView(row, rowParams);
+            for (int column = 0; column < 2; column++) {
+                int index = i + column;
+                if (index >= labels.length) break;
+                final Runnable action = actionsRun[index];
+                TextView button = createMenuAction(labels[index]);
+                button.setTextSize(9f);
+                LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(
+                        0, dp(32), 1f);
+                if (column == 0) buttonParams.rightMargin = dp(2);
+                else buttonParams.leftMargin = dp(2);
+                row.addView(button, buttonParams);
+                button.setOnClickListener(v -> action.run());
+            }
         }
         FrameLayout.LayoutParams actionParams = new FrameLayout.LayoutParams(
-                dp(110), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.END);
+                dp(190), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.END);
         actionParams.setMargins(dp(4), dp(4), dp(8), dp(10));
         firstPersonOverlay.addView(actions, actionParams);
 
