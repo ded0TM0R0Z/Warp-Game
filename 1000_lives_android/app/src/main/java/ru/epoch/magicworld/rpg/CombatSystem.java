@@ -45,7 +45,7 @@ public final class CombatSystem {
     }
 
     public Result attack(Fighter attacker,Fighter defender){
-        if(attacker==null||defender==null||!attacker.character.isAlive()||!defender.character.isAlive())
+        if(attacker==null||defender==null||attacker.character==defender.character||!attacker.character.isAlive()||!defender.character.isAlive())
             return new Result(0,false,false,false);
         int dodgeChance=defender.character.evasionPercent();
         if(random.nextInt(100)<dodgeChance)return new Result(0,false,true,false);
