@@ -381,6 +381,9 @@ public final class MainActivity extends Activity {
         firstPersonControls.setTag(actionPad);
 
         playerInfoPanel = new PlayerInfoPanel(this, playerProfile);
+        playerInfoPanel.setEquipmentChangedListener(() -> {
+            if (firstPersonHandsView != null) firstPersonHandsView.invalidate();
+        });
         playerInfoPanel.setVisibility(View.GONE);
         playerInfoPanel.setCloseListener(() -> playerInfoPanel.setVisibility(View.GONE));
         android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
