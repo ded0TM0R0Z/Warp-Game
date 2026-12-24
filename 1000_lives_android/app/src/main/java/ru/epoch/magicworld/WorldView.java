@@ -389,7 +389,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         }
         chooseTarget(a);
         a.state = a.job.equals("Собиратель") ? "Собирает" :
-            a.job.equals("Охотник") ? "Охотится" :
+            a.job.equals("Охотник") ? "Разведывает лес" :
             a.job.equals("Ремесленник") ? "Ищет материалы" :
             a.job.equals("Маг") ? "Изучает магию" : "Исследует";
     }
@@ -645,11 +645,18 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         }
     }
 
+    private boolean nearCamera(float x, float z) {
+        float dx = x - cameraX, dz = z - cameraZ;
+        float range = cameraDistance * 0.92f + 18f;
+        return dx * dx + dz * dz <= range * range;
+    }
+
     private void drawWorld() {
         draw(ground, 0xff496b4d, 0f, 0f, 0f, 1f, 1f, 1f, 0f);
         int[] patchColors = {0xff57764b, 0xff405d43, 0xff68744d, 0xff746b4b};
         for (float[] patch : groundPatchData) {
             float px = patch[0], pz = patch[1], radius = patch[2];
+            if (!nearCamera(px, pz)) continue;
             int color = patchColors[Math.min(3, (int)(patch[3] * 4f))];
             draw(sphere, color, px, terrainHeight(px, pz) + 0.018f, pz,
                 radius, 0.035f, radius * (0.55f + patch[3] * 0.35f), patch[3] * 80f);
@@ -657,6 +664,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
 
         // Natural wilderness with distinct resource zones; no prebuilt settlements.
         for (float[] h : hillData) {
+            if (!nearCamera(h[0], h[1])) continue;
             float base = terrainHeight(h[0], h[1]);
             draw(cone, 0xff52645c, h[0], base, h[1], h[2] * 0.78f,
                 h[2], h[2] * 0.72f, (h[0] + h[1]) * 2.1f);
@@ -681,6 +689,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         // Forests are scattered across the map, leaving natural clearings.
         for (float[] t : treeData) {
             float x = t[0];
+            if (!nearCamera(x, t[1])) continue;
             float z = t[1];
             float s = t[2];
             float base = terrainHeight(x, z);
@@ -692,6 +701,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         // Stones and small rocky outcrops.
         for (float[] rock : rockData) {
             float x = rock[0];
+            if (!nearCamera(x, rock[1])) continue;
             float z = rock[1];
             float s = rock[2];
             draw(sphere, 0xff777b75, x, terrainHeight(x,z) + 0.12f*s,
@@ -710,7 +720,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
 
         // Renewable food groves and mineral outcrops are visible world objects.
         for (ResourceNode node : foodNodes) {
-            if (node == null || node.amount < 0.3f) continue;
+            if (node == null || node.amount < 0.3f || !nearCamera(node.x, node.z)) continue;
             float base = terrainHeight(node.x, node.z);
             float fullness = node.amount / node.maxAmount;
             draw(sphere, 0xff315f3a, node.x, base + 0.25f, node.z, 0.58f, 0.34f, 0.52f, 0f);
@@ -719,14 +729,14 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 0.10f, 0.11f, 0.10f, 0f);
         }
         for (ResourceNode node : oreNodes) {
-            if (node == null || node.amount < 0.3f) continue;
+            if (node == null || node.amount < 0.3f || !nearCamera(node.x, node.z)) continue;
             float base = terrainHeight(node.x, node.z);
             draw(cone, 0xff68777b, node.x, base, node.z, 0.62f, 0.85f, 0.56f, node.x * 5f);
             draw(cone, 0xff9babb0, node.x + 0.34f, base, node.z + 0.12f,
                 0.36f, 0.58f, 0.32f, node.z * 7f);
         }
 
-        for (Agent a : agents) drawAgent(a);
+        for (Agent a : agents) if (nearCamera(a.x, a.z)) drawAgent(a);
     }
 
     private void drawAgent(Agent a) {
