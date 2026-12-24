@@ -341,6 +341,7 @@ public final class MainActivity extends Activity {
         actionPad.setGravity(Gravity.CENTER);
         TextView harvest = createMenuAction("ДОБЫЧА");
         harvest.setOnClickListener(v -> {
+            if (firstPersonHandsView != null) firstPersonHandsView.playAction();
             if (mapView != null && playerProfile != null) {
                 mapView.harvestNearestResource(playerProfile, (message, success) -> {
                     showProgressionMessage(message);
@@ -487,6 +488,7 @@ public final class MainActivity extends Activity {
 
     private void performTrainingStrike() {
         if (mapView == null || !mapView.isFirstPersonEnabled() || playerProfile == null) return;
+        if (firstPersonHandsView != null) firstPersonHandsView.playAction();
         AttributeTrainingZones.Zone zone = AttributeTrainingZones.at(
             mapView.getPlayerX(), mapView.getPlayerZ());
         PlayerProgressionSystem.Update update = progressionSystem.recordPhysicalHit(playerProfile, zone);
