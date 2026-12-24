@@ -106,15 +106,15 @@ public class WorldSaveRepositoryTest {
         assertEquals(1, result.data.level);
         assertNotNull(result.warning);
         assertTrue(result.warning.contains("повреждено"));
-        assertTrue(values.get("1000_lives_world_v2").contains("\\"version\\":2"));
+        assertTrue(values.get("1000_lives_world_v2").contains("\"version\":2"));
     }
 
     @Test public void outOfRangeSkillRankInCurrentSaveFallsBackToLegacy() {
         Map<String, String> values = new HashMap<>();
-        String invalidCurrent = VALID_LEGACY.replace("\\"version\\":1", "\\"version\\":2")
-                .replace("\\"inventory\\":[]}",
-                        "\\"inventory\\":[],\\"skills\\":{\\"wind_spirit\\":6,"
-                                + "\\"earthen_rift\\":0,\\"chain_lightning\\":0}}");
+        String invalidCurrent = VALID_LEGACY.replace("\"version\":1", "\"version\":2")
+                .replace("\"inventory\":[]}",
+                        "\"inventory\":[],\"skills\":{\"wind_spirit\":6,"
+                                + "\"earthen_rift\":0,\"chain_lightning\":0}}");
         values.put("1000_lives_world_v2", invalidCurrent);
         values.put("1000_lives_world_v1", VALID_LEGACY);
 
@@ -127,7 +127,7 @@ public class WorldSaveRepositoryTest {
     }
 
     @Test public void versionTwoSaveRequiresCompleteSkillRanks() {
-        String invalidCurrent = VALID_LEGACY.replace("\\"version\\":1", "\\"version\\":2");
+        String invalidCurrent = VALID_LEGACY.replace("\"version\":1", "\"version\":2");
         try {
             WorldSaveData.fromJson(invalidCurrent);
             fail("Version two save without skill ranks must be rejected");
