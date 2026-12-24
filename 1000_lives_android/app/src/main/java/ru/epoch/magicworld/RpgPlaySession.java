@@ -83,7 +83,9 @@ final class RpgPlaySession {
         profile.getInventory().add(ItemCatalog.get("healing_potion"), 2);
         profile.getInventory().add(ItemCatalog.get("mana_potion"), 2);
         profile.getInventory().add(ItemCatalog.get("iron_sword"), 1);
+        profile.getInventory().add(ItemCatalog.get("hunter_bow"), 1);
         profile.getInventory().add(ItemCatalog.get("leather_armor"), 1);
+        profile.getInventory().add(ItemCatalog.get("iron_armor"), 1);
         profile.getEquipment().equip("iron_sword", profile.getInventory());
         profile.getEquipment().equip("leather_armor", profile.getInventory());
         profile.getMagic().restoreRank(MagicSystem.Skill.WIND_SPIRIT, 1);
@@ -182,6 +184,69 @@ final class RpgPlaySession {
                 StatusEffectSystem.Type.FOCUS, 3, 15000L, 0L, now());
         lastMessage = applied ? "Фокус активирован на 15 секунд." : "Не удалось применить эффект.";
         return lastMessage;
+    }
+
+    String applyPoisonToTarget() {
+        boolean applied = profile.getStatusEffects().apply(target,
+                StatusEffectSystem.Type.POISON, 5, 8000L, 1000L, now());
+        lastMessage = applied ? "На тренировочную цель наложено отравление." : "Не удалось наложить яд.";
+        return lastMessage;
+    }
+
+    String applyRegeneration() {
+        boolean applied = profile.getStatusEffects().apply(profile.getCharacter(),
+                StatusEffectSystem.Type.REGENERATION, 4, 8000L, 1000L, now());
+        lastMessage = applied ? "Регенерация активирована на 8 секунд." : "Не удалось применить регенерацию.";
+        return lastMessage;
+    }
+
+    String toggleWeapon() {
+        Item current = profile.getEquipment().getWeapon();
+        String nextId = current == null || "hunter_bow".equals(current.getId())
+                ? "iron_sword" : "hunter_bow";
+        if (current != null && !profile.getEquipment().unequip(Item.Type.WEAPON, profile.getInventory())) {
+            lastMessage = "Не удалось снять оружие.";
+            return lastMessage;
+        }
+        if (profile.getInventory().contains(nextId, 1)
+                && profile.getEquipment().equip(nextId, profile.getInventory())) {
+            lastMessage = "Экипировано: " + profile.getEquipment().getWeapon().getName() + ".";
+        } else {
+            lastMessage = "Не удалось экипировать предмет.";
+        }
+        return lastMessage;
+    }
+
+    String toggleArmor() {
+        Item current = profile.getEquipment().getArmor();
+        String nextId = current == null || "iron_armor".equals(current.getId())
+                ? "leather_armor" : "iron_armor";
+        if (current != null && !profile.getEquipment().unequip(Item.Type.ARMOR, profile.getInventory())) {
+            lastMessage = "Не удалось снять броню.";
+            return lastMessage;
+        }
+        if (profile.getInventory().contains(nextId, 1)
+                && profile.getEquipment().equip(nextId, profile.getInventory())) {
+            lastMessage = "Экипировано: " + profile.getEquipment().getArmor().getName() + ".";
+        } else {
+            lastMessage = "Не удалось экипировать предмет.";
+        }
+        return lastMessage;
+    }
+
+    /** Called by the preview UI while the player is in the world. */
+    String tick() {
+        profile.advanceEffects(now());
+        if (!target.isAlive()) {
+            profile.getCharacter().addExperience(80);
+            LootTable.GrantResult drops = LootTable.grant(
+                    trainingLoot.roll(lootRandom), profile.getInventory());
+            resetTrainingTarget();
+            lastMessage = "Цель повержена эффектом: +80 опыта, добыча: "
+                    + drops.acceptedQuantity + ".";
+            return lastMessage;
+        }
+        return null;
     }
 
     String damagePlayerForTest() {
