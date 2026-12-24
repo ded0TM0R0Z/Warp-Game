@@ -31,13 +31,15 @@ public final class Inventory {
     public int getSlotLimit(){return slotLimit;}
     public double getWeightLimit(){return weightLimit;}
     public int getUsedSlots(){return stacks.size();}
-    public double getCurrentWeight(){
+    public double getCurrentWeight(){return currentWeightDecimal().doubleValue();}
+
+    private BigDecimal currentWeightDecimal(){
         BigDecimal total=BigDecimal.ZERO;
         for(Stack stack:stacks){
             total=total.add(BigDecimal.valueOf(stack.item.getWeight())
                     .multiply(BigDecimal.valueOf(stack.quantity)));
         }
-        return total.doubleValue();
+        return total;
     }
     public double getFreeWeight(){return Math.max(0,weightLimit-getCurrentWeight());}
     public int count(String itemId){
@@ -62,8 +64,7 @@ public final class Inventory {
         }
         int weightCapacity=quantity;
         if(canonical.getWeight()>0){
-            BigDecimal free=BigDecimal.valueOf(weightLimit)
-                    .subtract(BigDecimal.valueOf(getCurrentWeight()));
+            BigDecimal free=BigDecimal.valueOf(weightLimit).subtract(currentWeightDecimal());
             if(free.signum()<=0)return 0;
             BigDecimal possible=free.divide(BigDecimal.valueOf(canonical.getWeight()),
                     0,RoundingMode.FLOOR);
@@ -105,7 +106,7 @@ public final class Inventory {
 
     /** Replaces all contents only when the complete source inventory fits. */
     public boolean replaceContents(Inventory source){
-        if(source==null||source.getUsedSlots()>slotLimit||source.getCurrentWeight()>weightLimit)return false;
+        if(source==null||source.getUsedSlots()>slotLimit||source.currentWeightDecimal().compareTo(BigDecimal.valueOf(weightLimit))>0)return false;
         List<Stack> replacement=new ArrayList<>();
         for(Stack value:source.stacks){
             if(value==null||value.item==null||value.quantity<1||value.quantity>value.item.getMaxStack())return false;
