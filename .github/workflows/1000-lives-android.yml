@@ -67,7 +67,7 @@ jobs:
           echo "$ANDROID_SIGNING_KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/1000-lives-release.jks"
 
       - name: Build signed release APK
-        if: ${{ secrets.ANDROID_SIGNING_KEY_BASE64 != '' }}
+        if: ${{ env.ANDROID_SIGNING_KEY_BASE64 != '' }}
         env:
           ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/1000-lives-release.jks
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -76,7 +76,7 @@ jobs:
         run: gradle --no-daemon --stacktrace -p 1000_lives_android assembleRelease
 
       - name: Upload signed release APK
-        if: ${{ secrets.ANDROID_SIGNING_KEY_BASE64 != '' }}
+        if: ${{ env.ANDROID_SIGNING_KEY_BASE64 != '' }}
         uses: actions/upload-artifact@v4
         with:
           name: 1000-lives-android-release-apk
