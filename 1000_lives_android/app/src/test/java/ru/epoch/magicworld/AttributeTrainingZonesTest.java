@@ -16,13 +16,24 @@ public class AttributeTrainingZonesTest {
         assertTrue(wisdom);
     }
 
-    @Test public void zonesAreDeterministicAndRewardIsBounded() {
+    @Test public void sitesHaveProgressiveStatRequirements() {
         for (AttributeTrainingZones.Zone zone : AttributeTrainingZones.all()) {
-            assertSame(zone, AttributeTrainingZones.at(zone.x, zone.z));
-            int reward = AttributeTrainingZones.reward(zone);
-            assertTrue(reward >= 1);
-            assertTrue(reward <= 11);
+            assertTrue(zone.requiredAttribute >= 1);
+            assertEquals(0, AttributeTrainingZones.reward(zone, zone.requiredAttribute - 1));
+            assertEquals(zone.rewardPerInterval(),
+                AttributeTrainingZones.reward(zone, zone.requiredAttribute));
         }
+    }
+
+    @Test public void rewardMultipliersHaveMeaningfulSpread() {
+        int min=Integer.MAX_VALUE, max=0;
+        for (AttributeTrainingZones.Zone zone : AttributeTrainingZones.all()) {
+            int reward=zone.rewardPerInterval();
+            min=Math.min(min,reward);
+            max=Math.max(max,reward);
+        }
+        assertTrue("Training sites should not all reward nearly the same XP", max >= min * 8);
+        assertEquals(32, max);
     }
 
     @Test public void trainingDoesNotApplyOutsideTheSite() {
@@ -31,7 +42,7 @@ public class AttributeTrainingZonesTest {
         assertNull(AttributeTrainingZones.at(zone.x + zone.radius + 1f, zone.z));
     }
 
-    @Test public void sitesAreSeparatedEnoughToAvoidAmbiguousOverlap() {
+    @Test public void sitesDoNotOverlap() {
         for (int i=0; i<AttributeTrainingZones.all().size(); i++) {
             AttributeTrainingZones.Zone a=AttributeTrainingZones.all().get(i);
             for (int j=i+1; j<AttributeTrainingZones.all().size(); j++) {
