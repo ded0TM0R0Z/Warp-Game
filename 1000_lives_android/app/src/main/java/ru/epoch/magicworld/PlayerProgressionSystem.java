@@ -9,6 +9,7 @@ public final class PlayerProgressionSystem {
     public static final long STRENGTH_HITS_PER_POINT = 5L;
     private static final long MEDITATION_MANA_INTERVAL_MS = 2_000L;
     private static final long MEDITATION_WISDOM_INTERVAL_MS = 60_000L;
+    private static final long MEDITATION_INTELLIGENCE_INTERVAL_MS = 180_000L;
 
     public static final class Update {
         public final boolean changed;
@@ -26,6 +27,7 @@ public final class PlayerProgressionSystem {
     private long enduranceProgressMs;
     private long manaProgressMs;
     private long wisdomProgressMs;
+    private long intelligenceProgressMs;
     private String currentZoneId = "";
     private int strengthHits;
 
@@ -101,9 +103,25 @@ public final class PlayerProgressionSystem {
                         : "Медитация: мудрость +1, мана и магическая сила увеличены";
                 }
             }
+            long intelligenceInterval = MEDITATION_INTELLIGENCE_INTERVAL_MS;
+            if (zone != null && zone.attribute == AttributeTrainingZones.Attribute.WISDOM
+                    && zone.canTrain(character.getWisdom())) {
+                intelligenceInterval = Math.max(90_000L,
+                    Math.round(MEDITATION_INTELLIGENCE_INTERVAL_MS / Math.max(1f, zone.multiplier)));
+            }
+            intelligenceProgressMs += elapsed;
+            while (intelligenceProgressMs >= intelligenceInterval && character.isAlive()) {
+                intelligenceProgressMs -= intelligenceInterval;
+                if (character.trainIntelligence()) {
+                    character.addExperience(5);
+                    changed = true;
+                    message = "Медитация: интеллект +1, эффективность магии увеличена";
+                }
+            }
         } else {
             manaProgressMs = 0L;
             wisdomProgressMs = 0L;
+            intelligenceProgressMs = 0L;
         }
 
         return new Update(changed, !character.isAlive(),
@@ -141,6 +159,7 @@ public final class PlayerProgressionSystem {
         enduranceProgressMs = 0L;
         manaProgressMs = 0L;
         wisdomProgressMs = 0L;
+        intelligenceProgressMs = 0L;
         currentZoneId = "";
         strengthHits = 0;
     }
