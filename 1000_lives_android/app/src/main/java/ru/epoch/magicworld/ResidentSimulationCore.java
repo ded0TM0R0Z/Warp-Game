@@ -1,0 +1,383 @@
+package ru.epoch.magicworld;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Headless simulation core for resident needs, planning, resource gathering and social contact.
+ * Rendering, terrain queries and Android lifecycle are deliberately kept outside this class.
+ */
+public final class ResidentSimulationCore {
+    private static final float FIXED_STEP_SECONDS = 0.25f;
+    private static final int MAX_STEPS_PER_ADVANCE = 32;
+    private static final float GRID_CELL_SIZE = 12f;
+
+    private final ArrayList<ResidentProfile> residents = new ArrayList<>();
+    private final ArrayList<WorldResourceNode> resources = new ArrayList<>();
+    private final Map<Long, ResidentDecisionEngine.Goal> goals = new HashMap<>();
+    private final Map<Long, Long> targets = new HashMap<>();
+    private final Map<Long, Float> decisionTimers = new HashMap<>();
+    private final Map<Long, Float> relationships = new HashMap<>();
+    private final WorldHistoryLog history = new WorldHistoryLog(2048);
+    private final Map<Long, ArrayList<ResidentProfile>> spatialGrid = new HashMap<>();
+
+    private float accumulator;
+    private float focusX, focusZ;
+    private double worldTimeExactSeconds;
+    private long nextResidentId = 1L;
+
+    public void addResident(ResidentProfile resident) {
+        if (resident == null) throw new IllegalArgumentException("resident is required");
+        if (findResident(resident.id()) != null) throw new IllegalArgumentException("duplicate resident id");
+        residents.add(resident);
+        nextResidentId = Math.max(nextResidentId, resident.id() + 1L);
+        goals.put(resident.id(), ResidentDecisionEngine.Goal.EXPLORE);
+        decisionTimers.put(resident.id(), 0f);
+        history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.BIRTH, resident.id(), -1L, "Новый житель");
+    }
+
+    public void addResource(WorldResourceNode resource) {
+        if (resource == null) throw new IllegalArgumentException("resource is required");
+        for (WorldResourceNode existing : resources) {
+            if (existing.id() == resource.id()) throw new IllegalArgumentException("duplicate resource id");
+        }
+        resources.add(resource);
+    }
+
+    public void setFocus(float x, float z) {
+        focusX = finite(x);
+        focusZ = finite(z);
+    }
+
+    public long worldTimeSeconds() { return (long)worldTimeExactSeconds; }
+    public int population() {
+        int count = 0;
+        for (ResidentProfile resident : residents) if (resident.isAlive()) count++;
+        return count;
+    }
+    public List<ResidentProfile> residents() {
+        return java.util.Collections.unmodifiableList(new ArrayList<>(residents));
+    }
+    public WorldHistoryLog history() { return history; }
+    public ResidentDecisionEngine.Goal goalOf(long residentId) { return goals.get(residentId); }
+    public float relationship(long firstId, long secondId) {
+        return relationships.getOrDefault(pairKey(firstId, secondId), 0f);
+    }
+
+    /** Fixed-step accumulator makes behavior stable across variable render frame rates. */
+    public void advance(float elapsedSeconds) {
+        float elapsed = Math.max(0f, finite(elapsedSeconds));
+        accumulator = Math.min(FIXED_STEP_SECONDS * MAX_STEPS_PER_ADVANCE,
+            accumulator + Math.min(elapsed, 60f));
+        int steps = 0;
+        while (accumulator >= FIXED_STEP_SECONDS && steps < MAX_STEPS_PER_ADVANCE) {
+            tick(FIXED_STEP_SECONDS);
+            accumulator -= FIXED_STEP_SECONDS;
+            steps++;
+        }
+    }
+
+    private void tick(float delta) {
+        worldTimeExactSeconds += delta;
+        rebuildSpatialGrid();
+        for (ResidentProfile resident : residents) {
+            if (!resident.isAlive()) continue;
+            resident.age(delta);
+            resident.changeNeeds(0.012f * delta, 0.019f * delta,
+                0.006f * delta, 0.004f * delta);
+
+            if (resident.hunger() > 92f) resident.changeHealth(-(resident.hunger() - 92f) * 0.0015f * delta);
+            if (resident.thirst() > 92f) resident.changeHealth(-(resident.thirst() - 92f) * 0.0025f * delta);
+            if (!resident.isAlive()) {
+                releaseTarget(resident.id());
+                history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.DEATH, resident.id(), -1L,
+                    "Смерть от истощения");
+                continue;
+            }
+
+            float distanceToFocus = distance(resident.x(), resident.z(), focusX, focusZ);
+            boolean active = distanceToFocus <= 80f;
+            float timer = decisionTimers.getOrDefault(resident.id(), 0f) - delta;
+            if (timer <= 0f) {
+                replan(resident);
+                decisionTimers.put(resident.id(), active ? 1.5f : 8f);
+            } else {
+                decisionTimers.put(resident.id(), timer);
+            }
+            performGoal(resident, delta, active ? 1f : 0.35f);
+        }
+    }
+
+    private void replan(ResidentProfile resident) {
+        ResidentDecisionEngine.Goal current = goals.get(resident.id());
+        boolean foodAvailable = hasResource(WorldResourceNode.Type.FOOD);
+        boolean waterAvailable = hasResource(WorldResourceNode.Type.WATER);
+        boolean workAvailable = hasWorkResource(resident.profession());
+        boolean partnerAvailable = findSocialPartner(resident, 10f) != null;
+
+        ResidentDecisionEngine.Context context = new ResidentDecisionEngine.Context(
+            Math.round(resident.ageYears()), resident.profession(), resident.hunger(),
+            resident.thirst(), resident.fatigue(), resident.socialNeed(), resident.food(),
+            resident.water(), foodAvailable, waterAvailable, workAvailable, partnerAvailable, false);
+        ResidentDecisionEngine.Decision candidate = ResidentDecisionEngine.choose(context);
+        ResidentDecisionEngine.Decision previous = new ResidentDecisionEngine.Decision(
+            current == null ? ResidentDecisionEngine.Goal.EXPLORE : current, scoreCurrent(resident, current));
+        if (ResidentDecisionEngine.shouldSwitch(previous, candidate, 7f) || current == null) {
+            releaseTarget(resident.id());
+            goals.put(resident.id(), candidate.goal);
+        }
+        if (goals.get(resident.id()) == ResidentDecisionEngine.Goal.SEEK_FOOD
+            || goals.get(resident.id()) == ResidentDecisionEngine.Goal.SEEK_WATER
+            || goals.get(resident.id()) == ResidentDecisionEngine.Goal.WORK) {
+            acquireTarget(resident);
+        }
+    }
+
+    private float scoreCurrent(ResidentProfile r, ResidentDecisionEngine.Goal goal) {
+        if (goal == null) return 0f;
+        switch (goal) {
+            case DRINK: return r.thirst() > 45f && r.water() > 0f ? 65f : 0f;
+            case EAT: return r.hunger() > 35f && r.food() > 0f ? 60f : 0f;
+            case REST: return r.fatigue() > 55f ? 45f : 0f;
+            case SOCIALIZE: case PLAY: return r.socialNeed() > 60f ? 40f : 0f;
+            case SEEK_FOOD: return r.hunger() > 40f ? 40f : 0f;
+            case SEEK_WATER: return r.thirst() > 45f ? 45f : 0f;
+            case WORK: return 30f;
+            default: return 5f;
+        }
+    }
+
+    private void performGoal(ResidentProfile resident, float delta, float activityScale) {
+        ResidentDecisionEngine.Goal goal = goals.getOrDefault(resident.id(),
+            ResidentDecisionEngine.Goal.EXPLORE);
+        switch (goal) {
+            case DRINK:
+                if (resident.water() > 0.05f) {
+                    resident.consumeWater(Math.min(0.12f, resident.water()));
+                    resident.changeNeeds(0f, -2.8f * delta, 0f, 0f);
+                } else goals.put(resident.id(), ResidentDecisionEngine.Goal.SEEK_WATER);
+                break;
+            case EAT:
+                if (resident.food() > 0.05f) {
+                    resident.consumeFood(Math.min(0.09f, resident.food()));
+                    resident.changeNeeds(-2.2f * delta, 0f, 0f, 0f);
+                } else goals.put(resident.id(), ResidentDecisionEngine.Goal.SEEK_FOOD);
+                break;
+            case REST:
+                resident.changeNeeds(0f, 0f, -1.7f * delta, 0f);
+                break;
+            case SOCIALIZE:
+            case PLAY:
+                socialize(resident, delta, activityScale);
+                break;
+            case SEEK_FOOD:
+            case SEEK_WATER:
+            case WORK:
+                gatherOrWork(resident, delta, activityScale, goal);
+                break;
+            case EXPLORE:
+            default:
+                resident.changeNeeds(0f, 0f, 0.012f * delta, 0f);
+                break;
+        }
+    }
+
+    private void gatherOrWork(ResidentProfile resident, float delta, float scale,
+                              ResidentDecisionEngine.Goal goal) {
+        WorldResourceNode target = findTarget(resident.id());
+        if (target == null) {
+            acquireTarget(resident);
+            target = findTarget(resident.id());
+        }
+        if (target == null) {
+            goals.put(resident.id(), ResidentDecisionEngine.Goal.EXPLORE);
+            return;
+        }
+        float distance = distance(resident.x(), resident.z(), target.x(), target.z());
+        if (distance <= 1.35f) {
+            float gathered = target.harvest(resident.id(), 0.18f * delta);
+            if (gathered > 0f) {
+                switch (target.type()) {
+                    case FOOD: resident.addInventory(gathered, 0f, 0f, 0f); break;
+                    case WATER: resident.addInventory(0f, gathered, 0f, 0f); break;
+                    case WOOD: resident.addInventory(0f, 0f, gathered, 0f); break;
+                    case ORE: resident.addInventory(0f, 0f, 0f, gathered); break;
+                }
+            }
+            if (target.isDepleted()) {
+                history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.RESOURCE_DEPLETED,
+                    resident.id(), target.id(), target.type().name());
+                releaseTarget(resident.id());
+            }
+        } else {
+            moveToward(resident, target.x(), target.z(), delta, scale);
+        }
+        resident.changeNeeds(0f, 0f, 0.012f * delta, 0f);
+    }
+
+    private void socialize(ResidentProfile resident, float delta, float scale) {
+        ResidentProfile partner = findSocialPartner(resident, 10f);
+        if (partner == null) {
+            goals.put(resident.id(), ResidentDecisionEngine.Goal.EXPLORE);
+            return;
+        }
+        if (distance(resident.x(), resident.z(), partner.x(), partner.z()) <= 2.2f) {
+            resident.changeNeeds(0f, 0f, -0.01f * delta, -1.4f * delta);
+            partner.changeNeeds(0f, 0f, 0f, -0.8f * delta);
+            long key = pairKey(resident.id(), partner.id());
+            float bond = Math.min(100f, relationships.getOrDefault(key, 0f) + 0.08f * delta);
+            relationships.put(key, bond);
+            if (bond >= 65f && resident.partnerId() < 0L && partner.partnerId() < 0L
+                && resident.isAdult() && partner.isAdult() && resident.sex() != partner.sex()) {
+                resident.setPartnerId(partner.id());
+                partner.setPartnerId(resident.id());
+                history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.SOCIAL_BOND,
+                    resident.id(), partner.id(), "Сформирована пара");
+            }
+        } else {
+            moveToward(resident, partner.x(), partner.z(), delta, scale);
+        }
+    }
+
+    private void moveToward(ResidentProfile resident, float targetX, float targetZ,
+                            float delta, float scale) {
+        float dx = targetX - resident.x();
+        float dz = targetZ - resident.z();
+        float length = (float)Math.sqrt(dx * dx + dz * dz);
+        if (length < 0.001f) return;
+        float repelX = 0f, repelZ = 0f;
+        List<ResidentProfile> nearby = nearbyResidents(resident.x(), resident.z(), 3f);
+        for (ResidentProfile other : nearby) {
+            if (other.id() == resident.id()) continue;
+            float rx = resident.x() - other.x();
+            float rz = resident.z() - other.z();
+            float d2 = rx * rx + rz * rz;
+            if (d2 > 0.001f && d2 < 9f) {
+                float strength = (3f - (float)Math.sqrt(d2)) / 3f;
+                repelX += rx / (float)Math.sqrt(d2) * strength;
+                repelZ += rz / (float)Math.sqrt(d2) * strength;
+            }
+        }
+        float steerX = dx / length + repelX * 0.9f;
+        float steerZ = dz / length + repelZ * 0.9f;
+        float steerLength = (float)Math.sqrt(steerX * steerX + steerZ * steerZ);
+        if (steerLength < 0.001f) return;
+        float speed = (resident.isChild() ? 0.62f : 0.9f) * scale;
+        float step = Math.min(length, speed * delta);
+        resident.setPosition(resident.x() + steerX / steerLength * step,
+            resident.z() + steerZ / steerLength * step);
+    }
+
+    private void acquireTarget(ResidentProfile resident) {
+        if (findTarget(resident.id()) != null) return;
+        ResidentDecisionEngine.Goal goal = goals.get(resident.id());
+        WorldResourceNode.Type wanted = null;
+        if (goal == ResidentDecisionEngine.Goal.SEEK_FOOD) wanted = WorldResourceNode.Type.FOOD;
+        else if (goal == ResidentDecisionEngine.Goal.SEEK_WATER) wanted = WorldResourceNode.Type.WATER;
+        else if (goal == ResidentDecisionEngine.Goal.WORK) wanted = workType(resident.profession());
+        if (wanted == null) return;
+
+        WorldResourceNode best = null;
+        float bestCost = Float.MAX_VALUE;
+        for (WorldResourceNode node : resources) {
+            if (node.type() != wanted || node.isDepleted()) continue;
+            if (node.reservedBy() != -1L && node.reservedBy() != resident.id()) continue;
+            int crowd = nearbyResidents(node.x(), node.z(), 5f).size();
+            float d = distance(resident.x(), resident.z(), node.x(), node.z());
+            float cost = ResidentDecisionEngine.targetCost(d, crowd, node.amount(),
+                resident.diligence(), false);
+            if (cost < bestCost) { bestCost = cost; best = node; }
+        }
+        if (best != null && best.reserve(resident.id())) targets.put(resident.id(), best.id());
+    }
+
+    private WorldResourceNode findTarget(long residentId) {
+        Long targetId = targets.get(residentId);
+        if (targetId == null) return null;
+        for (WorldResourceNode node : resources) if (node.id() == targetId) return node;
+        return null;
+    }
+
+    private void releaseTarget(long residentId) {
+        WorldResourceNode node = findTarget(residentId);
+        if (node != null) node.release(residentId);
+        targets.remove(residentId);
+    }
+
+    private boolean hasResource(WorldResourceNode.Type type) {
+        for (WorldResourceNode node : resources) if (node.type() == type && !node.isDepleted()) return true;
+        return false;
+    }
+
+    private boolean hasWorkResource(ResidentProfile.Profession profession) {
+        WorldResourceNode.Type type = workType(profession);
+        return type != null && hasResource(type);
+    }
+
+    private WorldResourceNode.Type workType(ResidentProfile.Profession profession) {
+        if (profession == ResidentProfile.Profession.WOODCUTTER
+            || profession == ResidentProfile.Profession.BUILDER) return WorldResourceNode.Type.WOOD;
+        if (profession == ResidentProfile.Profession.CRAFTSMAN) return WorldResourceNode.Type.ORE;
+        if (profession == ResidentProfile.Profession.GATHERER
+            || profession == ResidentProfile.Profession.FARMER) return WorldResourceNode.Type.FOOD;
+        return null;
+    }
+
+    private ResidentProfile findSocialPartner(ResidentProfile resident, float radius) {
+        ResidentProfile best = null;
+        float bestDistance = radius;
+        for (ResidentProfile other : nearbyResidents(resident.x(), resident.z(), radius)) {
+            if (other.id() == resident.id() || !other.isAlive()) continue;
+            float d = distance(resident.x(), resident.z(), other.x(), other.z());
+            if (d < bestDistance) { bestDistance = d; best = other; }
+        }
+        return best;
+    }
+
+    private void rebuildSpatialGrid() {
+        spatialGrid.clear();
+        for (ResidentProfile resident : residents) {
+            if (!resident.isAlive()) continue;
+            long key = cellKey(cell(resident.x()), cell(resident.z()));
+            spatialGrid.computeIfAbsent(key, k -> new ArrayList<>()).add(resident);
+        }
+    }
+
+    private List<ResidentProfile> nearbyResidents(float x, float z, float radius) {
+        ArrayList<ResidentProfile> result = new ArrayList<>();
+        int minX = cell(x - radius), maxX = cell(x + radius);
+        int minZ = cell(z - radius), maxZ = cell(z + radius);
+        float radiusSquared = radius * radius;
+        for (int gx = minX; gx <= maxX; gx++) {
+            for (int gz = minZ; gz <= maxZ; gz++) {
+                List<ResidentProfile> bucket = spatialGrid.get(cellKey(gx, gz));
+                if (bucket == null) continue;
+                for (ResidentProfile resident : bucket) {
+                    float dx = resident.x() - x, dz = resident.z() - z;
+                    if (dx * dx + dz * dz <= radiusSquared) result.add(resident);
+                }
+            }
+        }
+        return result;
+    }
+
+    private ResidentProfile findResident(long id) {
+        for (ResidentProfile resident : residents) if (resident.id() == id) return resident;
+        return null;
+    }
+    private static int cell(float value) { return (int)Math.floor(value / GRID_CELL_SIZE); }
+    private static long cellKey(int x, int z) { return (((long)x) << 32) ^ (z & 0xffffffffL); }
+    private static long pairKey(long a, long b) {
+        long low = Math.min(a, b), high = Math.max(a, b);
+        return (low * 0x9e3779b97f4a7c15L) ^ high;
+    }
+    private static float distance(float ax, float az, float bx, float bz) {
+        float dx = ax - bx, dz = az - bz;
+        return (float)Math.sqrt(dx * dx + dz * dz);
+    }
+    private static float finite(float value) {
+        return Float.isNaN(value) || Float.isInfinite(value) ? 0f : value;
+    }
+}

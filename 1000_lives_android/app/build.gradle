@@ -1,0 +1,24 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'ru.epoch.magicworld'
+    compileSdk 35
+
+    defaultConfig {
+        // Separate preview package avoids signature conflicts with v0.3 installations.
+        applicationId 'ru.epoch.magicworld.preview.v07'
+        minSdk 23
+        targetSdk 35
+        versionCode 79
+        versionName '0.7.9-wildlife-biome-blending'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+}
