@@ -31,6 +31,7 @@ public final class MainActivity extends Activity {
     private LinearLayout menuDock;
     private LinearLayout menuPanel;
     private LinearLayout timePanel;
+    private ResidentInfoPanel residentInfoPanel;
     private TextView[] speedOptions;
     private static final float[] TIME_SPEEDS = {
         0f, 0.5f, 1f, 2f, 4f, 8f, 16f, 32f, 50f, 100f
@@ -75,6 +76,7 @@ public final class MainActivity extends Activity {
             FrameLayout.LayoutParams.MATCH_PARENT
         ));
         addMenuControls();
+        addResidentInfoPanel();
         setContentView(root);
     }
 
@@ -157,6 +159,31 @@ public final class MainActivity extends Activity {
         dockParams.rightMargin = dp(5);
         root.addView(menuDock, dockParams);
         updateTimeSpeedSelection(1f);
+    }
+
+    private void addResidentInfoPanel() {
+        residentInfoPanel = new ResidentInfoPanel(this);
+        residentInfoPanel.setVisibility(View.GONE);
+        residentInfoPanel.setCloseListener(() -> residentInfoPanel.setVisibility(View.GONE));
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+            dp(350), dp(360), Gravity.BOTTOM | Gravity.END);
+        params.rightMargin = dp(12);
+        params.bottomMargin = dp(12);
+        root.addView(residentInfoPanel, params);
+        mapView.setResidentSelectionListener(new TerrainMapView.ResidentSelectionListener() {
+            @Override
+            public void onResidentSelected(ResidentProfile resident,
+                                           ResidentDecisionEngine.Goal goal,
+                                           float relationship) {
+                residentInfoPanel.bind(resident, goal, relationship);
+                residentInfoPanel.setVisibility(View.VISIBLE);
+            }
+
+            @Override
+            public void onSelectionCleared() {
+                residentInfoPanel.setVisibility(View.GONE);
+            }
+        });
     }
 
     private LinearLayout createMenuPanel() {

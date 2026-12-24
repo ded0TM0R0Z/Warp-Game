@@ -16,6 +16,7 @@ public final class ResidentProfile {
     private long partnerId = -1L;
     private boolean alive = true;
     private boolean deathRecorded;
+    private final ru.epoch.magicworld.rpg.ResidentRpgProfile rpgProfile;
 
     public ResidentProfile(long id, Sex sex, float ageDays, Profession profession,
                            float x, float z, long personalitySeed) {
@@ -40,6 +41,8 @@ public final class ResidentProfile {
         diligence = unit(mix64(seed + 0x9e3779b97f4a7c15L));
         curiosity = unit(mix64(seed + 0x3c6ef372fe94f82aL));
         courage = unit(mix64(seed + 0xdaa66d2c7ddef743L));
+        rpgProfile = new ru.epoch.magicworld.rpg.ResidentRpgProfile(
+            "resident:" + id, sociability, diligence, curiosity, courage, profession);
     }
 
     public long id() { return id; }
@@ -79,6 +82,7 @@ public final class ResidentProfile {
     public float courage() { return courage; }
     public long partnerId() { return partnerId; }
     public boolean isAlive() { return alive; }
+    public ru.epoch.magicworld.rpg.ResidentRpgProfile rpgProfile() { return rpgProfile; }
     boolean markDeathRecorded() {
         if (deathRecorded) return false;
         deathRecorded = true;
@@ -118,10 +122,17 @@ public final class ResidentProfile {
         this.water = Math.max(0f, this.water + finite(water));
         this.wood = Math.max(0f, this.wood + finite(wood));
         this.ore = Math.max(0f, this.ore + finite(ore));
+        rpgProfile.syncStock(this.food, this.water, this.wood, this.ore);
     }
 
-    void consumeFood(float amount) { food = Math.max(0f, food - Math.max(0f, amount)); }
-    void consumeWater(float amount) { water = Math.max(0f, water - Math.max(0f, amount)); }
+    void consumeFood(float amount) {
+        food = Math.max(0f, food - Math.max(0f, amount));
+        rpgProfile.syncStock(food, water, wood, ore);
+    }
+    void consumeWater(float amount) {
+        water = Math.max(0f, water - Math.max(0f, amount));
+        rpgProfile.syncStock(food, water, wood, ore);
+    }
     void changeNeeds(float hungerDelta, float thirstDelta, float fatigueDelta, float socialDelta) {
         hunger = clamp(hunger + hungerDelta);
         thirst = clamp(thirst + thirstDelta);

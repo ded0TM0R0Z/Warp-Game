@@ -27,8 +27,20 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         void onReady();
     }
 
+    public interface ResidentSelectionListener {
+        void onResidentSelected(ResidentProfile resident, ResidentDecisionEngine.Goal goal,
+                                float relationship);
+        void onSelectionCleared();
+    }
+
     private final LoadListener loadListener;
+    private volatile ResidentSelectionListener residentSelectionListener;
+    private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private boolean loadCompleted;
+
+    public void setResidentSelectionListener(ResidentSelectionListener listener) {
+        residentSelectionListener = listener;
+    }
     private static final float MIN_CAMERA_DISTANCE = 24f;
     private static final float HALF_WIDTH = MapGeography.MAP_WIDTH * 0.5f;
     private static final float HALF_DEPTH = MapGeography.MAP_DEPTH * 0.5f;
@@ -129,6 +141,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private float pinchDistance;
     private float twoFingerAngle;
     private boolean moved;
+    private boolean multiTouchGesture;
 
     public TerrainMapView(Context context) {
         this(context, null);
@@ -1957,6 +1970,58 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             event.getX(1) - event.getX(0));
     }
 
+    private void pickResidentAt(float screenX, float screenY) {
+        ResidentSelectionListener listener = residentSelectionListener;
+        if (listener == null || residentSimulation == null || width <= 0 || height <= 0) return;
+        java.util.List<ResidentProfile> residents = residentSimulation.residentsView();
+        float[] point = new float[4];
+        float bestDistanceSquared = Float.MAX_VALUE;
+        ResidentProfile best = null;
+        float hitRadius = 46f * getResources().getDisplayMetrics().density;
+        float maxDistanceSquared = hitRadius * hitRadius;
+        int limit = Math.min(residents.size(), MAX_RESIDENTS_RENDERED);
+        for (int i = 0; i < limit; i++) {
+            ResidentProfile resident = residents.get(i);
+            if (!resident.isAlive()) continue;
+            float x = resident.x();
+            float z = resident.z();
+            float y = renderedTerrainHeight(x, z) + 0.9f;
+            point[0] = x; point[1] = y; point[2] = z; point[3] = 1f;
+            Matrix.multiplyMV(point, 0, viewProjection, 0, point.clone(), 0);
+            float clipW = point[3];
+            if (clipW <= 0.001f) continue;
+            float ndcX = point[0] / clipW;
+            float ndcY = point[1] / clipW;
+            float ndcZ = point[2] / clipW;
+            if (ndcZ < -1f || ndcZ > 1f || ndcX < -1.2f || ndcX > 1.2f
+                    || ndcY < -1.2f || ndcY > 1.2f) continue;
+            float px = (ndcX * 0.5f + 0.5f) * width;
+            float py = (1f - (ndcY * 0.5f + 0.5f)) * height;
+            float dx = px - screenX;
+            float dy = py - screenY;
+            float distanceSquared = dx * dx + dy * dy;
+            if (distanceSquared < bestDistanceSquared) {
+                bestDistanceSquared = distanceSquared;
+                best = resident;
+            }
+        }
+        if (best != null && bestDistanceSquared <= maxDistanceSquared) {
+            final ResidentProfile selected = best;
+            final ResidentDecisionEngine.Goal goal = residentSimulation.goalOf(selected.id());
+            final float relation = selected.partnerId() < 0L ? 0f
+                : residentSimulation.relationship(selected.id(), selected.partnerId());
+            uiHandler.post(() -> {
+                ResidentSelectionListener current = residentSelectionListener;
+                if (current != null) current.onResidentSelected(selected, goal, relation);
+            });
+        } else {
+            uiHandler.post(() -> {
+                ResidentSelectionListener current = residentSelectionListener;
+                if (current != null) current.onSelectionCleared();
+            });
+        }
+    }
+
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         float x = event.getX();
@@ -1966,12 +2031,14 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
                 downX = lastX = x;
                 downY = lastY = y;
                 moved = false;
+                multiTouchGesture = false;
                 pinchDistance = 0f;
                 twoFingerAngle = 0f;
                 return true;
 
             case MotionEvent.ACTION_POINTER_DOWN:
                 if (event.getPointerCount() >= 2) {
+                    multiTouchGesture = true;
                     pinchDistance = pointerDistance(event);
                     twoFingerAngle = pointerAngle(event);
                     moved = true;
@@ -2028,9 +2095,20 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
                 return true;
 
             case MotionEvent.ACTION_UP:
+                if (!moved && !multiTouchGesture) {
+                    final float tapX = x;
+                    final float tapY = y;
+                    queueEvent(() -> pickResidentAt(tapX, tapY));
+                }
+                pinchDistance = 0f;
+                twoFingerAngle = 0f;
+                requestRender();
+                return true;
+
             case MotionEvent.ACTION_CANCEL:
                 pinchDistance = 0f;
                 twoFingerAngle = 0f;
+                multiTouchGesture = false;
                 requestRender();
                 return true;
 
