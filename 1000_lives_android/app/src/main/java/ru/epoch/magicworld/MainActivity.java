@@ -45,7 +45,7 @@ public class MainActivity extends Activity implements WorldView.Listener {
             FrameLayout.LayoutParams.MATCH_PARENT
         ));
 
-        statsView = panelText("1000 ЖИЗНЕЙ\nДень 1  •  Жителей: 100", 15, 13);
+        statsView = panelText("1000 ЖИЗНЕЙ\nДень 1  •  Население: 100", 15, 12);
         FrameLayout.LayoutParams statsParams = new FrameLayout.LayoutParams(
             dp(270), dp(72), Gravity.TOP | Gravity.START
         );
@@ -68,7 +68,7 @@ public class MainActivity extends Activity implements WorldView.Listener {
         controlsParams.setMargins(dp(8), dp(14), dp(14), dp(8));
         root.addView(controls, controlsParams);
 
-        hintView = panelText("1 палец — вращение   •   2 пальца — панорама   •   щипок — масштаб", 11, 11);
+        hintView = panelText("1 палец — перемещение  •  2 пальца — вращение и масштаб", 11, 10);
         FrameLayout.LayoutParams hintParams = new FrameLayout.LayoutParams(
             dp(370), dp(42), Gravity.TOP | Gravity.CENTER_HORIZONTAL
         );
@@ -82,9 +82,9 @@ public class MainActivity extends Activity implements WorldView.Listener {
         eventParams.setMargins(dp(14), dp(8), dp(8), dp(14));
         root.addView(eventView, eventParams);
 
-        selectedView = panelText("НАБЛЮДЕНИЕ\nКоснись жителя, чтобы открыть его профиль.", 12, 12);
+        selectedView = panelText("НАБЛЮДЕНИЕ\nКоснись жителя, чтобы открыть профиль и его потребности.", 12, 10);
         FrameLayout.LayoutParams selectedParams = new FrameLayout.LayoutParams(
-            dp(290), dp(112), Gravity.BOTTOM | Gravity.END
+            dp(290), dp(154), Gravity.BOTTOM | Gravity.END
         );
         selectedParams.setMargins(dp(8), dp(8), dp(14), dp(14));
         root.addView(selectedView, selectedParams);
@@ -150,7 +150,7 @@ public class MainActivity extends Activity implements WorldView.Listener {
     public void onWorldChanged(long day, int population, String event, String selected) {
         runOnUiThread(() -> {
             if (statsView != null) {
-                statsView.setText("1000 ЖИЗНЕЙ\nДень " + day + "  •  Жителей: " + population);
+                statsView.setText("1000 ЖИЗНЕЙ\nДень " + day + "  •  Население: " + population);
             }
             if (eventView != null && event != null && !event.isEmpty()) {
                 eventView.setText("ЛЕТОПИСЬ\n" + event);
