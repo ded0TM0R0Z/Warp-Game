@@ -9,15 +9,20 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.view.View;
 
+import ru.epoch.magicworld.rpg.Item;
+import ru.epoch.magicworld.rpg.RpgProfile;
+
 /** Lightweight first-person arms overlay; empty hands remain visible without equipment. */
 public final class FirstPersonHandsView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
+    private final RpgProfile profile;
     private boolean actionPose;
     private long actionToken;
 
-    public FirstPersonHandsView(Context context) {
+    public FirstPersonHandsView(Context context, RpgProfile profile) {
         super(context);
+        this.profile = profile;
         setWillNotDraw(false);
         setClickable(false);
         setFocusable(false);
@@ -53,6 +58,8 @@ public final class FirstPersonHandsView extends View {
         drawSleeve(canvas, width, height, true);
         drawHand(canvas, width * 0.355f, height * 0.875f, false);
         drawHand(canvas, width * 0.645f, height * 0.875f, true);
+        Item weapon = profile == null ? null : profile.getEquipment().getWeapon();
+        if (weapon != null) drawWeapon(canvas, width, height, weapon);
         canvas.restore();
     }
 
@@ -81,6 +88,46 @@ public final class FirstPersonHandsView extends View {
         paint.setStrokeWidth(2f);
         canvas.drawRoundRect(cuff, 7f, 7f, paint);
         paint.setStyle(Paint.Style.FILL);
+    }
+
+    private void drawWeapon(Canvas canvas, float w, float h, Item weapon) {
+        float x = w * 0.67f;
+        float y = h * 0.875f;
+        canvas.save();
+        canvas.translate(x, y);
+        canvas.rotate(-17f);
+        paint.setColor(0xff765233);
+        canvas.drawRoundRect(new RectF(-5f, -8f, 5f, 28f), 3f, 3f, paint);
+        paint.setColor(0xffc2a36a);
+        canvas.drawRoundRect(new RectF(-14f, -10f, 14f, -4f), 3f, 3f, paint);
+        if (weapon.getName() != null && weapon.getName().toLowerCase().contains("топор")) {
+            paint.setColor(0xffaeb9bd);
+            path.reset();
+            path.moveTo(2f, -12f);
+            path.lineTo(22f, -22f);
+            path.lineTo(26f, 0f);
+            path.lineTo(5f, -2f);
+            path.close();
+            canvas.drawPath(path, paint);
+        } else if (weapon.getName() != null && weapon.getName().toLowerCase().contains("посох")) {
+            paint.setColor(0xff8a6944);
+            canvas.drawRoundRect(new RectF(-4f, -62f, 4f, 24f), 3f, 3f, paint);
+            paint.setColor(0xff8bb7cf);
+            canvas.drawCircle(0f, -66f, 9f, paint);
+        } else {
+            paint.setColor(0xffbfc9cd);
+            path.reset();
+            path.moveTo(-5f, -10f);
+            path.lineTo(5f, -10f);
+            path.lineTo(3f, -78f);
+            path.lineTo(0f, -91f);
+            path.lineTo(-3f, -78f);
+            path.close();
+            canvas.drawPath(path, paint);
+            paint.setColor(0xffe3e7e8);
+            canvas.drawLine(0f, -78f, 0f, -89f, paint);
+        }
+        canvas.restore();
     }
 
     private void drawHand(Canvas canvas, float cx, float cy, boolean right) {
