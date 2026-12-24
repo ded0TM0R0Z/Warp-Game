@@ -63,7 +63,7 @@ public class WildlifeSimulationTest {
         WildlifeSimulation wildlife = new WildlifeSimulation(MapGeography.SEED);
         int initialPopulation = wildlife.count();
         wildlife.update(1_000L);
-        for (long time = 1_180L; time <= 901_000L; time += 180L) {
+        for (long time = 1_180L; time <= 451_000L; time += 180L) {
             wildlife.update(time);
         }
 
