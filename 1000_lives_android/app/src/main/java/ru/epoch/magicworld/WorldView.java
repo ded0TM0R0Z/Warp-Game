@@ -725,7 +725,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         for (int gx = Math.max(0, cellX - 3); gx <= Math.min(agentGrid.length - 1, cellX + 3); gx++) {
             for (int gz = Math.max(0, cellZ - 3); gz <= Math.min(agentGrid[0].length - 1, cellZ + 3); gz++) {
                 for (Agent candidate : agentGrid[gx][gz]) {
-                    if (candidate == a || candidate.age < 10 || isActionState(candidate.state) ||
+                    if (candidate == a || isActionState(candidate.state) ||
                         candidate.socialPartnerId >= 0 || ((candidate.age < 12) != (a.age < 12))) continue;
                     float dx = candidate.x - a.x;
                     float dz = candidate.z - a.z;
