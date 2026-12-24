@@ -7,15 +7,21 @@ import static org.junit.Assert.assertFalse;
 
 public class WorldPathfinderTest {
     @Test public void agentsCannotTreatLakeWaterAsWalkableGround() {
-        assertFalse(WorldPathfinder.isWalkable(137f, 76f, false));
-        assertFalse(WorldPathfinder.isWalkable(137f, 76f, true));
+        float[][] lakes = MapGeography.lakes();
+        float lakeX = lakes[1][0];
+        float lakeZ = lakes[1][1];
+        assertFalse(WorldPathfinder.isWalkable(lakeX, lakeZ, false));
+        assertFalse(WorldPathfinder.isWalkable(lakeX, lakeZ, true));
     }
 
     @Test public void wildlifeFindsAPathAroundTheLakeInsteadOfWalkingThroughIt() {
-        float startX = 95f;
-        float startZ = 76f;
-        float targetX = 179f;
-        float targetZ = 76f;
+        float[][] lakes = MapGeography.lakes();
+        float lakeX = lakes[1][0];
+        float lakeZ = lakes[1][1];
+        float startX = lakeX - lakes[1][2] - 30f;
+        float startZ = lakeZ;
+        float targetX = lakeX + lakes[1][2] + 30f;
+        float targetZ = lakeZ;
         assertTrue(WorldPathfinder.isWalkable(startX, startZ, true));
         assertTrue(WorldPathfinder.isWalkable(targetX, targetZ, true));
         assertFalse(WorldPathfinder.hasDirectPath(startX, startZ, targetX, targetZ, true));
