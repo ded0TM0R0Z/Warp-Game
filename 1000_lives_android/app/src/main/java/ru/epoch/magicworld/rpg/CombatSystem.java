@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Random;
-import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Set;
 
 /** Deterministic combat rules when supplied with a seeded Random instance. */
@@ -31,8 +31,10 @@ public final class CombatSystem {
     public static final class Result {
         public final int damage; public final boolean critical, dodged, defeated;
         private boolean experienceClaimed;
-        private Result(int damage,boolean critical,boolean dodged,boolean defeated){
+        private final RpgCharacter attacker;
+        private Result(int damage,boolean critical,boolean dodged,boolean defeated,RpgCharacter attacker){
             this.damage=damage;this.critical=critical;this.dodged=dodged;this.defeated=defeated;
+            this.attacker=attacker;
         }
     }
     private final Random random;
@@ -56,7 +58,7 @@ public final class CombatSystem {
     public Result attack(Fighter attacker,Fighter defender,StatusEffectSystem effects,long nowMs){
         if(attacker==null||defender==null||attacker.character==defender.character
                 ||!attacker.character.isAlive()||!defender.character.isAlive())
-            return new Result(0,false,false,false);
+            return new Result(0,false,false,false,null);
         if(effects!=null){
             if(nowMs<0)return new Result(0,false,false,false);
             effects.advance(nowMs);
@@ -64,7 +66,7 @@ public final class CombatSystem {
                 return new Result(0,false,false,false);
         }
         int dodgeChance=defender.character.evasionPercent();
-        if(random.nextInt(100)<dodgeChance)return new Result(0,false,true,false);
+        if(random.nextInt(100)<dodgeChance)return new Result(0,false,true,false,attacker.character);
         int attackModifier=effects==null?0:effects.getAttackModifier(attacker.character);
         int defenseModifier=effects==null?0:effects.getDefenseModifier(defender.character);
         int vulnerability=effects==null?0:effects.getDamageTakenPercent(defender.character);
@@ -76,7 +78,7 @@ public final class CombatSystem {
         damage=Math.min(Integer.MAX_VALUE,damage*(100L+vulnerability)/100L);
         int applied=(int)damage;
         defender.character.damage(applied);
-        return new Result(applied,critical,false,!defender.character.isAlive());
+        return new Result(applied,critical,false,!defender.character.isAlive(),attacker.character);
     }
 
     /** Casts once, then applies the returned per-target damage to living targets in list order. */
@@ -98,10 +100,11 @@ public final class CombatSystem {
         MagicSystem.Spell spell=MagicSystem.getSpell(skill);
         if(spell==null)return new SpellCombatResult(false,"Некорректное заклинание",0,Collections.<Result>emptyList());
         List<Fighter> validTargets=new ArrayList<>();
-        Set<String> seenTargetIds=new HashSet<>();
+        Set<RpgCharacter> seenCharacters=Collections.newSetFromMap(
+                new IdentityHashMap<RpgCharacter,Boolean>());
         for(Fighter target:targets){
             if(target!=null&&target.character!=attacker.character&&target.character.isAlive()
-                    &&seenTargetIds.add(target.id)&&validTargets.size()<spell.targets)
+                    &&seenCharacters.add(target.character)&&validTargets.size()<spell.targets)
                 validTargets.add(target);
         }
         if(validTargets.isEmpty())
@@ -138,12 +141,13 @@ public final class CombatSystem {
         damage=Math.min(Integer.MAX_VALUE,damage*(100L+vulnerability)/100L);
         int applied=(int)damage;
         defender.character.damage(applied);
-        return new Result(applied,false,false,!defender.character.isAlive());
+        return new Result(applied,false,false,!defender.character.isAlive(),attacker.character);
     }
 
     /** Awards caller-defined encounter XP only when the supplied attack actually defeated its target. */
     public int awardExperienceForDefeat(Fighter victor,Result result,int experienceReward){
-        if(victor==null||result==null||!result.defeated||experienceReward<=0)return 0;
+        if(victor==null||result==null||!result.defeated||result.attacker!=victor.character
+                ||experienceReward<=0)return 0;
         synchronized(result){
             if(result.experienceClaimed)return 0;
             result.experienceClaimed=true;
