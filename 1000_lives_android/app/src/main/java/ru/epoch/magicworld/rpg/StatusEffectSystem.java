@@ -93,8 +93,8 @@ public final class StatusEffectSystem {
 
     /** Advances all effects to the supplied simulation time and returns applied ticks. */
     public List<TickResult> advance(long nowMs) {
-        List<TickResult> results = new ArrayList<>();
-        if (nowMs < 0) return results;
+        if (nowMs < 0 || active.isEmpty()) return Collections.emptyList();
+        List<TickResult> results = null;
         Iterator<Map.Entry<RpgCharacter, Map<Type, ActiveEffect>>> characters =
                 active.entrySet().iterator();
         while (characters.hasNext()) {
@@ -124,6 +124,7 @@ public final class StatusEffectSystem {
                         amount = character.getCurrentMana() - before;
                     }
                     boolean defeated = beforeHealth > 0 && !character.isAlive();
+                    if (results == null) results = new ArrayList<>();
                     results.add(new TickResult(effect.type, ticks, amount, defeated));
                     effect.nextTickAt = saturatedAdd(effect.nextTickAt,
                             saturatedMultiply(effect.intervalMs, ticksLong));
@@ -132,7 +133,7 @@ public final class StatusEffectSystem {
             }
             if (characterEntry.getValue().isEmpty()) characters.remove();
         }
-        return results;
+        return results == null ? Collections.<TickResult>emptyList() : results;
     }
 
     /** Returns active effects in stable application order without exposing mutable state. */
