@@ -63,6 +63,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private int residentPreviousCount;
     private long[] residentPredatorDangerIds;
     private int residentPredatorDangerCount;
+    private long residentLastDangerSyncWorldMs = Long.MIN_VALUE;
     private GpuMesh predatorMesh;
     private WildlifeSimulation wildlife;
     private float[] predatorLastX;
@@ -1478,21 +1479,27 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
     private void drawResidents(long worldTimeMs) {
         if (residentSimulation == null || residentMesh == null) return;
-        for (int i = 0; i < residentPredatorDangerCount; i++) {
-            residentSimulation.removeDangerZone(residentPredatorDangerIds[i]);
+        boolean syncPredatorDanger = residentLastDangerSyncWorldMs == Long.MIN_VALUE
+            || worldTimeMs < residentLastDangerSyncWorldMs
+            || worldTimeMs - residentLastDangerSyncWorldMs >= 250L;
+        if (syncPredatorDanger) {
+            for (int i = 0; i < residentPredatorDangerCount; i++) {
+                residentSimulation.removeDangerZone(residentPredatorDangerIds[i]);
+            }
+            int predatorCount = wildlife == null ? 0 : wildlife.predatorCount();
+            if (residentPredatorDangerIds == null || residentPredatorDangerIds.length < predatorCount) {
+                residentPredatorDangerIds = new long[Math.max(8, predatorCount)];
+            }
+            for (int i = 0; i < predatorCount; i++) {
+                long dangerId = 20_000_000L + wildlife.predatorId(i);
+                residentPredatorDangerIds[i] = dangerId;
+                residentSimulation.addDangerZone(new WorldDangerZone(dangerId,
+                    wildlife.predatorX(i), wildlife.predatorZ(i), 5f,
+                    WorldDangerZone.Kind.PREDATOR));
+            }
+            residentPredatorDangerCount = predatorCount;
+            residentLastDangerSyncWorldMs = worldTimeMs;
         }
-        int predatorCount = wildlife == null ? 0 : wildlife.predatorCount();
-        if (residentPredatorDangerIds == null || residentPredatorDangerIds.length < predatorCount) {
-            residentPredatorDangerIds = new long[Math.max(8, predatorCount)];
-        }
-        for (int i = 0; i < predatorCount; i++) {
-            long dangerId = 20_000_000L + wildlife.predatorId(i);
-            residentPredatorDangerIds[i] = dangerId;
-            residentSimulation.addDangerZone(new WorldDangerZone(dangerId,
-                wildlife.predatorX(i), wildlife.predatorZ(i), 5f,
-                WorldDangerZone.Kind.PREDATOR));
-        }
-        residentPredatorDangerCount = predatorCount;
 
         if (residentLastUpdateWorldMs == Long.MIN_VALUE) {
             residentLastUpdateWorldMs = worldTimeMs;
