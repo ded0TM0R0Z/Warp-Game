@@ -8,6 +8,8 @@
 - First-person view includes visible empty hands. Equipment rendering can replace the empty-hand pose as weapon models become available.
 - The player sheet opens in the center of the screen. A character preview is shown on the left; overview, attributes, inventory and magic skills are on the right.
 - The player sheet is available in both map and first-person modes.
+- Attribute points can be spent directly from the stats tab; weapon and armor items can be equipped from inventory; learned magic skills can be learned/upgraded in the skills tab.
+- Equipped weapons appear in the first-person hand overlay; unarmed characters keep both empty hands visible.
 
 ## Attribute model
 
@@ -26,6 +28,13 @@
 - Meditation restores mana over time and increases wisdom; sustained meditation also increases intelligence. Wisdom training is faster at wisdom locations when the character meets the site's minimum wisdom requirement.
 - Training locations have minimum attribute gates. Entering an endurance site without the required endurance causes health damage instead of attribute progress.
 - Training uses the deterministic locations from `AttributeTrainingZones`; their geometry remains owned by the map/world branch.
+
+## Combat and magic
+
+- Two persistent hotbar slots can be assigned only to learned spells; long-press a slot to change its spell.
+- Casting uses the existing mana and cooldown system and calculates spell damage.
+- Actual target lookup and damage application are waiting for the living-world combat adapter in issue #51. The RPG branch does not create duplicate NPC or monster health/AI systems.
+- The physical strike action trains strength at strength locations; applying player damage to living targets uses the same pending adapter.
 
 ## Resource harvesting
 
