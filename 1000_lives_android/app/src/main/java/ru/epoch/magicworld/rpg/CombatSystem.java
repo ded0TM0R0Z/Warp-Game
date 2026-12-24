@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Random;
+import java.util.HashSet;
+import java.util.Set;
 
 /** Deterministic combat rules when supplied with a seeded Random instance. */
 public final class CombatSystem {
@@ -12,7 +14,7 @@ public final class CombatSystem {
         public final RpgCharacter character;
         public final int bonusAttack, bonusDefense;
         public Fighter(String id,RpgCharacter character,int bonusAttack,int bonusDefense){
-            if(id==null||character==null)throw new IllegalArgumentException("Fighter identity and character are required");
+            if(id==null||id.trim().isEmpty()||character==null)throw new IllegalArgumentException("Fighter identity and character are required");
             this.id=id;this.character=character;this.bonusAttack=Math.max(0,bonusAttack);this.bonusDefense=Math.max(0,bonusDefense);
         }
     }
@@ -62,8 +64,10 @@ public final class CombatSystem {
         MagicSystem.Spell spell=MagicSystem.getSpell(skill);
         if(spell==null)return new SpellCombatResult(false,"Некорректное заклинание",0,Collections.<Result>emptyList());
         List<Fighter> validTargets=new ArrayList<>();
+        Set<String> seenTargetIds=new HashSet<>();
         for(Fighter target:targets){
-            if(target!=null&&target.character.isAlive()&&validTargets.size()<spell.targets)
+            if(target!=null&&target.character!=attacker.character&&target.character.isAlive()
+                    &&seenTargetIds.add(target.id)&&validTargets.size()<spell.targets)
                 validTargets.add(target);
         }
         if(validTargets.isEmpty())
