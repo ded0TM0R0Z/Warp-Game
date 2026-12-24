@@ -162,7 +162,8 @@ final class ResidentAI {
     static float travelDecisionTime(float distance, float speed) {
         float safeDistance = Math.max(0f, distance);
         float safeSpeed = Math.max(0.35f, speed);
-        return Math.min(600f, safeDistance / safeSpeed + 10f);
+        // Add slack for obstacle detours and short-lived congestion.
+        return Math.min(600f, safeDistance / safeSpeed * 1.45f + 14f);
     }
 
     static float steeringScore(float alignment, float turnPenalty, float safetyMargin) {
