@@ -167,7 +167,7 @@ final class WildlifeSimulation {
         animal.z = z;
         animal.herdId = herd;
         animal.colorIndex = color;
-        animal.species = Math.floorMod(color, SPECIES_SPEED.length);
+        animal.species = Math.abs(color) % SPECIES_SPEED.length;
         animal.radius = 0.52f + random.nextFloat() * 0.18f;
         animal.walkSpeed = (0.85f + random.nextFloat() * 0.62f) * SPECIES_SPEED[animal.species];
         animal.id = nextAnimalId++;
