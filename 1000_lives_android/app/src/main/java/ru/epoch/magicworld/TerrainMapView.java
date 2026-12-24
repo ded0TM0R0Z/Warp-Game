@@ -49,8 +49,11 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private Chunk[] chunks;
     private GpuMesh bankMesh;
     private GpuMesh waterMesh;
-    private GpuMesh animalSphereMesh;
+    private GpuMesh animalMesh;
     private WildlifeSimulation wildlife;
+    private float[] animalLastX;
+    private float[] animalLastZ;
+    private float[] animalYaw;
     private final float[] animalModel = new float[16];
     private final float[] animalMvp = new float[16];
 
@@ -226,7 +229,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         reportLoadProgress(8, "Расчёт высот и биомов");
         buildHeightAndBiomeMaps();
         wildlife = new WildlifeSimulation(MapGeography.SEED);
-        animalSphereMesh = upload(createAnimalSphereMesh());
+        animalMesh = upload(createAnimalMesh());
         reportLoadProgress(17, "Построение рельефа");
         buildNormals();
         reportLoadProgress(23, "Подготовка лесов и природных объектов");
@@ -1158,63 +1161,94 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     }
 
     private void drawWildlife(long realtimeNowMs) {
-        if (wildlife == null || animalSphereMesh == null) return;
+        if (wildlife == null || animalMesh == null) return;
         wildlife.update(realtimeNowMs);
-        for (int i = 0; i < wildlife.count(); i++) {
+        int count = wildlife.count();
+        if (animalLastX == null || animalLastX.length != count) {
+            animalLastX = new float[count];
+            animalLastZ = new float[count];
+            animalYaw = new float[count];
+            for (int i = 0; i < count; i++) {
+                animalLastX[i] = wildlife.x(i);
+                animalLastZ[i] = wildlife.z(i);
+                animalYaw[i] = (float)(i * 2.3999632);
+            }
+        }
+        for (int i = 0; i < count; i++) {
             float x = wildlife.x(i);
             float z = wildlife.z(i);
             float radius = wildlife.radius(i);
+            float dx = x - animalLastX[i];
+            float dz = z - animalLastZ[i];
+            if (dx * dx + dz * dz > 0.0004f) animalYaw[i] = (float)Math.atan2(dz, dx);
+            animalLastX[i] = x;
+            animalLastZ[i] = z;
             float ground = renderedTerrainHeight(x, z);
 
             Matrix.setIdentityM(animalModel, 0);
-            Matrix.translateM(animalModel, 0, x, ground + radius, z);
+            Matrix.translateM(animalModel, 0, x, ground, z);
+            Matrix.rotateM(animalModel, 0, (float)-Math.toDegrees(animalYaw[i]), 0f, 1f, 0f);
             Matrix.scaleM(animalModel, 0, radius, radius, radius);
             Matrix.multiplyMM(animalMvp, 0, viewProjection, 0, animalModel, 0);
             GLES20.glUniformMatrix4fv(matrixUniform, 1, false, animalMvp, 0);
 
             float[] tint = ANIMAL_TINTS[wildlife.colorIndex(i) % ANIMAL_TINTS.length];
             GLES20.glUniform4f(tintUniform, tint[0], tint[1], tint[2], tint[3]);
-            drawMesh(animalSphereMesh);
+            drawMesh(animalMesh);
         }
         GLES20.glUniform4f(tintUniform, 1f, 1f, 1f, 1f);
     }
 
-    private FloatBuilder createAnimalSphereMesh() {
-        FloatBuilder sphere = new FloatBuilder(6000);
-        final int rings = 8;
-        final int sectors = 12;
+    /** One compact, shared quadruped mesh; each animal is still a single draw call. */
+    private FloatBuilder createAnimalMesh() {
+        FloatBuilder mesh = new FloatBuilder(9000);
+        appendAnimalEllipsoid(mesh, 0f, 0.43f, 0f, 0.62f, 0.31f, 0.31f);
+        appendAnimalEllipsoid(mesh, 0.48f, 0.57f, 0f, 0.25f, 0.27f, 0.23f);
+        appendAnimalEllipsoid(mesh, 0.72f, 0.72f, 0f, 0.24f, 0.21f, 0.20f);
+        appendAnimalEllipsoid(mesh, 0.78f, 0.94f, -0.13f, 0.065f, 0.15f, 0.065f);
+        appendAnimalEllipsoid(mesh, 0.78f, 0.94f, 0.13f, 0.065f, 0.15f, 0.065f);
+        appendAnimalEllipsoid(mesh, -0.67f, 0.51f, 0f, 0.22f, 0.10f, 0.10f);
+        appendAnimalEllipsoid(mesh, 0.39f, 0.20f, -0.19f, 0.085f, 0.23f, 0.085f);
+        appendAnimalEllipsoid(mesh, 0.39f, 0.20f, 0.19f, 0.085f, 0.23f, 0.085f);
+        appendAnimalEllipsoid(mesh, -0.39f, 0.20f, -0.19f, 0.085f, 0.23f, 0.085f);
+        appendAnimalEllipsoid(mesh, -0.39f, 0.20f, 0.19f, 0.085f, 0.23f, 0.085f);
+        return mesh;
+    }
+
+    private static void appendAnimalEllipsoid(FloatBuilder out, float cx, float cy, float cz,
+                                               float sx, float sy, float sz) {
+        final int rings = 6;
+        final int sectors = 8;
         for (int ring = 0; ring < rings; ring++) {
             float phi0 = (float)(-Math.PI * 0.5 + Math.PI * ring / rings);
             float phi1 = (float)(-Math.PI * 0.5 + Math.PI * (ring + 1) / rings);
             for (int sector = 0; sector < sectors; sector++) {
                 float theta0 = (float)(Math.PI * 2.0 * sector / sectors);
                 float theta1 = (float)(Math.PI * 2.0 * (sector + 1) / sectors);
-                float[] p00 = spherePoint(phi0, theta0);
-                float[] p01 = spherePoint(phi0, theta1);
-                float[] p10 = spherePoint(phi1, theta0);
-                float[] p11 = spherePoint(phi1, theta1);
-                appendSphereVertex(sphere, p00);
-                appendSphereVertex(sphere, p10);
-                appendSphereVertex(sphere, p11);
-                appendSphereVertex(sphere, p00);
-                appendSphereVertex(sphere, p11);
-                appendSphereVertex(sphere, p01);
+                appendAnimalVertex(out, cx, cy, cz, sx, sy, sz, phi0, theta0);
+                appendAnimalVertex(out, cx, cy, cz, sx, sy, sz, phi1, theta0);
+                appendAnimalVertex(out, cx, cy, cz, sx, sy, sz, phi1, theta1);
+                appendAnimalVertex(out, cx, cy, cz, sx, sy, sz, phi0, theta0);
+                appendAnimalVertex(out, cx, cy, cz, sx, sy, sz, phi1, theta1);
+                appendAnimalVertex(out, cx, cy, cz, sx, sy, sz, phi0, theta1);
             }
         }
-        return sphere;
     }
 
-    private static float[] spherePoint(float latitude, float longitude) {
+    private static void appendAnimalVertex(FloatBuilder out, float cx, float cy, float cz,
+                                           float sx, float sy, float sz,
+                                           float latitude, float longitude) {
         float horizontal = (float)Math.cos(latitude);
-        return new float[] {
-            horizontal * (float)Math.cos(longitude),
-            (float)Math.sin(latitude),
-            horizontal * (float)Math.sin(longitude)
-        };
-    }
-
-    private static void appendSphereVertex(FloatBuilder out, float[] p) {
-        out.vertex(p[0], p[1], p[2], p[0], p[1], p[2], 0xffffffff);
+        float nx = horizontal * (float)Math.cos(longitude);
+        float ny = (float)Math.sin(latitude);
+        float nz = horizontal * (float)Math.sin(longitude);
+        float normalX = nx / sx;
+        float normalY = ny / sy;
+        float normalZ = nz / sz;
+        float length = Math.max(0.0001f, (float)Math.sqrt(
+            normalX * normalX + normalY * normalY + normalZ * normalZ));
+        out.vertex(cx + nx * sx, cy + ny * sy, cz + nz * sz,
+            normalX / length, normalY / length, normalZ / length, 0xffffffff);
     }
 
     private boolean isVisible(Chunk chunk) {
