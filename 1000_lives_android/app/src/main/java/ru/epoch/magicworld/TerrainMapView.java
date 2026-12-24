@@ -798,8 +798,11 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
     private void appendTree(FloatBuilder out, float x, float base, float z,
                             float size, Random random, BiomeMap.Biome biome) {
-        firstPersonCollisions.addStaticCircle(x, z, 0.22f * size);
         int selected = TreeSpecies.chooseIndex(biome, random.nextInt(100));
+        float collisionRadius = selected == TreeSpecies.SPRUCE ? 0.98f * size
+            : (selected == TreeSpecies.PINE ? 0.72f * size
+                : (selected == TreeSpecies.WILLOW ? 0.76f * size : 0.22f * size));
+        firstPersonCollisions.addStaticCircle(x, z, collisionRadius);
         switch (selected) {
             case TreeSpecies.SPRUCE:
                 appendSpruce(out, x, base, z, size, random);
