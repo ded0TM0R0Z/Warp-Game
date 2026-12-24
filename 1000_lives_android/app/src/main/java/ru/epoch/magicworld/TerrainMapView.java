@@ -69,10 +69,6 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private GpuMesh residentMesh;
     private ResidentSimulationCore residentSimulation;
     private long residentLastUpdateWorldMs = Long.MIN_VALUE;
-    private float[] residentLastX;
-    private float[] residentLastZ;
-    private float[] residentYaw;
-    private int residentPreviousCount;
     private long[] residentPredatorDangerIds;
     private int residentPredatorDangerCount;
     private long residentLastDangerSyncWorldMs = Long.MIN_VALUE;
@@ -1565,6 +1561,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         ResidentProfile.Profession[] professions = {
             ResidentProfile.Profession.GATHERER, ResidentProfile.Profession.FARMER,
             ResidentProfile.Profession.HUNTER, ResidentProfile.Profession.WOODCUTTER,
+            ResidentProfile.Profession.STONECUTTER, ResidentProfile.Profession.MINER,
             ResidentProfile.Profession.CRAFTSMAN, ResidentProfile.Profession.BUILDER,
             ResidentProfile.Profession.GUARD, ResidentProfile.Profession.SCHOLAR
         };
@@ -1610,11 +1607,14 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         long resourceId = 1L;
         for (WorldResourceNode.Type type : WorldResourceNode.Type.values()) {
             int nodes = type == WorldResourceNode.Type.FOOD ? 18
-                : (type == WorldResourceNode.Type.WATER ? 12 : 10);
+                : (type == WorldResourceNode.Type.WATER ? 12
+                    : (type == WorldResourceNode.Type.STONE ? 14 : 10));
             float amount = type == WorldResourceNode.Type.FOOD ? 70f
-                : (type == WorldResourceNode.Type.WATER ? 80f : 55f);
+                : (type == WorldResourceNode.Type.WATER ? 80f
+                    : (type == WorldResourceNode.Type.STONE ? 65f : 55f));
             float maximum = type == WorldResourceNode.Type.FOOD ? 120f
-                : (type == WorldResourceNode.Type.WATER ? 120f : 90f);
+                : (type == WorldResourceNode.Type.WATER ? 120f
+                    : (type == WorldResourceNode.Type.STONE ? 100f : 90f));
             float regeneration = type == WorldResourceNode.Type.FOOD ? 0.055f
                 : (type == WorldResourceNode.Type.WATER ? 0.045f
                     : (type == WorldResourceNode.Type.WOOD ? 0.012f : 0f));
@@ -1674,39 +1674,23 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
         java.util.List<ResidentProfile> residents = residentSimulation.residentsView();
         int count = residents.size();
-        if (residentLastX == null || residentLastX.length < count) {
-            int capacity = Math.max(96, Math.max(count,
-                residentLastX == null ? 0 : residentLastX.length * 2));
-            residentLastX = residentLastX == null ? new float[capacity]
-                : java.util.Arrays.copyOf(residentLastX, capacity);
-            residentLastZ = residentLastZ == null ? new float[capacity]
-                : java.util.Arrays.copyOf(residentLastZ, capacity);
-            residentYaw = residentYaw == null ? new float[capacity]
-                : java.util.Arrays.copyOf(residentYaw, capacity);
-        }
-        for (int i = residentPreviousCount; i < count; i++) {
-            residentLastX[i] = residents.get(i).x();
-            residentLastZ[i] = residents.get(i).z();
-            residentYaw[i] = (float)(i * 2.3999632);
-        }
-
+        // One fixed-step interpolation sample is shared by every resident this frame.
+        float alpha = residentSimulation.interpolationAlpha();
         int rendered = 0;
         for (int i = 0; i < count && rendered < MAX_RESIDENTS_RENDERED; i++) {
             ResidentProfile resident = residents.get(i);
             if (!resident.isAlive()) continue;
-            float x = resident.x();
-            float z = resident.z();
-            float dx = x - residentLastX[i];
-            float dz = z - residentLastZ[i];
-            if (dx * dx + dz * dz > 0.0004f) residentYaw[i] = (float)Math.atan2(dz, dx);
-            residentLastX[i] = x;
-            residentLastZ[i] = z;
+            float x = resident.renderX(alpha);
+            float z = resident.renderZ(alpha);
+            float heading = resident.renderHeadingRadians(alpha);
 
             float ground = renderedTerrainHeight(x, z);
             float scale = 0.92f;
             if (!isSphereVisible(x, ground + scale * 0.75f, z, scale * 1.8f)) continue;
             float bob = 0.008f * (float)Math.sin(worldTimeMs * 0.004f + i * 1.7f);
-            float rotationDegrees = (float)-Math.toDegrees(residentYaw[i]);
+            // Resident heading is zero along world +Z; the mesh also faces local +Z.
+            // Apply yaw only: no lateral model offset or camera-relative steering.
+            float rotationDegrees = (float)Math.toDegrees(heading);
             Matrix.setIdentityM(animalModel, 0);
             Matrix.translateM(animalModel, 0, x, ground + bob, z);
             Matrix.rotateM(animalModel, 0, rotationDegrees, 0f, 1f, 0f);
@@ -1719,7 +1703,6 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             drawMesh(residentMesh);
             rendered++;
         }
-        residentPreviousCount = count;
         Matrix.setIdentityM(animalNormalRotation, 0);
         GLES20.glUniformMatrix4fv(normalRotationUniform, 1, false, animalNormalRotation, 0);
         GLES20.glUniform4f(tintUniform, 1f, 1f, 1f, 1f);
@@ -1731,6 +1714,8 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             case FARMER: GLES20.glUniform4f(tintUniform, 0.68f, 0.57f, 0.31f, 1f); break;
             case HUNTER: GLES20.glUniform4f(tintUniform, 0.56f, 0.34f, 0.29f, 1f); break;
             case WOODCUTTER: GLES20.glUniform4f(tintUniform, 0.43f, 0.31f, 0.22f, 1f); break;
+            case STONECUTTER: GLES20.glUniform4f(tintUniform, 0.55f, 0.55f, 0.58f, 1f); break;
+            case MINER: GLES20.glUniform4f(tintUniform, 0.34f, 0.39f, 0.46f, 1f); break;
             case CRAFTSMAN: GLES20.glUniform4f(tintUniform, 0.39f, 0.49f, 0.64f, 1f); break;
             case BUILDER: GLES20.glUniform4f(tintUniform, 0.56f, 0.54f, 0.46f, 1f); break;
             case GUARD: GLES20.glUniform4f(tintUniform, 0.38f, 0.39f, 0.43f, 1f); break;
