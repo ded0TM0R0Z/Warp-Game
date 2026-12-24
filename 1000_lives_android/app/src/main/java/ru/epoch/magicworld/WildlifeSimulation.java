@@ -60,6 +60,7 @@ final class WildlifeSimulation {
     float predatorZ(int index) { return predators.z(index); }
     float predatorRenderX(int index) { return predators.renderX(index, interpolationAlpha()); }
     float predatorRenderZ(int index) { return predators.renderZ(index, interpolationAlpha()); }
+    float predatorRenderHeading(int index) { return predators.renderHeading(index, interpolationAlpha()); }
     float predatorRadius(int index) { return predators.radius(index); }
     float predatorHeading(int index) { return predators.heading(index); }
     long predatorId(int index) { return predators.id(index); }
@@ -117,6 +118,7 @@ final class WildlifeSimulation {
     float z(int index) { return animals[index].z; }
     float renderX(int index) { Animal animal = animals[index]; float a = interpolationAlpha(); return animal.previousX + (animal.x - animal.previousX) * a; }
     float renderZ(int index) { Animal animal = animals[index]; float a = interpolationAlpha(); return animal.previousZ + (animal.z - animal.previousZ) * a; }
+    float renderHeading(int index) { Animal animal = animals[index]; float a = interpolationAlpha(); float d = (float)Math.atan2(Math.sin(animal.heading - animal.previousHeading), Math.cos(animal.heading - animal.previousHeading)); return animal.previousHeading + d * a; }
     float interpolationAlpha() { return Math.max(0f, Math.min(1f, updateAccumulator / SIMULATION_STEP_SECONDS)); }
     float radius(int index) { return animals[index].radius; }
     int colorIndex(int index) { return animals[index].colorIndex; }
@@ -216,6 +218,7 @@ final class WildlifeSimulation {
         animal.z = z;
         animal.previousX = x;
         animal.previousZ = z;
+        animal.previousHeading = animal.heading;
         animal.herdId = herd;
         animal.colorIndex = color;
         animal.species = Math.abs(color) % SPECIES_SPEED.length;
@@ -274,6 +277,7 @@ final class WildlifeSimulation {
         if (!animal.alive) return;
         animal.previousX = animal.x;
         animal.previousZ = animal.z;
+        animal.previousHeading = animal.heading;
         animal.ageSeconds += deltaSeconds;
         animal.foodReserve = Math.max(0f, animal.foodReserve
             - 0.026f * SPECIES_METABOLISM[animal.species] * deltaSeconds);
@@ -709,7 +713,7 @@ final class WildlifeSimulation {
         float health = 100f;
         float x, z, previousX, previousZ, targetX, targetZ;
         float velocityX, velocityZ;
-        float radius, walkSpeed, heading, stateTimer;
+        float radius, walkSpeed, heading, previousHeading, stateTimer;
         float ageSeconds, foodReserve, reproductionCooldown, pregnancyTimer;
         float blockedSeconds;
         int herdId, colorIndex, state, sex, species;
