@@ -56,8 +56,10 @@ public class ResidentSimulationCoreTest {
         second.setNeeds(10f, 10f, 10f, 95f);
         sim.addResident(first);
         sim.addResident(second);
-        sim.advance(60f);
+        for (int i = 0; i < 4; i++) sim.advance(8f);
         assertTrue(Math.abs(sim.relationship(first.id(), second.id())) > 0.001f);
+        assertEquals(second.id(), first.partnerId());
+        assertEquals(first.id(), second.partnerId());
     }
 
     @Test public void incompatiblePersonalitiesDevelopNegativeRelationships() {
@@ -70,9 +72,14 @@ public class ResidentSimulationCoreTest {
         second.setNeeds(10f, 10f, 10f, 95f);
         sim.addResident(first);
         sim.addResident(second);
-        sim.advance(8f);
+        for (int i = 0; i < 3; i++) sim.advance(8f);
         assertTrue("personality mismatch should produce a negative relationship",
             sim.relationship(first.id(), second.id()) < 0f);
+        boolean conflictRecorded = false;
+        for (WorldHistoryLog.Event event : sim.history().snapshot()) {
+            if (event.type == WorldHistoryLog.Type.SOCIAL_CONFLICT) conflictRecorded = true;
+        }
+        assertTrue("serious incompatibility should be written to world history", conflictRecorded);
     }
 
     @Test public void historyIsBounded() {
