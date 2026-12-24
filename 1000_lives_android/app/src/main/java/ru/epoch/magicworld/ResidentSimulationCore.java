@@ -187,6 +187,9 @@ public final class ResidentSimulationCore {
                 goals.remove(resident.id());
                 decisionTimers.remove(resident.id());
                 explorationTargets.remove(resident.id());
+                explorationHistory.remove(resident.id());
+                navigationRoutes.remove(resident.id());
+                failedResourceRoutes.remove(resident.id());
                 perceivedDanger.remove(resident.id());
                 pregnancyTimers.remove(resident.id());
                 pregnancyFatherIds.remove(resident.id());
