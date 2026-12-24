@@ -101,7 +101,14 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private float playerYaw = 0f;
     private float playerPitch = 0f;
     private long lastPlayerUpdateNs = 0L;
+    private volatile boolean jumpRequested;
+    private float playerVerticalOffset = 0f;
+    private float playerVerticalVelocity = 0f;
     private static final float PLAYER_SPEED = 8.0f;
+    private static final float PLAYER_JUMP_SPEED = 7.2f;
+    private static final float PLAYER_GRAVITY = 19.5f;
+    private static final float MAX_WALKABLE_GRADE = 0.82f;
+    private static final float MAX_STEP_HEIGHT = 0.42f;
 
     private float downX;
     private float downY;
@@ -191,6 +198,11 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         movementStrafe = Math.max(-1f, Math.min(1f, strafe));
     }
 
+    /** Requests a jump; the render-thread controller applies takeoff and gravity. */
+    public void requestJump() {
+        jumpRequested = true;
+    }
+
     public float getPlayerX() { return playerX; }
     public float getPlayerZ() { return playerZ; }
 
@@ -255,7 +267,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
         if (firstPersonMode) {
             float eyeX = playerX;
-            float eyeY = renderedTerrainHeight(playerX, playerZ) + 1.62f;
+            float eyeY = renderedTerrainHeight(playerX, playerZ) + 1.62f + playerVerticalOffset;
             float eyeZ = playerZ;
             float horizontalLook = (float)Math.cos(playerPitch);
             float targetX = eyeX + (float)Math.sin(playerYaw) * horizontalLook;
@@ -1580,23 +1592,68 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
     private void updatePlayer(float dt) {
         if (dt <= 0f) return;
+
+        if (jumpRequested) {
+            jumpRequested = false;
+            if (playerVerticalOffset <= 0.001f && playerVerticalVelocity <= 0.001f) {
+                playerVerticalVelocity = PLAYER_JUMP_SPEED;
+            }
+        }
+        if (playerVerticalOffset > 0f || playerVerticalVelocity > 0f) {
+            playerVerticalVelocity -= PLAYER_GRAVITY * dt;
+            playerVerticalOffset += playerVerticalVelocity * dt;
+            if (playerVerticalOffset <= 0f) {
+                playerVerticalOffset = 0f;
+                playerVerticalVelocity = 0f;
+            }
+        }
+
         float forward = movementForward;
         float strafe = movementStrafe;
         float inputLength = (float)Math.sqrt(forward * forward + strafe * strafe);
         if (inputLength > 1f) { forward /= inputLength; strafe /= inputLength; }
         if (Math.abs(forward) + Math.abs(strafe) < 0.001f) return;
 
-        float dx = ((float)Math.sin(playerYaw) * forward
-                + (float)Math.cos(playerYaw) * strafe) * PLAYER_SPEED * dt;
-        float dz = (-(float)Math.cos(playerYaw) * forward
-                + (float)Math.sin(playerYaw) * strafe) * PLAYER_SPEED * dt;
-        float nextX = Math.max(-HALF_WIDTH + 5f, Math.min(HALF_WIDTH - 5f, playerX + dx));
-        float nextZ = Math.max(-HALF_DEPTH + 5f, Math.min(HALF_DEPTH - 5f, playerZ + dz));
-        if (MapGeography.isWater(nextX, nextZ) || MapGeography.riftDepthAt(nextX, nextZ) > 2.4f)
-            return;
+        float directionX = (float)Math.sin(playerYaw) * forward
+                + (float)Math.cos(playerYaw) * strafe;
+        float directionZ = -(float)Math.cos(playerYaw) * forward
+                + (float)Math.sin(playerYaw) * strafe;
         float currentHeight = renderedTerrainHeight(playerX, playerZ);
+        float travel = PLAYER_SPEED * dt;
+        float nextX = Math.max(-HALF_WIDTH + 5f,
+                Math.min(HALF_WIDTH - 5f, playerX + directionX * travel));
+        float nextZ = Math.max(-HALF_DEPTH + 5f,
+                Math.min(HALF_DEPTH - 5f, playerZ + directionZ * travel));
+        if (MapGeography.isWater(nextX, nextZ)
+                || MapGeography.riftDepthAt(nextX, nextZ) > 2.4f) return;
+
+        float horizontalDistance = (float)Math.sqrt(
+                (nextX - playerX) * (nextX - playerX)
+                + (nextZ - playerZ) * (nextZ - playerZ));
+        if (horizontalDistance < 0.0001f) return;
         float nextHeight = renderedTerrainHeight(nextX, nextZ);
-        if (Math.abs(nextHeight - currentHeight) > Math.max(1.2f, dt * 18f)) return;
+        float rise = nextHeight - currentHeight;
+        float grade = rise / horizontalDistance;
+
+        // A steep face is not a climbable ramp. This also keeps the player from
+        // stepping up abrupt terrain lips while the world collision API is integrated.
+        if (grade > MAX_WALKABLE_GRADE || rise > MAX_STEP_HEIGHT) return;
+
+        if (grade > 0f) {
+            // Keep uphill travel slower in world space instead of preserving only
+            // horizontal speed; steeper walkable slopes reduce horizontal velocity.
+            float uphillFactor = 1f / (1f + grade * 1.75f);
+            nextX = playerX + (nextX - playerX) * uphillFactor;
+            nextZ = playerZ + (nextZ - playerZ) * uphillFactor;
+            nextHeight = renderedTerrainHeight(nextX, nextZ);
+            horizontalDistance = (float)Math.sqrt(
+                    (nextX - playerX) * (nextX - playerX)
+                    + (nextZ - playerZ) * (nextZ - playerZ));
+            if (horizontalDistance < 0.0001f) return;
+            grade = (nextHeight - currentHeight) / horizontalDistance;
+            if (grade > MAX_WALKABLE_GRADE) return;
+        }
+
         playerX = nextX;
         playerZ = nextZ;
         cameraX = playerX;
@@ -1618,7 +1675,8 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
                     if (event.getPointerCount() == 1) {
                         float dx = x - lastX;
                         float dy = y - lastY;
-                        playerYaw += dx * 0.0042f;
+                        // Dragging the view to the right turns the camera to the right.
+                        playerYaw -= dx * 0.0042f;
                         while (playerYaw > Math.PI) playerYaw -= (float)(Math.PI * 2.0);
                         while (playerYaw < -Math.PI) playerYaw += (float)(Math.PI * 2.0);
                         playerPitch = Math.max(-0.78f, Math.min(0.78f, playerPitch - dy * 0.0035f));
