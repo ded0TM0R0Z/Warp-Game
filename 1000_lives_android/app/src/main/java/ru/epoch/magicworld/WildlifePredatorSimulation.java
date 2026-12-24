@@ -21,6 +21,7 @@ final class WildlifePredatorSimulation {
         long id;
         int packId;
         float x, z, previousX, previousZ, radius, speed, health, hunger, cooldown;
+        float heading, previousHeading;
         float targetX, targetZ;
         float blockedSeconds, heading;
         long targetPreyId = -1L;
@@ -48,6 +49,7 @@ final class WildlifePredatorSimulation {
     float z(int index) { return predators[index].z; }
     float renderX(int index, float alpha) { Predator p = predators[index]; float t = Math.max(0f, Math.min(1f, alpha)); return p.previousX + (p.x - p.previousX) * t; }
     float renderZ(int index, float alpha) { Predator p = predators[index]; float t = Math.max(0f, Math.min(1f, alpha)); return p.previousZ + (p.z - p.previousZ) * t; }
+    float renderHeading(int index, float alpha) { Predator p = predators[index]; float t = Math.max(0f, Math.min(1f, alpha)); float d = (float)Math.atan2(Math.sin(p.heading - p.previousHeading), Math.cos(p.heading - p.previousHeading)); return p.previousHeading + d * t; }
     float radius(int index) { return predators[index].radius; }
     long id(int index) { return predators[index].id; }
     int packId(int index) { return predators[index].packId; }
@@ -96,6 +98,8 @@ final class WildlifePredatorSimulation {
         predator.speed = 2.28f + random.nextFloat() * 0.28f;
         predator.health = 100f;
         predator.hunger = 42f + random.nextFloat() * 22f;
+        predator.heading = random.nextFloat() * (float)(Math.PI * 2.0);
+        predator.previousHeading = predator.heading;
         choosePatrolTarget(predator);
         predators[count++] = predator;
     }
@@ -109,6 +113,7 @@ final class WildlifePredatorSimulation {
             if (!predator.alive) continue;
             predator.previousX = predator.x;
             predator.previousZ = predator.z;
+            predator.previousHeading = predator.heading;
             predator.hunger = Math.min(100f, predator.hunger + 0.055f * delta);
             predator.cooldown = Math.max(0f, predator.cooldown - delta);
             if (predator.hunger > 94f) predator.health -= 0.025f * delta;
