@@ -1145,7 +1145,9 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                     for (Obstacle obstacle : obstacleGrid[gx][gz]) {
                         float ox = obstacle.x - a.x;
                         float oz = obstacle.z - a.z;
-                        float along = Math.max(0f, Math.min(3.2f, ox * dirX + oz * dirZ));
+                        float projection = ox * dirX + oz * dirZ;
+                        if (projection < -0.5f || projection > 3.8f) continue;
+                        float along = Math.max(0f, Math.min(3.2f, projection));
                         float nearX = ox - dirX * along;
                         float nearZ = oz - dirZ * along;
                         float distance = (float)Math.sqrt(nearX * nearX + nearZ * nearZ);
