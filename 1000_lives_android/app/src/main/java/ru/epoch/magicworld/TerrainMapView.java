@@ -2080,8 +2080,9 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         if (!isSphereVisible(playerX, ground + scale * 0.75f, playerZ, scale * 1.8f)) return;
         Matrix.setIdentityM(animalModel, 0);
         Matrix.translateM(animalModel, 0, playerX, ground, playerZ);
-        Matrix.rotateM(animalModel, 0, (float)Math.toDegrees(playerYaw), 0f, 1f, 0f);
-        Matrix.setRotateM(animalNormalRotation, 0, (float)Math.toDegrees(playerYaw), 0f, 1f, 0f);
+        float avatarYaw = playerYaw + (float)Math.PI;
+        Matrix.rotateM(animalModel, 0, (float)Math.toDegrees(avatarYaw), 0f, 1f, 0f);
+        Matrix.setRotateM(animalNormalRotation, 0, (float)Math.toDegrees(avatarYaw), 0f, 1f, 0f);
         GLES20.glUniformMatrix4fv(normalRotationUniform, 1, false, animalNormalRotation, 0);
         Matrix.scaleM(animalModel, 0, scale, scale, scale);
         Matrix.multiplyMM(animalMvp, 0, viewProjection, 0, animalModel, 0);
