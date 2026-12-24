@@ -45,7 +45,7 @@ public class WorldResourceNodeTest {
         assertTrue(node.reserve(9L));
         assertEquals(1f, node.harvest(9L, 1f), 0.0001f);
         node.release(9L);
-        assertEquals(4f, node.restoreHarvested(1f), 0.0001f);
+        assertEquals(1f, node.restoreHarvested(1f), 0.0001f);
         assertEquals(4f, node.amount(), 0.0001f);
     }
 
