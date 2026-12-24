@@ -12,6 +12,7 @@ on:
       - feature/1000-lives-detailed-natural-regions
       - feature/1000-lives-time-controls-tree-variation
       - feature/1000-lives-refined-trees-menu-ground-texture
+      - feature/1000-lives-v0.7.8-natural-density-surface-textures
     paths:
       - "1000_lives_android/**"
       - ".github/workflows/1000-lives-android.yml"

@@ -6,12 +6,14 @@ import static org.junit.Assert.assertTrue;
 
 public class TreeSpeciesTest {
     @Test
-    public void allSpeciesStayWithinTheShorterHeightRange() {
-        for (int species = 0; species < 5; species++) {
+    public void deciduousAndPineTreesUseShorterHeightRangesWhileSpruceKeepsItsOldHeight() {
+        assertEquals(7.4f, TreeSpecies.heightFor(TreeSpecies.SPRUCE, 0f), 0.001f);
+        assertEquals(10.4f, TreeSpecies.heightFor(TreeSpecies.SPRUCE, 1f), 0.001f);
+        for (int species = TreeSpecies.OAK; species <= TreeSpecies.PINE; species++) {
             float low = TreeSpecies.heightFor(species, 0f);
             float high = TreeSpecies.heightFor(species, 1f);
-            assertTrue(low >= 5.0f);
-            assertTrue(high <= 7.0f);
+            assertTrue(low >= 3.9f);
+            assertTrue(high <= 5.2f);
             assertTrue(high > low);
         }
     }
