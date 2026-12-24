@@ -12,7 +12,12 @@ import android.view.MotionEvent;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
+import java.util.ArrayList;
 import java.util.Random;
+
+import ru.epoch.magicworld.rpg.Item;
+import ru.epoch.magicworld.rpg.ItemCatalog;
+import ru.epoch.magicworld.rpg.RpgProfile;
 
 import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
@@ -31,6 +36,10 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         void onResidentSelected(ResidentProfile resident, ResidentDecisionEngine.Goal goal,
                                 float relationship);
         void onSelectionCleared();
+    }
+
+    public interface PlayerHarvestListener {
+        void onHarvest(String message, boolean success);
     }
 
     private final LoadListener loadListener;
@@ -152,6 +161,9 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private long lastPlayerFrameMs = Long.MIN_VALUE;
     private float savedMapDistance = 650f;
     private final FirstPersonCollisionWorld firstPersonCollisions = new FirstPersonCollisionWorld();
+    private final ArrayList<WorldResourceNode> playerResourceNodes = new ArrayList<>();
+    private long nextPlayerResourceId = 10_000_000L;
+    private static final long PLAYER_RESOURCE_OWNER_ID = Long.MIN_VALUE + 17L;
     private long lastDynamicCollisionSyncMs = Long.MIN_VALUE;
     private volatile boolean playerSpawnNeedsResolve;
 
@@ -237,6 +249,81 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     public boolean isFirstPersonEnabled() { return firstPersonEnabled; }
     public float getPlayerX() { return playerX; }
     public float getPlayerZ() { return playerZ; }
+
+    /** Harvests the closest visible tree, rock or ore vein from the player's position. */
+    public void harvestNearestResource(RpgProfile profile, PlayerHarvestListener listener) {
+        if (profile == null) {
+            if (listener != null) listener.onHarvest("Профиль игрока недоступен.", false);
+            return;
+        }
+        queueEvent(() -> {
+            if (!firstPersonEnabled) {
+                postHarvestResult(listener, "Сначала войдите в игровой режим.", false);
+                return;
+            }
+            WorldResourceNode nearest = null;
+            float bestDistanceSquared = 3.2f * 3.2f;
+            for (WorldResourceNode node : playerResourceNodes) {
+                if (node.isDepleted()) continue;
+                float dx = node.x() - playerX;
+                float dz = node.z() - playerZ;
+                float distanceSquared = dx * dx + dz * dz;
+                if (distanceSquared < bestDistanceSquared) {
+                    bestDistanceSquared = distanceSquared;
+                    nearest = node;
+                }
+            }
+            if (nearest == null) {
+                postHarvestResult(listener, "Рядом нет дерева, камня или рудной жилы.", false);
+                return;
+            }
+            Item item = playerItemFor(nearest.type());
+            if (item == null || !nearest.reserve(PLAYER_RESOURCE_OWNER_ID)) {
+                postHarvestResult(listener, "Этот ресурс сейчас недоступен.", false);
+                return;
+            }
+            float harvested = nearest.harvest(PLAYER_RESOURCE_OWNER_ID, 1f);
+            nearest.release(PLAYER_RESOURCE_OWNER_ID);
+            int quantity = (int)Math.floor(harvested + 0.0001f);
+            if (quantity <= 0) {
+                postHarvestResult(listener, "Не удалось добыть ресурс.", false);
+                return;
+            }
+            WorldResourceNode harvestedNode = nearest;
+            uiHandler.post(() -> {
+                int accepted = profile.getInventory().add(item, quantity);
+                if (accepted < quantity) {
+                    float rollback = quantity - accepted;
+                    queueEvent(() -> harvestedNode.restoreHarvested(rollback));
+                }
+                if (accepted > 0) {
+                    postHarvestResult(listener, "Получено: " + item.getName() + " ×" + accepted, true);
+                } else {
+                    postHarvestResult(listener, "Инвентарь заполнен. Освободите место.", false);
+                }
+            });
+        });
+    }
+
+    private void postHarvestResult(PlayerHarvestListener listener, String message, boolean success) {
+        if (listener != null) uiHandler.post(() -> listener.onHarvest(message, success));
+    }
+
+    private static Item playerItemFor(WorldResourceNode.Type type) {
+        switch (type) {
+            case WOOD: return ItemCatalog.get("wood");
+            case STONE: return ItemCatalog.get("stone");
+            case ORE: return ItemCatalog.get("copper_ore");
+            case FOOD: return ItemCatalog.get("berries");
+            default: return null;
+        }
+    }
+
+    private void registerPlayerResource(WorldResourceNode.Type type, float x, float z, float amount) {
+        if (playerResourceNodes.size() >= 12_000) return;
+        playerResourceNodes.add(new WorldResourceNode(nextPlayerResourceId++, type,
+            x, z, amount));
+    }
 
     public void setFirstPersonMove(float forward, float strafe) {
         playerForwardInput = Math.max(-1f, Math.min(1f, forward));
@@ -442,6 +529,8 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
     private void buildWorldGeometry() {
         firstPersonCollisions.clearStatic();
+        playerResourceNodes.clear();
+        nextPlayerResourceId = 10_000_000L;
         reportLoadProgress(8, "Расчёт высот и биомов");
         buildHeightAndBiomeMaps();
         wildlife = new WildlifeSimulation(MapGeography.SEED);
@@ -835,6 +924,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private void appendTree(FloatBuilder out, float x, float base, float z,
                             float size, Random random, BiomeMap.Biome biome) {
         int selected = TreeSpecies.chooseIndex(biome, random.nextInt(100));
+        registerPlayerResource(WorldResourceNode.Type.WOOD, x, z, Math.max(2f, 5f * size));
         float collisionRadius = selected == TreeSpecies.SPRUCE ? 0.98f * size
             : (selected == TreeSpecies.PINE ? 0.72f * size
                 : (selected == TreeSpecies.WILLOW ? 0.76f * size : 0.22f * size));
@@ -977,6 +1067,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         int color = random.nextBoolean() ? 0xff777b73 : 0xff85877d;
         appendFacetedBoulder(out, x, base, z,
             0.70f * size, 0.58f * size, 0.62f * size, color, random);
+        registerPlayerResource(WorldResourceNode.Type.STONE, x, z, Math.max(2f, 4f * size));
         firstPersonCollisions.addStaticCircle(x, z, 0.72f * size);
     }
 
@@ -1126,6 +1217,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private void appendDesertRock(FloatBuilder out, float x, float base, float z,
                                   float size, Random random) {
         firstPersonCollisions.addStaticCircle(x, z, 0.68f * size);
+        registerPlayerResource(WorldResourceNode.Type.STONE, x, z, Math.max(2f, 3f * size));
         int color = random.nextBoolean() ? 0xff9a8058 : 0xffad9166;
         appendFacetedBoulder(out, x, base, z,
             0.66f * size, 0.42f * size, 0.58f * size, color, random);
@@ -1134,6 +1226,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private void appendOreVein(FloatBuilder out, float x, float base, float z,
                                float size, Random random) {
         firstPersonCollisions.addStaticCircle(x, z, 0.60f * size);
+        registerPlayerResource(WorldResourceNode.Type.ORE, x, z, Math.max(2f, 3f * size));
         int host = random.nextBoolean() ? 0xff4f5551 : 0xff5d625d;
         appendFacetedBoulder(out, x, base, z,
             0.56f * size, 0.30f * size, 0.50f * size, host, random);
@@ -1186,6 +1279,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
     private void appendFallenLog(FloatBuilder out, float x, float base, float z,
                                  float size, Random random) {
+        registerPlayerResource(WorldResourceNode.Type.WOOD, x, z, Math.max(2f, 2.5f * size));
         float angle = random.nextFloat() * (float)(Math.PI * 2.0);
         float dx = (float)Math.cos(angle) * 1.55f * size;
         float dz = (float)Math.sin(angle) * 1.55f * size;
