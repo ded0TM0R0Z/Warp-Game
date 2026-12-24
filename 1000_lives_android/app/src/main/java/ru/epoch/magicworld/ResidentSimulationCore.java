@@ -108,7 +108,13 @@ public final class ResidentSimulationCore {
         worldTimeExactSeconds += delta;
         rebuildSpatialGrid();
         for (ResidentProfile resident : residents) {
-            if (!resident.isAlive()) continue;
+            if (!resident.isAlive()) {
+                releaseTarget(resident.id());
+                goals.remove(resident.id());
+                decisionTimers.remove(resident.id());
+                perceivedDanger.remove(resident.id());
+                continue;
+            }
             resident.age(delta);
             resident.changeNeeds(0.012f * delta, 0.019f * delta,
                 0.006f * delta, 0.004f * delta);
