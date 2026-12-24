@@ -31,6 +31,7 @@ public final class PlayerInfoPanel extends LinearLayout {
     private int selectedTab;
     private CloseListener closeListener;
     private Runnable equipmentChangedListener;
+    private Runnable profileChangedListener;
 
     public PlayerInfoPanel(Context context, RpgProfile playerProfile) {
         super(context);
@@ -109,6 +110,7 @@ public final class PlayerInfoPanel extends LinearLayout {
 
     public void setCloseListener(CloseListener listener) { closeListener = listener; }
     public void setEquipmentChangedListener(Runnable listener) { equipmentChangedListener = listener; }
+    public void setProfileChangedListener(Runnable listener) { profileChangedListener = listener; }
     public void refreshContent() { refresh(); }
 
     private void refresh() {
@@ -133,7 +135,10 @@ public final class PlayerInfoPanel extends LinearLayout {
                 content.setText(inventory(profile.getInventory(), profile.getEquipment()));
                 updateInventoryControls();
                 break;
-            case 3: content.setText(skills(profile.getMagic())); break;
+            case 3:
+                content.setText(skills(profile.getMagic()));
+                updateSkillControls();
+                break;
             default: content.setText(overview(c, profile.getEquipment())); break;
         }
     }
@@ -168,6 +173,34 @@ public final class PlayerInfoPanel extends LinearLayout {
         actionControls.addView(text(getContext(),
             "Осталось очков: " + character.getUnspentAttributePoints(), 10, 0xffaebca8, false),
             new LayoutParams(LayoutParams.MATCH_PARENT, dp(24)));
+    }
+
+    private void updateSkillControls() {
+        actionControls.setVisibility(VISIBLE);
+        RpgCharacter character = profile.getCharacter();
+        MagicSystem magic = profile.getMagic();
+        actionControls.addView(text(getContext(),
+            "Очки навыков: " + character.getUnspentSkillPoints(), 10, 0xffaebca8, true),
+            new LayoutParams(LayoutParams.MATCH_PARENT, dp(28)));
+        for (MagicSystem.Skill skill : MagicSystem.Skill.values()) {
+            int rank = magic.getRank(skill);
+            if (rank >= 5) continue;
+            final MagicSystem.Skill selected = skill;
+            String label = rank == 0 ? "ИЗУЧИТЬ: " : "УЛУЧШИТЬ: ";
+            TextView button = actionButton(label + MagicSystem.getSpell(skill).name
+                + (rank == 0 ? "" : " · " + rank + " → " + (rank + 1)), () -> {
+                    boolean changed = rank == 0
+                        ? magic.learn(selected, character) : magic.upgrade(selected, character);
+                    if (changed) {
+                        refresh();
+                        if (profileChangedListener != null) profileChangedListener.run();
+                    }
+                });
+            boolean enabled = character.getUnspentSkillPoints() > 0;
+            button.setEnabled(enabled);
+            button.setAlpha(enabled ? 1f : 0.35f);
+            actionControls.addView(button, new LayoutParams(LayoutParams.MATCH_PARENT, dp(38)));
+        }
     }
 
     private void updateInventoryControls() {
