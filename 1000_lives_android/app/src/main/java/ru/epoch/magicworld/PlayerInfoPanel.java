@@ -96,6 +96,7 @@ public final class PlayerInfoPanel extends LinearLayout {
     }
 
     public void setCloseListener(CloseListener listener) { closeListener = listener; }
+    public void refreshContent() { refresh(); }
 
     private void refresh() {
         for (int i = 0; i < tabs.length; i++) {
