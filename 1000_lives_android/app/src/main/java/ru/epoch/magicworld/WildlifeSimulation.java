@@ -1,6 +1,9 @@
 package ru.epoch.magicworld;
 
 import java.util.Random;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * Lightweight autonomous peaceful wildlife.
@@ -8,33 +11,114 @@ import java.util.Random;
  * the canyon, mountains and the desert transition zone.
  */
 final class WildlifeSimulation {
-    static final int ANIMAL_COUNT = 32;
+    static final int INITIAL_ANIMAL_COUNT = 64;
+    static final int MAX_ANIMAL_COUNT = 96;
+    private static final int HERD_COUNT = 8;
     static final int WANDERING = 0;
     static final int GRAZING = 1;
     static final int RESTING = 2;
     static final int ALERT = 3;
+    private static final float OLD_AGE_SECONDS = 2400f;
+    private static final float STARVATION_THRESHOLD = 8f;
+    private static final float[] SPECIES_SPEED = {1.12f, 0.94f, 0.76f, 1.04f};
+    private static final float[] SPECIES_GRAZING = {0.78f, 0.92f, 1.16f, 0.86f};
+    private static final float[] SPECIES_METABOLISM = {0.92f, 1.02f, 1.14f, 0.98f};
+    private static final float[] SPECIES_MATURITY = {82f, 96f, 128f, 90f};
+    private static final float[] SPECIES_GESTATION = {42f, 48f, 62f, 46f};
 
     private static final float HALF_WORLD = MapGeography.MAP_WIDTH * 0.5f;
     private static final float EDGE_MARGIN = 8f;
     private static final float MIN_NEIGHBOR_DISTANCE = 1.35f;
 
-    private final Animal[] animals = new Animal[ANIMAL_COUNT];
+    private final Animal[] animals = new Animal[MAX_ANIMAL_COUNT];
+    private final float[] herdCenterX = new float[HERD_COUNT];
+    private final float[] herdCenterZ = new float[HERD_COUNT];
+    private final int[] herdPopulation = new int[HERD_COUNT];
     private final Random random;
+    private final WorldHistoryLog history = new WorldHistoryLog(1024);
+    private final ArrayList<WorldDangerZone> threats = new ArrayList<>();
+    private final Map<Long, Long> perceivedThreats = new HashMap<>();
+    private final WildlifePredatorSimulation predators;
     private int count;
+    private double worldTimeSeconds;
+    private long nextAnimalId = 1L;
     private long lastUpdateRealtimeMs = Long.MIN_VALUE;
 
     WildlifeSimulation(int seed) {
         random = new Random(seed ^ 0x6a09e667);
         createHerds();
+        predators = new WildlifePredatorSimulation(this, seed ^ 0x510e527f, history);
     }
 
     int count() { return count; }
+    int predatorCount() { return predators.count(); }
+    float predatorX(int index) { return predators.x(index); }
+    float predatorZ(int index) { return predators.z(index); }
+    float predatorRadius(int index) { return predators.radius(index); }
+    long predatorId(int index) { return predators.id(index); }
+    int predatorPackId(int index) { return predators.packId(index); }
+    float predatorHunger(int index) { return predators.hunger(index); }
+    float predatorHealth(int index) { return predators.health(index); }
+    boolean predatorIsHunting(int index) { return predators.isHunting(index); }
+    long predatorTargetPreyId(int index) { return predators.targetPreyId(index); }
+
+    /** Called by the autonomous predator simulation after a successful chase. */
+    boolean killByPredator(long preyId, long predatorId) {
+        for (int i = 0; i < count; i++) {
+            Animal prey = animals[i];
+            if (prey.id != preyId || !prey.alive) continue;
+            prey.alive = false;
+            perceivedThreats.remove(prey.id);
+            history.add((long)worldTimeSeconds, WorldHistoryLog.Type.WILDLIFE_DEATH,
+                prey.id, predatorId, "Животное стало добычей хищника");
+            history.add((long)worldTimeSeconds, WorldHistoryLog.Type.PREDATION,
+                predatorId, prey.id, "Хищник успешно добыл пищу");
+            return true;
+        }
+        return false;
+    }
+
+    boolean isPreyAlive(long preyId) {
+        for (int i = 0; i < count; i++) {
+            if (animals[i].id == preyId) return animals[i].alive;
+        }
+        return false;
+    }
+
+    void addThreatZone(WorldDangerZone threat) {
+        if (threat == null) throw new IllegalArgumentException("threat zone is required");
+        for (WorldDangerZone existing : threats) {
+            if (existing.id() == threat.id()) throw new IllegalArgumentException("duplicate threat zone id");
+        }
+        if (threats.size() >= WorldDangerZone.MAX_ZONES_PER_SIMULATION) {
+            throw new IllegalStateException("wildlife threat capacity reached");
+        }
+        threats.add(threat);
+    }
+    boolean removeThreatZone(long threatId) {
+        for (int i = 0; i < threats.size(); i++) {
+            if (threats.get(i).id() == threatId) {
+                threats.remove(i);
+                return true;
+            }
+        }
+        return false;
+    }
+    WorldHistoryLog history() { return history; }
+    long worldTimeSeconds() { return (long)worldTimeSeconds; }
     float x(int index) { return animals[index].x; }
     float z(int index) { return animals[index].z; }
     float radius(int index) { return animals[index].radius; }
     int colorIndex(int index) { return animals[index].colorIndex; }
+    int species(int index) { return animals[index].species; }
     int herdId(int index) { return animals[index].herdId; }
     int state(int index) { return animals[index].state; }
+    float ageSeconds(int index) { return animals[index].ageSeconds; }
+    float foodReserve(int index) { return animals[index].foodReserve; }
+    float health(int index) { return animals[index].health; }
+    boolean isAlive(int index) { return animals[index].alive; }
+    long id(int index) { return animals[index].id; }
+    long motherId(int index) { return animals[index].motherId; }
 
     static boolean isSafePosition(float x, float z) {
         if (x < -HALF_WORLD + EDGE_MARGIN || x > HALF_WORLD - EDGE_MARGIN
@@ -49,8 +133,8 @@ final class WildlifeSimulation {
     }
 
     private void createHerds() {
-        final int herdCount = 8;
-        final int membersPerHerd = ANIMAL_COUNT / herdCount;
+        final int herdCount = HERD_COUNT;
+        final int membersPerHerd = INITIAL_ANIMAL_COUNT / herdCount;
         float[] herdX = new float[herdCount];
         float[] herdZ = new float[herdCount];
         int herdsCreated = 0;
@@ -83,7 +167,7 @@ final class WildlifeSimulation {
             herdZ[herdsCreated] = anchorZ;
             herdsCreated++;
 
-            for (int member = 0; member < membersPerHerd && count < ANIMAL_COUNT; member++) {
+            for (int member = 0; member < membersPerHerd && count < INITIAL_ANIMAL_COUNT; member++) {
                 boolean placed = false;
                 for (int attempt = 0; attempt < 28; attempt++) {
                     float angle = random.nextFloat() * (float)(Math.PI * 2.0);
@@ -103,7 +187,7 @@ final class WildlifeSimulation {
             }
         }
 
-        for (int attempt = 0; attempt < 5000 && count < ANIMAL_COUNT; attempt++) {
+        for (int attempt = 0; attempt < 5000 && count < INITIAL_ANIMAL_COUNT; attempt++) {
             float x = (random.nextFloat() * 2f - 1f) * (HALF_WORLD - 20f);
             float z = (random.nextFloat() * 2f - 1f) * (HALF_WORLD - 20f);
             if (!isSafePosition(x, z) || overlapsExisting(x, z, 2.0f)) continue;
@@ -119,8 +203,16 @@ final class WildlifeSimulation {
         animal.z = z;
         animal.herdId = herd;
         animal.colorIndex = color;
+        animal.species = Math.abs(color) % SPECIES_SPEED.length;
         animal.radius = 0.52f + random.nextFloat() * 0.18f;
-        animal.walkSpeed = 0.85f + random.nextFloat() * 0.62f;
+        animal.walkSpeed = (0.85f + random.nextFloat() * 0.62f) * SPECIES_SPEED[animal.species];
+        animal.id = nextAnimalId++;
+        animal.sex = random.nextBoolean() ? 1 : 0;
+        animal.health = 100f;
+        animal.alive = true;
+        animal.ageSeconds = 35f + random.nextFloat() * 180f;
+        animal.foodReserve = 38f + random.nextFloat() * 38f;
+        animal.reproductionCooldown = 8f + random.nextFloat() * 28f;
         animal.heading = random.nextFloat() * (float)(Math.PI * 2.0);
         animal.state = WANDERING;
         animal.stateTimer = 9f + random.nextFloat() * 7f;
@@ -131,6 +223,7 @@ final class WildlifeSimulation {
     private boolean overlapsExisting(float x, float z, float minimumDistance) {
         float minimumSquared = minimumDistance * minimumDistance;
         for (int i = 0; i < count; i++) {
+            if (!animals[i].alive) continue;
             float dx = x - animals[i].x;
             float dz = z - animals[i].z;
             if (dx * dx + dz * dz < minimumSquared) return true;
@@ -147,16 +240,83 @@ final class WildlifeSimulation {
         lastUpdateRealtimeMs = realtimeNowMs;
         float deltaSeconds = Math.max(0f, Math.min(0.18f, elapsed / 1000f));
         if (deltaSeconds <= 0f) return;
+        worldTimeSeconds += deltaSeconds;
+        rebuildHerdCenters();
         for (int i = 0; i < count; i++) updateAnimal(i, deltaSeconds);
+        predators.update(deltaSeconds);
+        compactDeadAnimals();
     }
 
     private void updateAnimal(int index, float deltaSeconds) {
         Animal animal = animals[index];
+        if (!animal.alive) return;
+        animal.ageSeconds += deltaSeconds;
+        animal.foodReserve = Math.max(0f, animal.foodReserve
+            - 0.026f * SPECIES_METABOLISM[animal.species] * deltaSeconds);
+        if (animal.ageSeconds >= OLD_AGE_SECONDS) animal.health -= 0.035f * deltaSeconds;
+        if (animal.foodReserve < STARVATION_THRESHOLD) {
+            animal.health -= (STARVATION_THRESHOLD - animal.foodReserve) * 0.025f * deltaSeconds;
+        } else if (animal.foodReserve > 35f) {
+            animal.health = Math.min(100f, animal.health + 0.012f * deltaSeconds);
+        }
+        if (animal.health <= 0f) {
+            animal.alive = false;
+            perceivedThreats.remove(animal.id);
+            history.add((long)worldTimeSeconds, WorldHistoryLog.Type.WILDLIFE_DEATH,
+                animal.id, animal.motherId, "Животное погибло");
+            return;
+        }
+        if (animal.ageSeconds < 52f && animal.motherId >= 0L) {
+            Animal mother = findAnimal(animal.motherId);
+            if (mother != null && mother.alive) {
+                float dx = mother.x - animal.x;
+                float dz = mother.z - animal.z;
+                float distance = (float)Math.sqrt(dx * dx + dz * dz);
+                if (distance > 2.6f) {
+                    animal.targetX = mother.x;
+                    animal.targetZ = mother.z;
+                    animal.state = WANDERING;
+                    animal.stateTimer = Math.max(animal.stateTimer, 0.5f);
+                }
+            }
+        }
+        WorldDangerZone threat = nearestThreat(animal);
+        if (threat == null) {
+            perceivedThreats.remove(animal.id);
+        } else {
+            Long previousThreat = perceivedThreats.put(animal.id, threat.id());
+            if (previousThreat == null || previousThreat.longValue() != threat.id()) {
+                history.add((long)worldTimeSeconds, WorldHistoryLog.Type.DANGER_AVOIDED,
+                    animal.id, threat.id(), "Стадо замечает " + threat.label() + " и отступает");
+            }
+            float fleeX = animal.x - threat.x();
+            float fleeZ = animal.z - threat.z();
+            float fleeLength = (float)Math.sqrt(fleeX * fleeX + fleeZ * fleeZ);
+            if (fleeLength < 0.001f) {
+                fleeX = (animal.id & 1L) == 0L ? 1f : -1f;
+                fleeZ = 0.5f;
+                fleeLength = (float)Math.sqrt(fleeX * fleeX + fleeZ * fleeZ);
+            }
+            animal.targetX = animal.x + fleeX / fleeLength * 28f;
+            animal.targetZ = animal.z + fleeZ / fleeLength * 28f;
+            animal.state = ALERT;
+            animal.stateTimer = 1.6f;
+        }
+        animal.reproductionCooldown = Math.max(0f, animal.reproductionCooldown - deltaSeconds);
+        if (animal.pregnancyTimer > 0f) {
+            animal.pregnancyTimer -= deltaSeconds;
+            if (animal.pregnancyTimer <= 0f) giveBirth(animal);
+        }
         animal.stateTimer -= deltaSeconds;
 
         if (animal.state == GRAZING || animal.state == RESTING) {
             animal.velocityX = 0f;
             animal.velocityZ = 0f;
+            if (animal.state == GRAZING) {
+                animal.foodReserve = Math.min(100f, animal.foodReserve
+                    + 0.82f * SPECIES_GRAZING[animal.species] * deltaSeconds);
+                tryStartReproduction(animal);
+            }
             if (animal.stateTimer <= 0f) beginWander(animal);
             return;
         }
@@ -181,7 +341,7 @@ final class WildlifeSimulation {
             float dz = other.z - animal.z;
             float distanceSquared = dx * dx + dz * dz;
 
-            if (other.herdId == animal.herdId && distanceSquared < 24f * 24f) {
+            if (other.alive && other.herdId == animal.herdId && distanceSquared < 32f * 32f) {
                 cohesionX += other.x;
                 cohesionZ += other.z;
                 alignmentX += other.velocityX;
@@ -189,7 +349,7 @@ final class WildlifeSimulation {
                 herdNeighbors++;
             }
 
-            if (distanceSquared < 3.8f * 3.8f && distanceSquared > 0.0001f) {
+            if (other.alive && distanceSquared < 3.8f * 3.8f && distanceSquared > 0.0001f) {
                 float distance = (float)Math.sqrt(distanceSquared);
                 float strength = (3.8f - distance) / 3.8f;
                 separationX -= dx / distance * strength;
@@ -199,10 +359,19 @@ final class WildlifeSimulation {
 
         if (herdNeighbors > 0) {
             float inverse = 1f / herdNeighbors;
-            cohesionX = (cohesionX * inverse - animal.x) * 0.012f;
-            cohesionZ = (cohesionZ * inverse - animal.z) * 0.012f;
+            cohesionX = (cohesionX * inverse - animal.x) * 0.028f;
+            cohesionZ = (cohesionZ * inverse - animal.z) * 0.028f;
             alignmentX = alignmentX * inverse * 0.10f;
             alignmentZ = alignmentZ * inverse * 0.10f;
+        }
+
+        float herdX = herdCenterX[animal.herdId] - animal.x;
+        float herdZ = herdCenterZ[animal.herdId] - animal.z;
+        float herdDistance = (float)Math.sqrt(herdX * herdX + herdZ * herdZ);
+        if (herdPopulation[animal.herdId] > 1 && herdDistance > 14f) {
+            float herdPull = Math.min(0.65f, (herdDistance - 14f) * 0.035f);
+            cohesionX += herdX / herdDistance * herdPull;
+            cohesionZ += herdZ / herdDistance * herdPull;
         }
 
         float steerX = targetDx / targetDistance
@@ -240,7 +409,7 @@ final class WildlifeSimulation {
     private boolean overlapsOtherAnimal(int movingIndex, float x, float z, float minimumDistance) {
         float minimumSquared = minimumDistance * minimumDistance;
         for (int i = 0; i < count; i++) {
-            if (i == movingIndex) continue;
+            if (i == movingIndex || !animals[i].alive) continue;
             float dx = x - animals[i].x;
             float dz = z - animals[i].z;
             if (dx * dx + dz * dz < minimumSquared) return true;
@@ -251,7 +420,7 @@ final class WildlifeSimulation {
     private void settle(Animal animal) {
         animal.velocityX = 0f;
         animal.velocityZ = 0f;
-        if (random.nextFloat() < 0.68f) {
+        if (animal.foodReserve < 58f || random.nextFloat() < 0.68f) {
             animal.state = GRAZING;
             animal.stateTimer = 2.5f + random.nextFloat() * 5.5f;
         } else {
@@ -283,10 +452,133 @@ final class WildlifeSimulation {
         animal.stateTimer = 0.5f;
     }
 
+    private void tryStartReproduction(Animal female) {
+        if (female.sex != 0 || female.pregnancyTimer > 0f || female.reproductionCooldown > 0f
+            || female.ageSeconds < SPECIES_MATURITY[female.species] || female.foodReserve < 78f
+            || count >= animals.length) return;
+        Animal mate = null;
+        float bestDistanceSquared = 14f * 14f;
+        for (int i = 0; i < count; i++) {
+            Animal candidate = animals[i];
+            if (!candidate.alive || candidate == female || candidate.herdId != female.herdId
+                || candidate.species != female.species || candidate.sex != 1
+                || candidate.ageSeconds < SPECIES_MATURITY[candidate.species]
+                || candidate.reproductionCooldown > 0f
+                || candidate.foodReserve < 45f) continue;
+            float dx = candidate.x - female.x;
+            float dz = candidate.z - female.z;
+            float distanceSquared = dx * dx + dz * dz;
+            if (distanceSquared < bestDistanceSquared) {
+                bestDistanceSquared = distanceSquared;
+                mate = candidate;
+            }
+        }
+        if (mate == null) return;
+        female.pregnancyTimer = SPECIES_GESTATION[female.species]
+            + random.nextFloat() * (SPECIES_GESTATION[female.species] * 0.32f);
+        female.reproductionCooldown = 150f;
+        female.foodReserve -= 24f;
+        mate.reproductionCooldown = 65f;
+        mate.foodReserve = Math.max(0f, mate.foodReserve - 8f);
+    }
+
+    private void giveBirth(Animal mother) {
+        if (count >= animals.length) {
+            mother.pregnancyTimer = 30f;
+            return;
+        }
+        if (!isSafePosition(mother.x, mother.z)) {
+            mother.pregnancyTimer = 8f;
+            return;
+        }
+        for (int attempt = 0; attempt < 18; attempt++) {
+            float angle = random.nextFloat() * (float)(Math.PI * 2.0);
+            float distance = 0.9f + random.nextFloat() * 1.8f;
+            float x = mother.x + (float)Math.cos(angle) * distance;
+            float z = mother.z + (float)Math.sin(angle) * distance;
+            if (!isSafePosition(x, z) || overlapsExisting(x, z, 0.9f)) continue;
+            addAnimal(x, z, mother.herdId, mother.colorIndex);
+            Animal newborn = animals[count - 1];
+            newborn.motherId = mother.id;
+            newborn.sex = random.nextBoolean() ? 1 : 0;
+            newborn.ageSeconds = 0f;
+            newborn.foodReserve = 32f;
+            newborn.reproductionCooldown = 9999f;
+            newborn.health = 100f;
+            newborn.alive = true;
+            newborn.radius = 0.34f;
+            newborn.walkSpeed = 0.48f * SPECIES_SPEED[newborn.species];
+            newborn.state = RESTING;
+            newborn.stateTimer = 12f + random.nextFloat() * 8f;
+            mother.foodReserve = Math.max(0f, mother.foodReserve - 18f);
+            history.add((long)worldTimeSeconds, WorldHistoryLog.Type.WILDLIFE_BIRTH,
+                newborn.id, mother.id, "Родилось животное вида " + newborn.species);
+            return;
+        }
+        mother.pregnancyTimer = 8f;
+    }
+
+    private WorldDangerZone nearestThreat(Animal animal) {
+        WorldDangerZone nearest = null;
+        float bestDistance = Float.MAX_VALUE;
+        for (WorldDangerZone threat : threats) {
+            if (!threat.threatens(animal.x, animal.z, 16f)) continue;
+            float dx = animal.x - threat.x();
+            float dz = animal.z - threat.z();
+            float distance = dx * dx + dz * dz;
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                nearest = threat;
+            }
+        }
+        return nearest;
+    }
+
+    private void rebuildHerdCenters() {
+        java.util.Arrays.fill(herdCenterX, 0f);
+        java.util.Arrays.fill(herdCenterZ, 0f);
+        java.util.Arrays.fill(herdPopulation, 0);
+        for (int i = 0; i < count; i++) {
+            Animal animal = animals[i];
+            if (!animal.alive || animal.herdId < 0 || animal.herdId >= HERD_COUNT) continue;
+            herdCenterX[animal.herdId] += animal.x;
+            herdCenterZ[animal.herdId] += animal.z;
+            herdPopulation[animal.herdId]++;
+        }
+        for (int herd = 0; herd < HERD_COUNT; herd++) {
+            if (herdPopulation[herd] <= 0) continue;
+            herdCenterX[herd] /= herdPopulation[herd];
+            herdCenterZ[herd] /= herdPopulation[herd];
+        }
+    }
+
+    private Animal findAnimal(long id) {
+        for (int i = 0; i < count; i++) {
+            if (animals[i].alive && animals[i].id == id) return animals[i];
+        }
+        return null;
+    }
+
+    private void compactDeadAnimals() {
+        int write = 0;
+        for (int read = 0; read < count; read++) {
+            Animal animal = animals[read];
+            if (!animal.alive) continue;
+            if (write != read) animals[write] = animal;
+            write++;
+        }
+        for (int i = write; i < count; i++) animals[i] = null;
+        count = write;
+    }
+
     private static final class Animal {
+        long id, motherId = -1L;
+        boolean alive;
+        float health = 100f;
         float x, z, targetX, targetZ;
         float velocityX, velocityZ;
         float radius, walkSpeed, heading, stateTimer;
-        int herdId, colorIndex, state;
+        float ageSeconds, foodReserve, reproductionCooldown, pregnancyTimer;
+        int herdId, colorIndex, state, sex, species;
     }
 }
