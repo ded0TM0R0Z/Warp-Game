@@ -25,7 +25,7 @@ public final class ResidentSimulationCore {
 
     private float accumulator;
     private float focusX, focusZ;
-    private long worldTimeSeconds;
+    private double worldTimeExactSeconds;
     private long nextResidentId = 1L;
 
     public void addResident(ResidentProfile resident) {
@@ -35,7 +35,7 @@ public final class ResidentSimulationCore {
         nextResidentId = Math.max(nextResidentId, resident.id() + 1L);
         goals.put(resident.id(), ResidentDecisionEngine.Goal.EXPLORE);
         decisionTimers.put(resident.id(), 0f);
-        history.add(worldTimeSeconds, WorldHistoryLog.Type.BIRTH, resident.id(), -1L, "Новый житель");
+        history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.BIRTH, resident.id(), -1L, "Новый житель");
     }
 
     public void addResource(WorldResourceNode resource) {
@@ -51,7 +51,7 @@ public final class ResidentSimulationCore {
         focusZ = finite(z);
     }
 
-    public long worldTimeSeconds() { return worldTimeSeconds; }
+    public long worldTimeSeconds() { return (long)worldTimeExactSeconds; }
     public int population() {
         int count = 0;
         for (ResidentProfile resident : residents) if (resident.isAlive()) count++;
@@ -79,7 +79,7 @@ public final class ResidentSimulationCore {
     }
 
     private void tick(float delta) {
-        worldTimeSeconds += Math.round(delta);
+        worldTimeExactSeconds += delta;
         rebuildSpatialGrid();
         for (ResidentProfile resident : residents) {
             if (!resident.isAlive()) continue;
@@ -270,6 +270,7 @@ public final class ResidentSimulationCore {
     }
 
     private void acquireTarget(ResidentProfile resident) {
+        if (findTarget(resident.id()) != null) return;
         ResidentDecisionEngine.Goal goal = goals.get(resident.id());
         WorldResourceNode.Type wanted = null;
         if (goal == ResidentDecisionEngine.Goal.SEEK_FOOD) wanted = WorldResourceNode.Type.FOOD;

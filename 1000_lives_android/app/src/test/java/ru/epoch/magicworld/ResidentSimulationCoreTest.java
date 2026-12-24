@@ -57,7 +57,7 @@ public class ResidentSimulationCoreTest {
         sim.addResident(first);
         sim.addResident(second);
         sim.advance(60f);
-        assertTrue(sim.relationship(first.id(), second.id()) >= 0f);
+        assertTrue(sim.relationship(first.id(), second.id()) > 0f);
     }
 
     @Test public void historyIsBounded() {
