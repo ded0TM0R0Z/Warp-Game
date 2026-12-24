@@ -2,8 +2,11 @@ package ru.epoch.magicworld;
 
 /** Pure-Java resident state. Values are independent from rendering and Android lifecycle. */
 public final class ResidentProfile {
-    public enum Profession { NONE, GATHERER, FARMER, HUNTER, WOODCUTTER, CRAFTSMAN, BUILDER, GUARD, SCHOLAR }
+    public enum Profession { NONE, GATHERER, FARMER, HUNTER, WOODCUTTER, STONECUTTER, MINER, CRAFTSMAN, BUILDER, GUARD, SCHOLAR }
     public enum Sex { FEMALE, MALE }
+    /** Current simulation action; descriptive state only, with no animation dependency. */
+    public enum Activity { IDLE, WALKING, FLEEING, EATING, DRINKING, RESTING, SOCIALIZING,
+        CHOPPING_TREE, GATHERING_BERRIES, MINING_STONE, MINING_ORE }
 
     private final long id;
     private final Sex sex;
@@ -11,8 +14,9 @@ public final class ResidentProfile {
     private final float sociability, diligence, curiosity, courage;
     private Profession profession;
     private float ageDays, health = 100f, hunger, thirst, fatigue, socialNeed = 35f;
-    private float x, z, previousX, previousZ, food, water, wood, ore;
+    private float x, z, previousX, previousZ, food, water, wood, stone, ore;
     private float headingRadians, previousHeadingRadians;
+    private Activity activity = Activity.IDLE;
     private long partnerId = -1L;
     private boolean alive = true;
     private boolean deathRecorded;
@@ -57,7 +61,7 @@ public final class ResidentProfile {
     public float socialNeed() { return socialNeed; }
     public float x() { return x; }
     public float z() { return z; }
-    /** World-space facing angle in radians; zero points along +X. */
+    /** World-space model yaw in radians; zero faces forward along world +Z. */
     public float headingRadians() { return headingRadians; }
     /** Interpolated render position between the previous and current 30 Hz simulation steps. */
     public float renderX(float alpha) { float t = Math.max(0f, Math.min(1f, finite(alpha))); return previousX + (x - previousX) * t; }
@@ -72,7 +76,9 @@ public final class ResidentProfile {
     public float food() { return food; }
     public float water() { return water; }
     public float wood() { return wood; }
+    public float stone() { return stone; }
     public float ore() { return ore; }
+    public Activity activity() { return activity; }
     public float sociability() { return sociability; }
     public float diligence() { return diligence; }
     public float curiosity() { return curiosity; }
@@ -108,15 +114,25 @@ public final class ResidentProfile {
         previousX = x;
         previousZ = z;
         previousHeadingRadians = headingRadians;
-        if (dx * dx + dz * dz > 0.000001f) headingRadians = (float)Math.atan2(dz, dx);
+        if (dx * dx + dz * dz > 0.000001f) headingRadians = (float)Math.atan2(dx, dz);
         x = safeX;
         z = safeZ;
     }
 
+    public void setActivity(Activity value) {
+        activity = value == null ? Activity.IDLE : value;
+    }
+
+    /** Backward-compatible inventory overload used by earlier simulation callers. */
     public void addInventory(float food, float water, float wood, float ore) {
+        addInventory(food, water, wood, 0f, ore);
+    }
+
+    public void addInventory(float food, float water, float wood, float stone, float ore) {
         this.food = Math.max(0f, this.food + finite(food));
         this.water = Math.max(0f, this.water + finite(water));
         this.wood = Math.max(0f, this.wood + finite(wood));
+        this.stone = Math.max(0f, this.stone + finite(stone));
         this.ore = Math.max(0f, this.ore + finite(ore));
     }
 
