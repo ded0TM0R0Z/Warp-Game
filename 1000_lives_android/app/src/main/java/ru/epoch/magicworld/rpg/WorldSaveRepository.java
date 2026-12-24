@@ -11,11 +11,12 @@ public final class WorldSaveRepository {
     }
     public interface ItemResolver { Item resolve(String itemId); }
     public static final class LoadResult {
-        public final WorldSaveData data; public final String error;
-        private LoadResult(WorldSaveData data,String error){this.data=data;this.error=error;}
+        public final WorldSaveData data; public final String error; public final String warning;
+        private LoadResult(WorldSaveData data,String error,String warning){this.data=data;this.error=error;this.warning=warning;}
         public boolean isSuccess(){return data!=null;}
     }
-    private static final String SAVE_KEY="1000_lives_world_v1";
+    private static final String SAVE_KEY="1000_lives_world_v2";
+    private static final String LEGACY_SAVE_KEY="1000_lives_world_v1";
     private final Storage storage;
     public WorldSaveRepository(Storage storage){if(storage==null)throw new IllegalArgumentException("Storage adapter is required");this.storage=storage;}
     public void save(WorldSaveData data)throws Exception{
@@ -25,12 +26,23 @@ public final class WorldSaveRepository {
     public LoadResult load(){
         try{
             String raw=storage.read(SAVE_KEY);
-            if(raw==null||raw.trim().isEmpty())return new LoadResult(null,"Сохранение не найдено");
-            return new LoadResult(WorldSaveData.fromJson(raw),null);
-        }catch(JSONException e){return new LoadResult(null,"Повреждённое или несовместимое сохранение");}
-        catch(Exception e){return new LoadResult(null,"Не удалось прочитать сохранение");}
+            if(raw!=null&&!raw.trim().isEmpty())return new LoadResult(WorldSaveData.fromJson(raw),null,null);
+            String legacy=storage.read(LEGACY_SAVE_KEY);
+            if(legacy==null||legacy.trim().isEmpty())return new LoadResult(null,"Сохранение не найдено",null);
+            WorldSaveData migrated=WorldSaveData.fromJson(legacy);
+            try{
+                storage.writeAtomically(SAVE_KEY,migrated.toJson());
+                return new LoadResult(migrated,null,null);
+            }catch(Exception migrationError){
+                return new LoadResult(migrated,null,"Сохранение загружено, но обновлённую копию записать не удалось");
+            }
+        }catch(JSONException e){return new LoadResult(null,"Повреждённое или несовместимое сохранение",null);}
+        catch(Exception e){return new LoadResult(null,"Не удалось прочитать сохранение",null);}
     }
-    public void delete()throws Exception{storage.delete(SAVE_KEY);}
+    public void delete()throws Exception{
+        storage.delete(SAVE_KEY);
+        storage.delete(LEGACY_SAVE_KEY);
+    }
     public static boolean restoreInventory(WorldSaveData data,Inventory inventory,ItemResolver resolver){
         if(data==null||inventory==null||resolver==null)throw new IllegalArgumentException("Restore arguments are required");
         Inventory staged=new Inventory(inventory.getSlotLimit(),inventory.getWeightLimit());
