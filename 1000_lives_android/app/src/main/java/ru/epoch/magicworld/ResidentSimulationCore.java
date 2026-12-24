@@ -104,6 +104,8 @@ public final class ResidentSimulationCore {
     }
 
     public long worldTimeSeconds() { return (long)worldTimeExactSeconds; }
+    /** Fractional progress between the last two fixed simulation steps, for render interpolation. */
+    public float interpolationAlpha() { return Math.max(0f, Math.min(1f, accumulator / FIXED_STEP_SECONDS)); }
     public int population() {
         int count = 0;
         for (ResidentProfile resident : residents) if (resident.isAlive()) count++;
@@ -203,14 +205,35 @@ public final class ResidentSimulationCore {
             } else {
                 decisionTimers.put(resident.id(), timer);
             }
-            performGoal(resident, delta, active ? 1f : 0.35f);
-            if (resident.isChild()
+            boolean childFollowingFamily = resident.isChild()
                 && goals.get(resident.id()) != ResidentDecisionEngine.Goal.FLEE
-                && nearestDanger(resident) == null) {
+                && goals.get(resident.id()) != ResidentDecisionEngine.Goal.SEEK_FOOD
+                && goals.get(resident.id()) != ResidentDecisionEngine.Goal.SEEK_WATER
+                && nearestDanger(resident) == null
+                && needsFamilyFollow(resident);
+            if (childFollowingFamily) {
+                // A child has one movement controller per tick. Do not first walk toward its
+                // activity and then overwrite that movement by following a parent.
                 keepChildNearFamily(resident, delta, active ? 1f : 0.35f);
+            } else {
+                performGoal(resident, delta, active ? 1f : 0.35f);
             }
         }
         updateFamilies(delta);
+    }
+
+    private boolean needsFamilyFollow(ResidentProfile child) {
+        if (!child.hasParents()) return false;
+        ResidentProfile mother = findResident(child.motherId());
+        ResidentProfile father = findResident(child.fatherId());
+        float nearest = Float.MAX_VALUE;
+        if (mother != null && mother.isAlive()) {
+            nearest = Math.min(nearest, distance(child.x(), child.z(), mother.x(), mother.z()));
+        }
+        if (father != null && father.isAlive()) {
+            nearest = Math.min(nearest, distance(child.x(), child.z(), father.x(), father.z()));
+        }
+        return nearest > 18f;
     }
 
     private void keepChildNearFamily(ResidentProfile child, float delta, float scale) {
