@@ -21,6 +21,10 @@ public class MainActivity extends Activity implements WorldView.Listener {
     private TextView hintView;
     private Button pauseButton;
     private Button speedButton;
+    private Button statsToggle;
+    private Button eventToggle;
+    private Button selectedToggle;
+    private boolean profileWasSelected = false;
 
     @Override
     public void onCreate(Bundle state) {
@@ -47,23 +51,25 @@ public class MainActivity extends Activity implements WorldView.Listener {
 
         statsView = panelText("1000 ЖИЗНЕЙ\nДень 1  •  Население: 100", 15, 12);
         FrameLayout.LayoutParams statsParams = new FrameLayout.LayoutParams(
-            dp(270), dp(72), Gravity.TOP | Gravity.START
+            dp(164), dp(40), Gravity.TOP | Gravity.START
         );
         statsParams.setMargins(dp(14), dp(14), dp(8), dp(8));
-        root.addView(statsView, statsParams);
+        FrameLayout statsPanel = collapsiblePanel(statsView, "МИР", 110, true);
+        root.addView(statsPanel, statsParams);
+        statsToggle = (Button)statsPanel.getTag();
 
         LinearLayout controls = new LinearLayout(this);
         controls.setOrientation(LinearLayout.HORIZONTAL);
         controls.setGravity(Gravity.CENTER_VERTICAL);
         pauseButton = makeButton("Пауза");
-        speedButton = makeButton("Скорость x1");
-        controls.addView(pauseButton, new LinearLayout.LayoutParams(dp(96), dp(44)));
-        LinearLayout.LayoutParams speedParams = new LinearLayout.LayoutParams(dp(118), dp(44));
+        speedButton = makeButton("Скорость ×1");
+        controls.addView(pauseButton, new LinearLayout.LayoutParams(dp(70), dp(40)));
+        LinearLayout.LayoutParams speedParams = new LinearLayout.LayoutParams(dp(90), dp(40));
         speedParams.leftMargin = dp(8);
         controls.addView(speedButton, speedParams);
 
         FrameLayout.LayoutParams controlsParams = new FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT, dp(48), Gravity.TOP | Gravity.END
+            FrameLayout.LayoutParams.WRAP_CONTENT, dp(42), Gravity.TOP | Gravity.END
         );
         controlsParams.setMargins(dp(8), dp(14), dp(14), dp(8));
         root.addView(controls, controlsParams);
@@ -77,17 +83,21 @@ public class MainActivity extends Activity implements WorldView.Listener {
 
         eventView = panelText("ЛЕТОПИСЬ\nСто жителей начинают жизнь в нетронутом мире.", 12, 12);
         FrameLayout.LayoutParams eventParams = new FrameLayout.LayoutParams(
-            dp(300), dp(82), Gravity.BOTTOM | Gravity.START
+            dp(164), dp(40), Gravity.BOTTOM | Gravity.START
         );
         eventParams.setMargins(dp(14), dp(8), dp(8), dp(14));
-        root.addView(eventView, eventParams);
+        FrameLayout eventPanel = collapsiblePanel(eventView, "ЛЕТОПИСЬ", 136, true);
+        root.addView(eventPanel, eventParams);
+        eventToggle = (Button)eventPanel.getTag();
 
         selectedView = panelText("НАБЛЮДЕНИЕ\nКоснись жителя, чтобы открыть профиль и его потребности.", 12, 10);
         FrameLayout.LayoutParams selectedParams = new FrameLayout.LayoutParams(
-            dp(290), dp(154), Gravity.BOTTOM | Gravity.END
+            dp(176), dp(40), Gravity.BOTTOM | Gravity.END
         );
         selectedParams.setMargins(dp(8), dp(8), dp(14), dp(14));
-        root.addView(selectedView, selectedParams);
+        FrameLayout selectedPanel = collapsiblePanel(selectedView, "НАБЛЮДЕНИЕ", 205, true);
+        root.addView(selectedPanel, selectedParams);
+        selectedToggle = (Button)selectedPanel.getTag();
 
         pauseButton.setOnClickListener(v -> {
             world.togglePause();
@@ -99,6 +109,40 @@ public class MainActivity extends Activity implements WorldView.Listener {
         });
 
         setContentView(root);
+    }
+
+    private FrameLayout collapsiblePanel(TextView content, String title, int expandedHeight, boolean collapsed) {
+        FrameLayout panel = new FrameLayout(this);
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        panel.addView(column, new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT
+        ));
+        Button toggle = makeButton((collapsed ? "+  " : "−  ") + title);
+        toggle.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        toggle.setTextSize(10);
+        column.addView(toggle, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(38)
+        ));
+        content.setGravity(Gravity.TOP | Gravity.START);
+        LinearLayout.LayoutParams bodyParams = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(Math.max(42, expandedHeight - 40))
+        );
+        bodyParams.topMargin = dp(3);
+        column.addView(content, bodyParams);
+        content.setVisibility(collapsed ? View.GONE : View.VISIBLE);
+        panel.setTag(toggle);
+        toggle.setOnClickListener(v -> {
+            boolean open = content.getVisibility() != View.VISIBLE;
+            content.setVisibility(open ? View.VISIBLE : View.GONE);
+            toggle.setText((open ? "−  " : "+  ") + title);
+            ViewGroup.LayoutParams params = panel.getLayoutParams();
+            if (params != null) {
+                params.height = dp(open ? expandedHeight : 40);
+                panel.setLayoutParams(params);
+            }
+        });
+        return panel;
     }
 
     private TextView panelText(String text, int titleSize, int bodySize) {
@@ -122,6 +166,8 @@ public class MainActivity extends Activity implements WorldView.Listener {
         button.setAllCaps(false);
         button.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         button.setPadding(dp(5), 0, dp(5), 0);
+        button.setMinHeight(0);
+        button.setMinimumHeight(0);
         button.setBackground(buttonBackground());
         return button;
     }
@@ -150,17 +196,22 @@ public class MainActivity extends Activity implements WorldView.Listener {
     public void onWorldChanged(long day, int population, String event, String selected) {
         runOnUiThread(() -> {
             if (statsView != null) {
-                statsView.setText("1000 ЖИЗНЕЙ\nДень " + day + "  •  Население: " + population);
+                statsView.setText("День " + day + "\nНаселение: " + population + " жителей");
             }
             if (eventView != null && event != null && !event.isEmpty()) {
                 eventView.setText("ЛЕТОПИСЬ\n" + event);
             }
             if (selectedView != null && selected != null) {
                 selectedView.setText(selected);
+                boolean hasProfile = selected.startsWith("ЖИТЕЛЬ #");
+                if (hasProfile && !profileWasSelected && selectedToggle != null) {
+                    selectedToggle.performClick();
+                }
+                profileWasSelected = hasProfile;
             }
             if (pauseButton != null && world != null) {
                 pauseButton.setText(world.isPaused() ? "Продолжить" : "Пауза");
-                speedButton.setText("Скорость x" + world.getSpeed());
+                speedButton.setText("Скорость ×" + world.getSpeed());
             }
         });
     }
