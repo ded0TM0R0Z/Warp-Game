@@ -1,6 +1,9 @@
 package ru.epoch.magicworld;
 
 import java.util.Random;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * Lightweight autonomous peaceful wildlife.
@@ -33,6 +36,8 @@ final class WildlifeSimulation {
     private final int[] herdPopulation = new int[HERD_COUNT];
     private final Random random;
     private final WorldHistoryLog history = new WorldHistoryLog(1024);
+    private final ArrayList<WorldDangerZone> threats = new ArrayList<>();
+    private final Map<Long, Long> perceivedThreats = new HashMap<>();
     private int count;
     private double worldTimeSeconds;
     private long nextAnimalId = 1L;
@@ -44,6 +49,22 @@ final class WildlifeSimulation {
     }
 
     int count() { return count; }
+    void addThreatZone(WorldDangerZone threat) {
+        if (threat == null) throw new IllegalArgumentException("threat zone is required");
+        for (WorldDangerZone existing : threats) {
+            if (existing.id() == threat.id()) throw new IllegalArgumentException("duplicate threat zone id");
+        }
+        threats.add(threat);
+    }
+    boolean removeThreatZone(long threatId) {
+        for (int i = 0; i < threats.size(); i++) {
+            if (threats.get(i).id() == threatId) {
+                threats.remove(i);
+                return true;
+            }
+        }
+        return false;
+    }
     WorldHistoryLog history() { return history; }
     long worldTimeSeconds() { return (long)worldTimeSeconds; }
     float x(int index) { return animals[index].x; }
@@ -217,6 +238,28 @@ final class WildlifeSimulation {
                     animal.stateTimer = Math.max(animal.stateTimer, 0.5f);
                 }
             }
+        }
+        WorldDangerZone threat = nearestThreat(animal);
+        if (threat == null) {
+            perceivedThreats.remove(animal.id);
+        } else {
+            Long previousThreat = perceivedThreats.put(animal.id, threat.id());
+            if (previousThreat == null || previousThreat.longValue() != threat.id()) {
+                history.add((long)worldTimeSeconds, WorldHistoryLog.Type.DANGER_AVOIDED,
+                    animal.id, threat.id(), "Стадо замечает хищника и отступает");
+            }
+            float fleeX = animal.x - threat.x();
+            float fleeZ = animal.z - threat.z();
+            float fleeLength = (float)Math.sqrt(fleeX * fleeX + fleeZ * fleeZ);
+            if (fleeLength < 0.001f) {
+                fleeX = (animal.id & 1L) == 0L ? 1f : -1f;
+                fleeZ = 0.5f;
+                fleeLength = (float)Math.sqrt(fleeX * fleeX + fleeZ * fleeZ);
+            }
+            animal.targetX = animal.x + fleeX / fleeLength * 28f;
+            animal.targetZ = animal.z + fleeZ / fleeLength * 28f;
+            animal.state = ALERT;
+            animal.stateTimer = 1.6f;
         }
         animal.reproductionCooldown = Math.max(0f, animal.reproductionCooldown - deltaSeconds);
         if (animal.pregnancyTimer > 0f) {
@@ -432,6 +475,22 @@ final class WildlifeSimulation {
             return;
         }
         mother.pregnancyTimer = 8f;
+    }
+
+    private WorldDangerZone nearestThreat(Animal animal) {
+        WorldDangerZone nearest = null;
+        float bestDistance = Float.MAX_VALUE;
+        for (WorldDangerZone threat : threats) {
+            if (!threat.threatens(animal.x, animal.z, 16f)) continue;
+            float dx = animal.x - threat.x();
+            float dz = animal.z - threat.z();
+            float distance = dx * dx + dz * dz;
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                nearest = threat;
+            }
+        }
+        return nearest;
     }
 
     private void rebuildHerdCenters() {
