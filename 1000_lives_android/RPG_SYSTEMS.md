@@ -97,3 +97,14 @@ RPG-действий: физическая атака, три заклинани
 заранее выданы тестовое снаряжение, запасное оружие, броня и материалы. Прогресс профиля сохраняется в локальном
 SharedPreferences и загружается при следующем запуске. Тренировочная цель нужна
 для проверки RPG-механик и пока не является жителем или существом из симуляции.
+
+
+## First-person mobile controls update
+
+- The joystick base is fixed at the lower-left corner; the thumb returns to its center after release.
+- The right-side drag now uses the requested camera direction.
+- The lower-right combat layout has a primary physical attack button, two spell slots, and a separate jump button.
+- Tap an empty `+` slot to choose one of the character's learned spells. Tap a filled slot to cast it; long-press it to replace the spell. Slot assignments persist between launches.
+- Potions, crafting, equipment, inventory, test damage, attribute/skill upgrades, and save controls are grouped in the collapsible `ДЕЙСТВИЯ` panel.
+- Jumping uses vertical velocity and gravity. The player slows down while moving uphill, and steep terrain faces are not walkable.
+- Object collision and the explicit two-end canyon route remain integration tasks for the world/terrain and living-simulation workstreams; the RPG controller must use their shared collision/traversal API when available.
