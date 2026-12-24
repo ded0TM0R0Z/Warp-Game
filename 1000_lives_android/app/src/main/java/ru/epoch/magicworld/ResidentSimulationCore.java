@@ -1,9 +1,11 @@
 package ru.epoch.magicworld;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.LinkedHashMap;
 
 /**
  * Headless simulation core for resident needs, planning, resource gathering and social contact.
@@ -13,13 +15,29 @@ public final class ResidentSimulationCore {
     private static final float FIXED_STEP_SECONDS = 0.25f;
     private static final int MAX_STEPS_PER_ADVANCE = 32;
     private static final float GRID_CELL_SIZE = 12f;
+    private static final int MAX_POPULATION = 5000;
+    private static final int MAX_RESOURCE_NODES = 4096;
+    private static final float PREGNANCY_SECONDS = 60f;
+    private static final float BIRTH_COOLDOWN_SECONDS = 180f;
 
     private final ArrayList<ResidentProfile> residents = new ArrayList<>();
+    private final List<ResidentProfile> residentView = java.util.Collections.unmodifiableList(residents);
+    private final Map<Long, ResidentProfile> residentIndex = new HashMap<>();
     private final ArrayList<WorldResourceNode> resources = new ArrayList<>();
+    private final ArrayList<WorldDangerZone> dangerZones = new ArrayList<>();
     private final Map<Long, ResidentDecisionEngine.Goal> goals = new HashMap<>();
     private final Map<Long, Long> targets = new HashMap<>();
     private final Map<Long, Float> decisionTimers = new HashMap<>();
-    private final Map<Long, Float> relationships = new HashMap<>();
+    private final Map<Long, Float> relationships = new LinkedHashMap<Long, Float>(256, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<Long, Float> eldest) {
+            return size() > 8192;
+        }
+    };
+    private final Map<Long, Long> perceivedDanger = new HashMap<>();
+    private final Map<Long, Float> pregnancyTimers = new HashMap<>();
+    private final Map<Long, Long> pregnancyFatherIds = new HashMap<>();
+    private final Map<Long, Float> reproductionCooldowns = new HashMap<>();
+    private final Map<Long, Double> professionSearchAfter = new HashMap<>();
     private final WorldHistoryLog history = new WorldHistoryLog(2048);
     private final Map<Long, ArrayList<ResidentProfile>> spatialGrid = new HashMap<>();
 
@@ -30,16 +48,48 @@ public final class ResidentSimulationCore {
 
     public void addResident(ResidentProfile resident) {
         if (resident == null) throw new IllegalArgumentException("resident is required");
-        if (findResident(resident.id()) != null) throw new IllegalArgumentException("duplicate resident id");
+        if (residentIndex.containsKey(resident.id())) throw new IllegalArgumentException("duplicate resident id");
+        if (population() >= MAX_POPULATION) throw new IllegalStateException("resident population cap reached");
         residents.add(resident);
+        residentIndex.put(resident.id(), resident);
         nextResidentId = Math.max(nextResidentId, resident.id() + 1L);
         goals.put(resident.id(), ResidentDecisionEngine.Goal.EXPLORE);
         decisionTimers.put(resident.id(), 0f);
-        history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.BIRTH, resident.id(), -1L, "Новый житель");
+        if (resident.hasParents()) {
+            history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.BIRTH,
+                resident.id(), resident.motherId(), "Родился ребёнок; отец " + resident.fatherId());
+        } else {
+            history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.BIRTH,
+                resident.id(), -1L, "Новый житель");
+        }
+    }
+
+    public void addDangerZone(WorldDangerZone danger) {
+        if (danger == null) throw new IllegalArgumentException("danger zone is required");
+        for (WorldDangerZone existing : dangerZones) {
+            if (existing.id() == danger.id()) throw new IllegalArgumentException("duplicate danger zone id");
+        }
+        if (dangerZones.size() >= WorldDangerZone.MAX_ZONES_PER_SIMULATION) {
+            throw new IllegalStateException("danger zone capacity reached");
+        }
+        dangerZones.add(danger);
+    }
+
+    public boolean removeDangerZone(long dangerId) {
+        for (int i = 0; i < dangerZones.size(); i++) {
+            if (dangerZones.get(i).id() == dangerId) {
+                dangerZones.remove(i);
+                return true;
+            }
+        }
+        return false;
     }
 
     public void addResource(WorldResourceNode resource) {
         if (resource == null) throw new IllegalArgumentException("resource is required");
+        if (resources.size() >= MAX_RESOURCE_NODES) {
+            throw new IllegalStateException("resource node capacity reached");
+        }
         for (WorldResourceNode existing : resources) {
             if (existing.id() == resource.id()) throw new IllegalArgumentException("duplicate resource id");
         }
@@ -57,9 +107,13 @@ public final class ResidentSimulationCore {
         for (ResidentProfile resident : residents) if (resident.isAlive()) count++;
         return count;
     }
+    /** Snapshot API for callers that need a stable population snapshot. */
     public List<ResidentProfile> residents() {
         return java.util.Collections.unmodifiableList(new ArrayList<>(residents));
     }
+
+    /** Read-only live view for the render loop; avoids allocating a population copy per frame. */
+    public List<ResidentProfile> residentsView() { return residentView; }
     public WorldHistoryLog history() { return history; }
     public ResidentDecisionEngine.Goal goalOf(long residentId) { return goals.get(residentId); }
     public float relationship(long firstId, long secondId) {
@@ -81,9 +135,36 @@ public final class ResidentSimulationCore {
 
     private void tick(float delta) {
         worldTimeExactSeconds += delta;
+        for (WorldResourceNode resource : resources) {
+            boolean depletedBeforeRecovery = resource.isDepleted();
+            float restored = resource.regenerate(delta);
+            if (depletedBeforeRecovery && restored > 0f) {
+                history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.RESOURCE_REGENERATED,
+                    -1L, resource.id(), "Восстановился ресурс: " + resource.type().name());
+            }
+        }
         rebuildSpatialGrid();
         for (ResidentProfile resident : residents) {
-            if (!resident.isAlive()) continue;
+            if (!resident.isAlive()) {
+                if (resident.markDeathRecorded()) {
+                    history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.DEATH,
+                        resident.id(), -1L, "Житель умер");
+                }
+                if (pregnancyTimers.containsKey(resident.id())) {
+                    history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.PREGNANCY_LOST,
+                        resident.id(), pregnancyFatherIds.getOrDefault(resident.id(), -1L),
+                        "Беременность прервалась после смерти матери");
+                }
+                releaseTarget(resident.id());
+                goals.remove(resident.id());
+                decisionTimers.remove(resident.id());
+                perceivedDanger.remove(resident.id());
+                pregnancyTimers.remove(resident.id());
+                pregnancyFatherIds.remove(resident.id());
+                reproductionCooldowns.remove(resident.id());
+                professionSearchAfter.remove(resident.id());
+                continue;
+            }
             resident.age(delta);
             resident.changeNeeds(0.012f * delta, 0.019f * delta,
                 0.006f * delta, 0.004f * delta);
@@ -91,9 +172,23 @@ public final class ResidentSimulationCore {
             if (resident.hunger() > 92f) resident.changeHealth(-(resident.hunger() - 92f) * 0.0015f * delta);
             if (resident.thirst() > 92f) resident.changeHealth(-(resident.thirst() - 92f) * 0.0025f * delta);
             if (!resident.isAlive()) {
+                if (pregnancyTimers.containsKey(resident.id())) {
+                    history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.PREGNANCY_LOST,
+                        resident.id(), pregnancyFatherIds.getOrDefault(resident.id(), -1L),
+                        "Беременность прервалась после смерти матери");
+                }
                 releaseTarget(resident.id());
-                history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.DEATH, resident.id(), -1L,
-                    "Смерть от истощения");
+                goals.remove(resident.id());
+                decisionTimers.remove(resident.id());
+                perceivedDanger.remove(resident.id());
+                pregnancyTimers.remove(resident.id());
+                pregnancyFatherIds.remove(resident.id());
+                reproductionCooldowns.remove(resident.id());
+                professionSearchAfter.remove(resident.id());
+                if (resident.markDeathRecorded()) {
+                    history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.DEATH, resident.id(), -1L,
+                        "Смерть от истощения");
+                }
                 continue;
             }
 
@@ -107,20 +202,131 @@ public final class ResidentSimulationCore {
                 decisionTimers.put(resident.id(), timer);
             }
             performGoal(resident, delta, active ? 1f : 0.35f);
+            if (resident.isChild()
+                && goals.get(resident.id()) != ResidentDecisionEngine.Goal.FLEE
+                && nearestDanger(resident) == null) {
+                keepChildNearFamily(resident, delta, active ? 1f : 0.35f);
+            }
+        }
+        updateFamilies(delta);
+    }
+
+    private void keepChildNearFamily(ResidentProfile child, float delta, float scale) {
+        if (!child.hasParents()) return;
+        ResidentProfile mother = findResident(child.motherId());
+        ResidentProfile father = findResident(child.fatherId());
+        ResidentProfile guardian = null;
+        float bestDistance = Float.MAX_VALUE;
+        if (mother != null && mother.isAlive()) {
+            float d = distance(child.x(), child.z(), mother.x(), mother.z());
+            if (d < bestDistance) { bestDistance = d; guardian = mother; }
+        }
+        if (father != null && father.isAlive()) {
+            float d = distance(child.x(), child.z(), father.x(), father.z());
+            if (d < bestDistance) { bestDistance = d; guardian = father; }
+        }
+        if (guardian != null && bestDistance > 18f && nearestDanger(guardian) == null) {
+            moveToward(child, guardian.x(), guardian.z(), delta, scale);
+        }
+    }
+
+    private void updateFamilies(float delta) {
+        int currentPopulation = population();
+        for (int i = 0; i < residents.size(); i++) {
+            ResidentProfile mother = residents.get(i);
+            if (!mother.isAlive() || mother.sex() != ResidentProfile.Sex.FEMALE
+                || !mother.isAdult()) continue;
+
+            float cooldown = reproductionCooldowns.getOrDefault(mother.id(), 0f) - delta;
+            if (cooldown > 0f) reproductionCooldowns.put(mother.id(), cooldown);
+            else reproductionCooldowns.remove(mother.id());
+
+            Float pregnancy = pregnancyTimers.get(mother.id());
+            if (pregnancy != null) {
+                float remaining = pregnancy - delta;
+                if (remaining > 0f) {
+                    pregnancyTimers.put(mother.id(), remaining);
+                    continue;
+                }
+                pregnancyTimers.remove(mother.id());
+                Long fatherId = pregnancyFatherIds.remove(mother.id());
+                ResidentProfile father = fatherId == null ? null : findResident(fatherId);
+                boolean birthSucceeded = false;
+                if (father != null && father.isAlive()
+                    && father.sex() == ResidentProfile.Sex.MALE
+                    && currentPopulation < MAX_POPULATION) {
+                    long childId = nextResidentId;
+                    ResidentProfile.Sex childSex = ((childId ^ mother.id() ^ father.id()) & 1L) == 0L
+                        ? ResidentProfile.Sex.FEMALE : ResidentProfile.Sex.MALE;
+                    ResidentProfile.Profession inheritedProfession =
+                        inheritedProfession(mother, father, childId);
+                    ResidentProfile child = new ResidentProfile(childId, childSex, 0f,
+                        inheritedProfession,
+                        (mother.x() + father.x()) * 0.5f,
+                        (mother.z() + father.z()) * 0.5f,
+                        childId * 0x9e3779b97f4a7c15L, mother.id(), father.id());
+                    addResident(child);
+                    if (inheritedProfession != ResidentProfile.Profession.NONE) {
+                        long sourceParentId = mother.profession() == inheritedProfession
+                            ? mother.id() : father.id();
+                        history.add((long)worldTimeExactSeconds,
+                            WorldHistoryLog.Type.PROFESSION_INHERITED, child.id(), sourceParentId,
+                            "Ребёнок унаследовал профессию: " + inheritedProfession.name());
+                    }
+                    relationships.put(pairKey(child.id(), mother.id()), 100f);
+                    relationships.put(pairKey(child.id(), father.id()), 100f);
+                    currentPopulation++;
+                    birthSucceeded = true;
+                }
+                if (!birthSucceeded) {
+                    history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.PREGNANCY_LOST,
+                        mother.id(), fatherId == null ? -1L : fatherId,
+                        "Беременность завершилась без рождения");
+                }
+                reproductionCooldowns.put(mother.id(), BIRTH_COOLDOWN_SECONDS);
+                continue;
+            }
+
+            if (currentPopulation >= MAX_POPULATION
+                || reproductionCooldowns.getOrDefault(mother.id(), 0f) > 0f
+                || mother.partnerId() < 0L || mother.health() < 70f
+                || mother.hunger() > 55f || mother.thirst() > 55f) continue;
+            ResidentProfile father = findResident(mother.partnerId());
+            if (father == null || !father.isAlive() || !father.isAdult()
+                || father.sex() != ResidentProfile.Sex.MALE
+                || father.partnerId() != mother.id() || father.health() < 70f
+                || father.hunger() > 55f || father.thirst() > 55f
+                || relationship(mother.id(), father.id()) < 65f) continue;
+            pregnancyTimers.put(mother.id(), PREGNANCY_SECONDS);
+            pregnancyFatherIds.put(mother.id(), father.id());
+            history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.PREGNANCY_STARTED,
+                mother.id(), father.id(), "Началась беременность");
         }
     }
 
     private void replan(ResidentProfile resident) {
+        if (resident.isAdult() && resident.profession() == ResidentProfile.Profession.NONE
+            && worldTimeExactSeconds >= professionSearchAfter.getOrDefault(resident.id(), 0d)) {
+            assignProfessionIfNeeded(resident);
+            if (resident.profession() == ResidentProfile.Profession.NONE) {
+                professionSearchAfter.put(resident.id(), worldTimeExactSeconds + 5d);
+            } else {
+                professionSearchAfter.remove(resident.id());
+            }
+        }
         ResidentDecisionEngine.Goal current = goals.get(resident.id());
         boolean foodAvailable = hasResource(WorldResourceNode.Type.FOOD);
         boolean waterAvailable = hasResource(WorldResourceNode.Type.WATER);
         boolean workAvailable = hasWorkResource(resident.profession());
         boolean partnerAvailable = findSocialPartner(resident, 10f) != null;
+        WorldDangerZone detectedDanger = nearestDanger(resident);
+        if (detectedDanger == null) perceivedDanger.remove(resident.id());
 
         ResidentDecisionEngine.Context context = new ResidentDecisionEngine.Context(
             Math.round(resident.ageYears()), resident.profession(), resident.hunger(),
             resident.thirst(), resident.fatigue(), resident.socialNeed(), resident.food(),
-            resident.water(), foodAvailable, waterAvailable, workAvailable, partnerAvailable, false);
+            resident.water(), foodAvailable, waterAvailable, workAvailable, partnerAvailable,
+            detectedDanger != null);
         ResidentDecisionEngine.Decision candidate = ResidentDecisionEngine.choose(context);
         ResidentDecisionEngine.Decision previous = new ResidentDecisionEngine.Decision(
             current == null ? ResidentDecisionEngine.Goal.EXPLORE : current, scoreCurrent(resident, current));
@@ -135,9 +341,94 @@ public final class ResidentSimulationCore {
         }
     }
 
+    /** Assigns a first profession only when an adult and a real resource demand exist. */
+    private void assignProfessionIfNeeded(ResidentProfile resident) {
+        ResidentProfile.Profession bestProfession = ResidentProfile.Profession.NONE;
+        float bestScore = 12f;
+        Map<ResidentProfile.Profession, Integer> workersByProfession =
+            new EnumMap<>(ResidentProfile.Profession.class);
+        for (ResidentProfile other : residents) {
+            if (other.isAlive() && other.profession() != ResidentProfile.Profession.NONE) {
+                workersByProfession.put(other.profession(),
+                    workersByProfession.getOrDefault(other.profession(), 0) + 1);
+            }
+        }
+        for (ResidentProfile.Profession candidate : new ResidentProfile.Profession[] {
+            ResidentProfile.Profession.GATHERER, ResidentProfile.Profession.FARMER,
+            ResidentProfile.Profession.WOODCUTTER, ResidentProfile.Profession.BUILDER,
+            ResidentProfile.Profession.CRAFTSMAN
+        }) {
+            WorldResourceNode.Type type = workType(candidate);
+            if (type == null) continue;
+            float supply = 0f;
+            float nearest = Float.MAX_VALUE;
+            for (WorldResourceNode node : resources) {
+                if (node.type() != type || node.isDepleted()) continue;
+                supply += node.amount();
+                nearest = Math.min(nearest, distance(resident.x(), resident.z(), node.x(), node.z()));
+            }
+            if (supply <= 0f || nearest == Float.MAX_VALUE) continue;
+            int workers = workersByProfession.getOrDefault(candidate, 0);
+            float aptitude;
+            switch (candidate) {
+                case FARMER: aptitude = resident.diligence() * 0.75f + resident.sociability() * 0.25f; break;
+                case GATHERER: aptitude = resident.curiosity() * 0.65f + resident.diligence() * 0.35f; break;
+                case WOODCUTTER: aptitude = resident.courage() * 0.55f + resident.diligence() * 0.45f; break;
+                case BUILDER: aptitude = resident.diligence() * 0.65f + resident.courage() * 0.35f; break;
+                case CRAFTSMAN: aptitude = resident.curiosity() * 0.7f + resident.diligence() * 0.3f; break;
+                default: aptitude = 0f;
+            }
+            float score = 24f + Math.min(80f, supply) * 0.22f
+                - workers * 17f - nearest * 0.18f + aptitude * 9f;
+            if (score > bestScore) {
+                bestScore = score;
+                bestProfession = candidate;
+            }
+        }
+        if (bestProfession != ResidentProfile.Profession.NONE) {
+            resident.setProfession(bestProfession);
+            history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.PROFESSION_ACQUIRED,
+                resident.id(), -1L, "Получена профессия: " + bestProfession.name());
+        }
+    }
+
+    /** Deterministic inheritance: matching parental trades are more likely to pass on. */
+    static ResidentProfile.Profession inheritedProfession(
+            ResidentProfile mother, ResidentProfile father, long childId) {
+        if (mother == null || father == null) return ResidentProfile.Profession.NONE;
+        ResidentProfile.Profession first = mother.profession();
+        ResidentProfile.Profession second = father.profession();
+        if (first == ResidentProfile.Profession.NONE && second == ResidentProfile.Profession.NONE) {
+            return ResidentProfile.Profession.NONE;
+        }
+        long mixed = mix64(childId ^ (mother.id() * 0x9e3779b97f4a7c15L)
+            ^ (father.id() * 0xc2b2ae3d27d4eb4fL));
+        int roll = (int)Math.floorMod(mixed, 100L);
+        if (first == second) {
+            return roll < 55 ? first : ResidentProfile.Profession.NONE;
+        }
+        if (first == ResidentProfile.Profession.NONE) {
+            return roll < 30 ? second : ResidentProfile.Profession.NONE;
+        }
+        if (second == ResidentProfile.Profession.NONE) {
+            return roll < 30 ? first : ResidentProfile.Profession.NONE;
+        }
+        if (roll < 18) return first;
+        if (roll < 36) return second;
+        return ResidentProfile.Profession.NONE;
+    }
+
+    private static long mix64(long value) {
+        long z = value;
+        z = (z ^ (z >>> 30)) * 0xbf58476d1ce4e5b9L;
+        z = (z ^ (z >>> 27)) * 0x94d049bb133111ebL;
+        return z ^ (z >>> 31);
+    }
+
     private float scoreCurrent(ResidentProfile r, ResidentDecisionEngine.Goal goal) {
         if (goal == null) return 0f;
         switch (goal) {
+            case FLEE: return nearestDanger(r) != null ? 1000f : 0f;
             case DRINK: return r.thirst() > 45f && r.water() > 0f ? 65f : 0f;
             case EAT: return r.hunger() > 35f && r.food() > 0f ? 60f : 0f;
             case REST: return r.fatigue() > 55f ? 45f : 0f;
@@ -153,6 +444,9 @@ public final class ResidentSimulationCore {
         ResidentDecisionEngine.Goal goal = goals.getOrDefault(resident.id(),
             ResidentDecisionEngine.Goal.EXPLORE);
         switch (goal) {
+            case FLEE:
+                fleeFromDanger(resident, delta, activityScale);
+                break;
             case DRINK:
                 if (resident.water() > 0.05f) {
                     resident.consumeWater(Math.min(0.12f, resident.water()));
@@ -224,11 +518,18 @@ public final class ResidentSimulationCore {
             return;
         }
         if (distance(resident.x(), resident.z(), partner.x(), partner.z()) <= 2.2f) {
-            resident.changeNeeds(0f, 0f, -0.01f * delta, -1.4f * delta);
-            partner.changeNeeds(0f, 0f, 0f, -0.8f * delta);
+            resident.changeNeeds(0f, 0f, -0.01f * delta, -0.45f * delta);
+            partner.changeNeeds(0f, 0f, 0f, -0.30f * delta);
             long key = pairKey(resident.id(), partner.id());
-            float bond = Math.min(100f, relationships.getOrDefault(key, 0f) + 0.08f * delta);
+            float previousBond = relationships.getOrDefault(key, 0f);
+            float compatibility = socialCompatibility(resident, partner);
+            float change = (compatibility < 0.22f ? -1.0f : 1.5f) * delta;
+            float bond = Math.max(-100f, Math.min(100f, previousBond + change));
             relationships.put(key, bond);
+            if (previousBond >= -35f && bond < -35f) {
+                history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.SOCIAL_CONFLICT,
+                    resident.id(), partner.id(), "Возникла устойчивая неприязнь");
+            }
             if (bond >= 65f && resident.partnerId() < 0L && partner.partnerId() < 0L
                 && resident.isAdult() && partner.isAdult() && resident.sex() != partner.sex()) {
                 resident.setPartnerId(partner.id());
@@ -239,6 +540,42 @@ public final class ResidentSimulationCore {
         } else {
             moveToward(resident, partner.x(), partner.z(), delta, scale);
         }
+    }
+
+    private WorldDangerZone nearestDanger(ResidentProfile resident) {
+        WorldDangerZone nearest = null;
+        float bestDistance = Float.MAX_VALUE;
+        for (WorldDangerZone danger : dangerZones) {
+            if (!danger.threatens(resident.x(), resident.z(), 12f)) continue;
+            float d = distance(resident.x(), resident.z(), danger.x(), danger.z());
+            if (d < bestDistance) { bestDistance = d; nearest = danger; }
+        }
+        return nearest;
+    }
+
+    private void fleeFromDanger(ResidentProfile resident, float delta, float scale) {
+        WorldDangerZone danger = nearestDanger(resident);
+        if (danger == null) {
+            perceivedDanger.remove(resident.id());
+            goals.put(resident.id(), ResidentDecisionEngine.Goal.EXPLORE);
+            return;
+        }
+        Long previousDanger = perceivedDanger.put(resident.id(), danger.id());
+        if (previousDanger == null || previousDanger.longValue() != danger.id()) {
+            history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.DANGER_AVOIDED,
+                resident.id(), danger.id(), "Житель заметил " + danger.label() + " и отступает");
+        }
+        float dx = resident.x() - danger.x();
+        float dz = resident.z() - danger.z();
+        float length = (float)Math.sqrt(dx * dx + dz * dz);
+        if (length < 0.001f) {
+            dx = (resident.id() & 1L) == 0L ? 1f : -1f;
+            dz = 0.5f;
+            length = (float)Math.sqrt(dx * dx + dz * dz);
+        }
+        float targetX = resident.x() + dx / length * 24f;
+        float targetZ = resident.z() + dz / length * 24f;
+        moveToward(resident, targetX, targetZ, delta, Math.max(1f, scale) * 1.65f);
     }
 
     private void moveToward(ResidentProfile resident, float targetX, float targetZ,
@@ -325,13 +662,26 @@ public final class ResidentSimulationCore {
         return null;
     }
 
+    private float socialCompatibility(ResidentProfile first, ResidentProfile second) {
+        float sociability = (first.sociability() + second.sociability()) * 0.5f;
+        float curiositySimilarity = 1f - Math.abs(first.curiosity() - second.curiosity());
+        float temperamentDifference = Math.abs(first.courage() - second.courage());
+        float diligenceDifference = Math.abs(first.diligence() - second.diligence());
+        return sociability * 0.55f + curiositySimilarity * 0.25f
+            - temperamentDifference * 0.45f - diligenceDifference * 0.15f;
+    }
+
     private ResidentProfile findSocialPartner(ResidentProfile resident, float radius) {
         ResidentProfile best = null;
-        float bestDistance = radius;
+        float bestCost = Float.MAX_VALUE;
         for (ResidentProfile other : nearbyResidents(resident.x(), resident.z(), radius)) {
             if (other.id() == resident.id() || !other.isAlive()) continue;
+            float relation = relationship(resident.id(), other.id());
+            if (relation < -55f) continue;
             float d = distance(resident.x(), resident.z(), other.x(), other.z());
-            if (d < bestDistance) { bestDistance = d; best = other; }
+            float cost = d + Math.max(0f, -relation) * 0.045f
+                - Math.max(0f, relation) * 0.008f;
+            if (cost < bestCost) { bestCost = cost; best = other; }
         }
         return best;
     }
@@ -364,8 +714,7 @@ public final class ResidentSimulationCore {
     }
 
     private ResidentProfile findResident(long id) {
-        for (ResidentProfile resident : residents) if (resident.id() == id) return resident;
-        return null;
+        return residentIndex.get(id);
     }
     private static int cell(float value) { return (int)Math.floor(value / GRID_CELL_SIZE); }
     private static long cellKey(int x, int z) { return (((long)x) << 32) ^ (z & 0xffffffffL); }
