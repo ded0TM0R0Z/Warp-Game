@@ -93,6 +93,17 @@ public class PlayerProgressionSystemTest {
         assertEquals(1, character.getStrength());
     }
 
+    @Test public void sustainedMeditationAlsoDevelopsIntelligence() {
+        RpgProfile profile = new RpgProfile("player:test-intelligence", 8, 40);
+        PlayerProgressionSystem system = new PlayerProgressionSystem();
+        system.advance(profile, null, true, 0L);
+        for (long time = 1_000L; time <= 180_000L; time += 1_000L) {
+            system.advance(profile, null, true, time);
+        }
+        assertEquals(3, profile.getCharacter().getWisdom());
+        assertEquals(1, profile.getCharacter().getIntelligence());
+    }
+
     @Test public void meditationRestoresManaAndDevelopsWisdom() {
         RpgProfile profile = new RpgProfile("player:test-meditation", 8, 40);
         RpgCharacter character = profile.getCharacter();
