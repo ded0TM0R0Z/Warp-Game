@@ -317,7 +317,6 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             }
             float harvested = nearest.harvest(PLAYER_RESOURCE_OWNER_ID, 1f);
             nearest.release(PLAYER_RESOURCE_OWNER_ID);
-            persistPlayerResourceAmount(nearest);
             int quantity = (int)Math.floor(harvested + 0.0001f);
             if (quantity <= 0) {
                 postHarvestResult(listener, "Не удалось добыть ресурс.", false);
@@ -332,6 +331,8 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
                         harvestedNode.restoreHarvested(rollback);
                         persistPlayerResourceAmount(harvestedNode);
                     });
+                } else {
+                    queueEvent(() -> persistPlayerResourceAmount(harvestedNode));
                 }
                 if (accepted > 0) {
                     postHarvestResult(listener, "Получено: " + item.getName() + " ×" + accepted, true);
