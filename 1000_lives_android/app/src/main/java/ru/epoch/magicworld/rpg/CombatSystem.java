@@ -61,7 +61,7 @@ public final class CombatSystem {
             if(nowMs<0)return new Result(0,false,false,false);
             effects.advance(nowMs);
             if(!attacker.character.isAlive()||!defender.character.isAlive())
-                return new Result(0,false,false,!defender.character.isAlive());
+                return new Result(0,false,false,false);
         }
         int dodgeChance=defender.character.evasionPercent();
         if(random.nextInt(100)<dodgeChance)return new Result(0,false,true,false);
@@ -127,7 +127,7 @@ public final class CombatSystem {
                              StatusEffectSystem effects){
         if(attacker==null||defender==null||attacker.character==defender.character
                 ||!attacker.character.isAlive()||!defender.character.isAlive())
-            return new Result(0,false,false,defender!=null&&!defender.character.isAlive());
+            return new Result(0,false,false,false);
         int attackModifier=effects==null?0:effects.getAttackModifier(attacker.character);
         int defenseModifier=effects==null?0:effects.getDefenseModifier(defender.character);
         int vulnerability=effects==null?0:effects.getDamageTakenPercent(defender.character);
