@@ -730,18 +730,18 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
         for (int i = 0; i < sides; i++) {
             int next = (i + 1) % sides;
-            int tone = adjustColor(baseColor, 0.82f + random.nextFloat() * 0.30f);
+            int tone = markStoneColor(adjustColor(baseColor, 0.82f + random.nextFloat() * 0.30f));
             out.triangleUnflipped(
                 lx[i], ly[i], lz[i], ux[i], uy[i], uz[i],
                 ux[next], uy[next], uz[next], tone);
             out.triangleUnflipped(
                 lx[i], ly[i], lz[i], ux[next], uy[next], uz[next],
                 lx[next], ly[next], lz[next],
-                adjustColor(baseColor, 0.78f + random.nextFloat() * 0.32f));
+                markStoneColor(adjustColor(baseColor, 0.78f + random.nextFloat() * 0.32f)));
             out.triangleUnflipped(
                 ux[i], uy[i], uz[i], topX, topY, topZ,
                 ux[next], uy[next], uz[next],
-                adjustColor(baseColor, 0.90f + random.nextFloat() * 0.32f));
+                markStoneColor(adjustColor(baseColor, 0.90f + random.nextFloat() * 0.32f)));
         }
     }
 
@@ -1244,6 +1244,10 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     }
 
     // Alpha stores the terrain material: 0.25 grass, 0.55 stone, 0.78 sand.
+    private static int markStoneColor(int color) {
+        return 0x8c000000 | (color & 0x00ffffff);
+    }
+
     private static int packGroundColor(float r, float g, float b, float surfaceType) {
         int ri = Math.max(0, Math.min(255, Math.round(r * 255f)));
         int gi = Math.max(0, Math.min(255, Math.round(g * 255f)));
