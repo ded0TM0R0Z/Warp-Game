@@ -804,7 +804,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
                     float delta = nextAngle - twoFingerAngle;
                     while (delta > Math.PI) delta -= (float)(Math.PI * 2.0);
                     while (delta < -Math.PI) delta += (float)(Math.PI * 2.0);
-                    cameraYaw -= delta * 1.12f;
+                    cameraYaw += delta * 1.12f;
                     pinchDistance = nextDistance;
                     twoFingerAngle = nextAngle;
                     moved = true;
