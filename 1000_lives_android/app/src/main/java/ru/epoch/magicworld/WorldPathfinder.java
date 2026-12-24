@@ -25,13 +25,15 @@ final class WorldPathfinder {
                 float worldX = worldX(x);
                 float worldZ = worldZ(z);
                 int index = index(x, z);
-                boolean inside = Math.abs(worldX) <= HALF_X - 3f
+                boolean humanInside = Math.abs(worldX) <= HALF_X - 3f
                     && Math.abs(worldZ) <= HALF_Z - 3f;
-                boolean dry = inside && !MapGeography.isWater(worldX, worldZ)
+                boolean wildlifeInside = Math.abs(worldX) <= HALF_X - 8f
+                    && Math.abs(worldZ) <= HALF_Z - 8f;
+                boolean dry = !MapGeography.isWater(worldX, worldZ)
                     && MapGeography.riftDepthAt(worldX, worldZ) < 0.55f;
-                HUMAN_WALKABLE[index] = dry;
+                HUMAN_WALKABLE[index] = humanInside && dry;
                 BiomeMap.Biome biome = MapGeography.biomeAt(worldX, worldZ);
-                WILDLIFE_WALKABLE[index] = dry
+                WILDLIFE_WALKABLE[index] = wildlifeInside && dry
                     && (biome == BiomeMap.Biome.PLAINS
                         || biome == BiomeMap.Biome.FOREST
                         || biome == BiomeMap.Biome.SWAMP)
