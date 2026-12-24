@@ -381,6 +381,22 @@ final class MapGeography {
         return clamp(height - riftDepthAt(x, z), -34f, 48f);
     }
 
+    /** Height used by a walking first-person camera: terrain on land and water surface in channels/lakes. */
+    static float walkingHeight(float x, float z) {
+        long main = projectToPolyline(x, z, MAIN_RIVER);
+        long tributary = projectToPolyline(x, z, TRIBUTARY_RIVER);
+        if (projectedDistance(main) <= MAIN_RIVER_HALF_WIDTH) {
+            return riverSurfaceHeight(0, projectedT(main));
+        }
+        if (projectedDistance(tributary) <= TRIBUTARY_HALF_WIDTH) {
+            return riverSurfaceHeight(1, projectedT(tributary));
+        }
+        for (int i = 0; i < LAKES.length; i++) {
+            if (lakeEdgeDistance(x, z, i) <= 0f) return lakeSurfaceHeight(i);
+        }
+        return terrainHeight(x, z);
+    }
+
     /** Signed distance to the waterline ellipse; negative values are underwater. */
     private static float lakeEdgeDistance(float x, float z, int lakeIndex) {
         float[] lake = LAKES[lakeIndex];
