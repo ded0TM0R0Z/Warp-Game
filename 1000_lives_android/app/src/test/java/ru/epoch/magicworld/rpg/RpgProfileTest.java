@@ -13,6 +13,19 @@ public class RpgProfileTest {
         assertEquals("resident-1", first.asFighter().id);
     }
 
+    @Test public void newPlayerStartsReadyForEntryTrainingSites() {
+        RpgProfile player = RpgProfile.createNewPlayer("player:test-start", 24, 120);
+        RpgCharacter character = player.getCharacter();
+        assertEquals(2, character.getStrength());
+        assertEquals(2, character.getEndurance());
+        assertEquals(1, character.getWisdom());
+        assertEquals(1, character.getIntelligence());
+        assertEquals(130, character.maxHealth());
+        assertEquals(54, character.maxMana());
+        assertEquals(11, character.physicalDamage());
+        assertEquals(7, character.spellPower());
+    }
+
     @Test public void profileRoundTripRestoresProgressEquipmentAndMagic() {
         RpgProfile profile = new RpgProfile("resident-42", 12, 50);
         RpgCharacter character = profile.getCharacter();
