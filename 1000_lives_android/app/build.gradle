@@ -9,8 +9,8 @@ android {
         applicationId 'ru.epoch.magicworld.preview.v07'
         minSdk 23
         targetSdk 35
-        versionCode 70
-        versionName '0.7.0-preview'
+        versionCode 71
+        versionName '0.7.1-map-loading'
     }
 
     compileOptions {

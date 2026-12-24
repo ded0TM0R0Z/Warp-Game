@@ -19,6 +19,13 @@ import javax.microedition.khronos.opengles.GL10;
  * The frame loop performs only camera math, chunk frustum tests and draw calls.
  */
 public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView.Renderer {
+    public interface LoadListener {
+        void onProgress(int percentage, String stage);
+        void onReady();
+    }
+
+    private final LoadListener loadListener;
+    private boolean loadCompleted;
     private static final float HALF_WIDTH = MapGeography.MAP_WIDTH * 0.5f;
     private static final float HALF_DEPTH = MapGeography.MAP_DEPTH * 0.5f;
     private static final int FLOATS_PER_VERTEX = 10;
@@ -64,15 +71,28 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private boolean moved;
 
     public TerrainMapView(Context context) {
+        this(context, null);
+    }
+
+    public TerrainMapView(Context context, LoadListener listener) {
         super(context);
+        this.loadListener = listener;
         setEGLContextClientVersion(2);
         setPreserveEGLContextOnPause(true);
         setRenderer(this);
         setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
     }
 
+    private void reportLoadProgress(int percentage, String stage) {
+        if (loadListener != null) {
+            loadListener.onProgress(Math.max(0, Math.min(100, percentage)), stage);
+        }
+    }
+
     @Override
     public void onSurfaceCreated(GL10 unused, EGLConfig config) {
+        loadCompleted = false;
+        reportLoadProgress(2, "Подготовка графики");
         GLES20.glClearColor(0.56f, 0.70f, 0.79f, 1f);
         GLES20.glEnable(GLES20.GL_DEPTH_TEST);
         GLES20.glDepthFunc(GLES20.GL_LEQUAL);
@@ -130,11 +150,20 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         GLES20.glDisableVertexAttribArray(positionAttribute);
         GLES20.glDisableVertexAttribArray(normalAttribute);
         GLES20.glDisableVertexAttribArray(colorAttribute);
+
+        if (!loadCompleted) {
+            loadCompleted = true;
+            reportLoadProgress(100, "Мир готов");
+            if (loadListener != null) loadListener.onReady();
+        }
     }
 
     private void buildWorldGeometry() {
+        reportLoadProgress(8, "Расчёт высот и биомов");
         buildHeightAndBiomeMaps();
+        reportLoadProgress(17, "Построение рельефа");
         buildNormals();
+        reportLoadProgress(23, "Подготовка лесов и природных объектов");
 
         chunks = new Chunk[MapGeography.CHUNKS_X * MapGeography.CHUNKS_Z];
         int chunkIndex = 0;
@@ -155,10 +184,16 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
                     upload(vertices), centerX, 7f, centerZ,
                     (float)Math.sqrt(chunkWidth * chunkWidth + chunkDepth * chunkDepth) * 0.62f + 36f
                 );
+                if (chunkIndex == chunks.length || (chunkIndex & 3) == 0) {
+                    int progress = 23 + Math.round(68f * chunkIndex / chunks.length);
+                    reportLoadProgress(progress,
+                        "Формирование карты " + chunkIndex + " / " + chunks.length);
+                }
             }
         }
 
         // Shore colour is part of the terrain itself. No overlapping bank ribbons are drawn.
+        reportLoadProgress(94, "Подготовка рек и озёр");
         FloatBuilder water = new FloatBuilder(16000);
         appendRiver(water, MapGeography.mainRiverCenterline(),
             MapGeography.MAIN_RIVER_HALF_WIDTH, 0);
@@ -167,6 +202,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         appendLakes(water);
         bankMesh = null;
         waterMesh = upload(water);
+        reportLoadProgress(98, "Загрузка карты в графическую память");
     }
 
     private void buildHeightAndBiomeMaps() {
