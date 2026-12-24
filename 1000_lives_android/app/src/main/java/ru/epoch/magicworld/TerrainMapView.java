@@ -1628,7 +1628,6 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
                 default:
                     return true;
             }
-            return true;
         }
         float x = event.getX();
         float y = event.getY();
