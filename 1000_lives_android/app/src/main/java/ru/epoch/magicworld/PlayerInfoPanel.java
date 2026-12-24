@@ -28,6 +28,7 @@ public final class PlayerInfoPanel extends LinearLayout {
     private final RpgProfile profile;
     private int selectedTab;
     private CloseListener closeListener;
+    private String trainingStatus = "Тренировка: войдите в одну из специальных зон.";
 
     public PlayerInfoPanel(Context context, RpgProfile playerProfile) {
         super(context);
@@ -89,6 +90,12 @@ public final class PlayerInfoPanel extends LinearLayout {
 
     public void setCloseListener(CloseListener listener) { closeListener = listener; }
 
+    public void setTrainingStatus(String status) {
+        if (status == null || status.equals(trainingStatus)) return;
+        trainingStatus = status;
+        refresh();
+    }
+
     private void refresh() {
         for (int i = 0; i < tabs.length; i++) {
             boolean active = i == selectedTab;
@@ -105,6 +112,7 @@ public final class PlayerInfoPanel extends LinearLayout {
             case 3: content.setText(skills(profile.getMagic())); break;
             default: content.setText(overview(c, profile.getEquipment())); break;
         }
+        content.setText(content.getText() + "\n\nТРЕНИРОВКА\n" + trainingStatus);
     }
 
     private String overview(RpgCharacter c, Equipment equipment) {
