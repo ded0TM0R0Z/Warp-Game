@@ -205,9 +205,37 @@ final class WildlifePredatorSimulation {
         float dz = targetZ - predator.z;
         float length = (float)Math.sqrt(dx * dx + dz * dz);
         if (length < 0.001f) return;
+
+        float packX = 0f, packZ = 0f;
+        int packmates = 0;
+        for (int i = 0; i < count; i++) {
+            Predator other = predators[i];
+            if (other == predator || !other.alive || other.packId != predator.packId) continue;
+            packX += other.x;
+            packZ += other.z;
+            packmates++;
+        }
+        float steerX = dx / length;
+        float steerZ = dz / length;
+        if (packmates > 0) {
+            float centerX = packX / packmates;
+            float centerZ = packZ / packmates;
+            float cohesionX = centerX - predator.x;
+            float cohesionZ = centerZ - predator.z;
+            float cohesionLength = (float)Math.sqrt(
+                cohesionX * cohesionX + cohesionZ * cohesionZ);
+            if (cohesionLength > 4f) {
+                steerX += cohesionX / cohesionLength * 0.16f;
+                steerZ += cohesionZ / cohesionLength * 0.16f;
+            }
+        }
+        float steerLength = Math.max(0.001f, (float)Math.sqrt(
+            steerX * steerX + steerZ * steerZ));
+        steerX /= steerLength;
+        steerZ /= steerLength;
         float step = Math.min(length, predator.speed * delta);
-        float nextX = predator.x + dx / length * step;
-        float nextZ = predator.z + dz / length * step;
+        float nextX = predator.x + steerX * step;
+        float nextZ = predator.z + steerZ * step;
         if (!WildlifeSimulation.isSafePosition(nextX, nextZ)) {
             choosePatrolTarget(predator);
             return;
