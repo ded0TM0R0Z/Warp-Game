@@ -1567,6 +1567,44 @@ private int bestFoodNode(Agent a) {
         return buildColoredMesh(vertices, colors);
     }
 
+    private Mesh createShoreMesh() {
+        ArrayList<Float> vertices=new ArrayList<>(), colors=new ArrayList<>();
+        final float inner=4.15f, outer=6.35f;
+        for(float[][] line:WorldMapLayout.RIVER_LINES) {
+            ArrayList<float[]> points=smoothRiverLine(line);
+            for(int i=0;i<points.size()-1;i++) {
+                float[] p0=points.get(i),p1=points.get(i+1);
+                float dx=p1[0]-p0[0],dz=p1[1]-p0[1];
+                float len=Math.max(0.001f,(float)Math.sqrt(dx*dx+dz*dz));
+                float nx=-dz/len,nz=dx/len;
+                for(int side:new int[]{-1,1}) {
+                    float sign=side;
+                    float[] a={p0[0]+nx*inner*sign,-0.28f,p0[1]+nz*inner*sign};
+                    float[] b={p0[0]+nx*outer*sign,-0.16f,p0[1]+nz*outer*sign};
+                    float[] c={p1[0]+nx*outer*sign,-0.16f,p1[1]+nz*outer*sign};
+                    float[] d={p1[0]+nx*inner*sign,-0.28f,p1[1]+nz*inner*sign};
+                    addColoredQuad(vertices,colors,a,b,c,d,0xffbda875);
+                }
+            }
+        }
+        for(float[] lake:WorldMapLayout.LAKES) {
+            float cx=WorldMapLayout.worldXFromPixel(lake[0]);
+            float cz=WorldMapLayout.worldZFromPixel(lake[1]);
+            float rx=lake[2]*0.5f,rz=lake[3]*0.5f;
+            for(int i=0;i<48;i++) {
+                double a0=Math.PI*2.0*i/48.0,a1=Math.PI*2.0*(i+1)/48.0;
+                float w0=1f+0.035f*(float)Math.sin(i*2.7f);
+                float w1=1f+0.035f*(float)Math.sin((i+1)*2.7f);
+                float[] p0={cx+(float)Math.cos(a0)*(rx-0.8f)*w0,-0.20f,cz+(float)Math.sin(a0)*(rz-0.8f)*w0};
+                float[] p1={cx+(float)Math.cos(a1)*(rx-0.8f)*w1,-0.20f,cz+(float)Math.sin(a1)*(rz-0.8f)*w1};
+                float[] o0={cx+(float)Math.cos(a0)*(rx+2.6f)*w0,-0.12f,cz+(float)Math.sin(a0)*(rz+2.6f)*w0};
+                float[] o1={cx+(float)Math.cos(a1)*(rx+2.6f)*w1,-0.12f,cz+(float)Math.sin(a1)*(rz+2.6f)*w1};
+                addColoredQuad(vertices,colors,p0,o0,o1,p1,0xffbda875);
+            }
+        }
+        return buildColoredMesh(vertices,colors);
+    }
+
     private Mesh createTrailMesh() {
         ArrayList<Float> vertices = new ArrayList<>();
         ArrayList<Float> colors = new ArrayList<>();
@@ -1657,49 +1695,6 @@ private int bestFoodNode(Agent a) {
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, buffers[1]);
         GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, batchVertexCount * 4 * 4,
             batchColors, GLES20.GL_STATIC_DRAW);
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
-        staticBatches.add(new StaticBatch(buffers[0], buffers[1], batchVertexCount));
-        batchVertices.clear();
-        batchColors.clear();
-        batchVertexCount = 0;
-    }
-
-    private void drawStaticScene() {
-        if (staticBatches.isEmpty() || program == 0) return;
-        GLES20.glUseProgram(program);
-        GLES20.glUniformMatrix4fv(matrixLocation, 1, false, viewProjection, 0);
-        GLES20.glUniform1f(vertexColorFlagLocation, 1f);
-        GLES20.glEnableVertexAttribArray(positionLocation);
-        GLES20.glEnableVertexAttribArray(colorAttributeLocation);
-        for (StaticBatch batch : staticBatches) {
-            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, batch.vertexBuffer);
-            GLES20.glVertexAttribPointer(positionLocation, 3, GLES20.GL_FLOAT, false, 0, 0);
-            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, batch.colorBuffer);
-            GLES20.glVertexAttribPointer(colorAttributeLocation, 4, GLES20.GL_FLOAT, false, 0, 0);
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, batch.vertexCount);
-        }
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
-        GLES20.glDisableVertexAttribArray(positionLocation);
-        GLES20.glDisableVertexAttribArray(colorAttributeLocation);
-    }
-
-    private void uploadStaticChunk() {
-        if (batchVertexCount <= 0 || batchVertices == null || batchColors == null) return;
-        int[] buffers = new int[2];
-        GLES20.glGenBuffers(2, buffers, 0);
-        if (buffers[0] == 0 || buffers[1] == 0) {
-            GLES20.glDeleteBuffers(2, buffers, 0);
-            batchVertices.clear();
-            batchColors.clear();
-            batchVertexCount = 0;
-            return;
-        }
-        batchVertices.position(0);
-        batchColors.position(0);
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, buffers[0]);
-        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, batchVertexCount * 3 * 4, batchVertices, GLES20.GL_STATIC_DRAW);
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, buffers[1]);
-        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, batchVertexCount * 4 * 4, batchColors, GLES20.GL_STATIC_DRAW);
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
         staticBatches.add(new StaticBatch(buffers[0], buffers[1], batchVertexCount));
         batchVertices.clear();
