@@ -229,7 +229,7 @@ public final class ResidentSimulationCore {
             long key = pairKey(resident.id(), partner.id());
             float previousBond = relationships.getOrDefault(key, 0f);
             float compatibility = socialCompatibility(resident, partner);
-            float change = (compatibility < 0.22f ? -0.09f : 0.08f) * delta;
+            float change = (compatibility < 0.22f ? -1.0f : 1.5f) * delta;
             float bond = Math.max(-100f, Math.min(100f, previousBond + change));
             relationships.put(key, bond);
             if (previousBond >= -35f && bond < -35f) {
