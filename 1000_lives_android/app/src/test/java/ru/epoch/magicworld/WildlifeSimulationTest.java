@@ -151,6 +151,10 @@ public class WildlifeSimulationTest {
                 && wildlife.state(i) == WildlifeSimulation.ALERT) alertedHerdMembers++;
         }
         assertTrue("nearby herd members should react to the same threat", alertedHerdMembers > 1);
+        for (int i = 0; i < wildlife.count(); i++) {
+            assertTrue("fleeing wildlife must still avoid unsafe terrain",
+                WildlifeSimulation.isSafePosition(wildlife.x(i), wildlife.z(i)));
+        }
         boolean alarmRecorded = false;
         for (WorldHistoryLog.Event event : wildlife.history().snapshot()) {
             if (event.type == WorldHistoryLog.Type.DANGER_AVOIDED
