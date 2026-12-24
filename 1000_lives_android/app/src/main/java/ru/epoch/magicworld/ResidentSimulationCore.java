@@ -406,6 +406,9 @@ public final class ResidentSimulationCore {
         ResidentDecisionEngine.Goal goal = goals.getOrDefault(resident.id(),
             ResidentDecisionEngine.Goal.EXPLORE);
         switch (goal) {
+            case FLEE:
+                fleeFromDanger(resident, delta, activityScale);
+                break;
             case DRINK:
                 if (resident.water() > 0.05f) {
                     resident.consumeWater(Math.min(0.12f, resident.water()));
