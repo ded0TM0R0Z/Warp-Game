@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.LinkedHashMap;
 
 /**
  * Headless simulation core for resident needs, planning, resource gathering and social contact.
@@ -20,7 +21,11 @@ public final class ResidentSimulationCore {
     private final Map<Long, ResidentDecisionEngine.Goal> goals = new HashMap<>();
     private final Map<Long, Long> targets = new HashMap<>();
     private final Map<Long, Float> decisionTimers = new HashMap<>();
-    private final Map<Long, Float> relationships = new HashMap<>();
+    private final Map<Long, Float> relationships = new LinkedHashMap<Long, Float>(256, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<Long, Float> eldest) {
+            return size() > 8192;
+        }
+    };
     private final Map<Long, Long> perceivedDanger = new HashMap<>();
     private final WorldHistoryLog history = new WorldHistoryLog(2048);
     private final Map<Long, ArrayList<ResidentProfile>> spatialGrid = new HashMap<>();
@@ -112,6 +117,9 @@ public final class ResidentSimulationCore {
             if (resident.thirst() > 92f) resident.changeHealth(-(resident.thirst() - 92f) * 0.0025f * delta);
             if (!resident.isAlive()) {
                 releaseTarget(resident.id());
+                goals.remove(resident.id());
+                decisionTimers.remove(resident.id());
+                perceivedDanger.remove(resident.id());
                 history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.DEATH, resident.id(), -1L,
                     "Смерть от истощения");
                 continue;
