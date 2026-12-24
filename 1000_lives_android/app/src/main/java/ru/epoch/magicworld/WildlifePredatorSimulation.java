@@ -44,6 +44,11 @@ final class WildlifePredatorSimulation {
     float z(int index) { return predators[index].z; }
     float radius(int index) { return predators[index].radius; }
     long id(int index) { return predators[index].id; }
+    int packId(int index) { return predators[index].packId; }
+    float hunger(int index) { return predators[index].hunger; }
+    float health(int index) { return predators[index].health; }
+    boolean isHunting(int index) { return predators[index].targetPreyId >= 0L; }
+    long targetPreyId(int index) { return predators[index].targetPreyId; }
 
     private void createPacks() {
         if (prey.count() == 0) return;
