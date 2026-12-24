@@ -193,6 +193,8 @@ public final class ResidentSimulationCore {
                         (mother.z() + father.z()) * 0.5f,
                         childId * 0x9e3779b97f4a7c15L, mother.id(), father.id());
                     addResident(child);
+                    relationships.put(pairKey(child.id(), mother.id()), 100f);
+                    relationships.put(pairKey(child.id(), father.id()), 100f);
                 }
                 reproductionCooldowns.put(mother.id(), BIRTH_COOLDOWN_SECONDS);
                 continue;
