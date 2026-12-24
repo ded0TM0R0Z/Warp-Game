@@ -78,6 +78,15 @@ public final class WorldResourceNode {
         return taken;
     }
 
+    /** Restores harvested stock when an inventory transaction cannot be completed. */
+    public float restoreHarvested(float restoredAmount) {
+        if (restoredAmount <= 0f || Float.isNaN(restoredAmount)
+            || Float.isInfinite(restoredAmount)) return 0f;
+        float restored = Math.min(maximumAmount - amount, restoredAmount);
+        amount += Math.max(0f, restored);
+        return Math.max(0f, restored);
+    }
+
     private static float finite(float value) {
         return Float.isNaN(value) || Float.isInfinite(value) ? 0f : value;
     }
