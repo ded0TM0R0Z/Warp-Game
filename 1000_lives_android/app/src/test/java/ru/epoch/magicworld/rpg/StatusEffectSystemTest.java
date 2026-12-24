@@ -49,6 +49,24 @@ public class StatusEffectSystemTest {
         assertEquals(0, effects.getDamageTakenPercent(character));
     }
 
+    @Test public void immutableSnapshotsExposeRemainingDurationForUi() {
+        RpgCharacter character = new RpgCharacter();
+        StatusEffectSystem effects = new StatusEffectSystem();
+        assertTrue(effects.apply(character, StatusEffectSystem.Type.FOCUS, 9, 5000, 0, 1000));
+        List<StatusEffectSystem.EffectSnapshot> snapshots = effects.getActiveEffects(character, 2500);
+        assertEquals(1, snapshots.size());
+        assertEquals(StatusEffectSystem.Type.FOCUS, snapshots.get(0).type);
+        assertEquals(9, snapshots.get(0).magnitude);
+        assertEquals(3500L, snapshots.get(0).remainingMs);
+        try {
+            snapshots.clear();
+            fail("Snapshot collection must be immutable");
+        } catch (UnsupportedOperationException expected) {
+            assertEquals(9, effects.getMagnitude(character, StatusEffectSystem.Type.FOCUS));
+        }
+        assertTrue(effects.getActiveEffects(character, 7000).isEmpty());
+    }
+
     @Test public void invalidPeriodicConfigurationIsRejected() {
         StatusEffectSystem effects = new StatusEffectSystem();
         RpgCharacter character = new RpgCharacter();
