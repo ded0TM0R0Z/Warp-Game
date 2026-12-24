@@ -10,6 +10,7 @@ import java.util.Random;
 final class WildlifeSimulation {
     static final int INITIAL_ANIMAL_COUNT = 64;
     static final int MAX_ANIMAL_COUNT = 96;
+    private static final int HERD_COUNT = 8;
     static final int WANDERING = 0;
     static final int GRAZING = 1;
     static final int RESTING = 2;
@@ -27,6 +28,9 @@ final class WildlifeSimulation {
     private static final float MIN_NEIGHBOR_DISTANCE = 1.35f;
 
     private final Animal[] animals = new Animal[MAX_ANIMAL_COUNT];
+    private final float[] herdCenterX = new float[HERD_COUNT];
+    private final float[] herdCenterZ = new float[HERD_COUNT];
+    private final int[] herdPopulation = new int[HERD_COUNT];
     private final Random random;
     private int count;
     private long nextAnimalId = 1L;
@@ -65,7 +69,7 @@ final class WildlifeSimulation {
     }
 
     private void createHerds() {
-        final int herdCount = 8;
+        final int herdCount = HERD_COUNT;
         final int membersPerHerd = INITIAL_ANIMAL_COUNT / herdCount;
         float[] herdX = new float[herdCount];
         float[] herdZ = new float[herdCount];
@@ -172,6 +176,7 @@ final class WildlifeSimulation {
         lastUpdateRealtimeMs = realtimeNowMs;
         float deltaSeconds = Math.max(0f, Math.min(0.18f, elapsed / 1000f));
         if (deltaSeconds <= 0f) return;
+        rebuildHerdCenters();
         for (int i = 0; i < count; i++) updateAnimal(i, deltaSeconds);
         compactDeadAnimals();
     }
@@ -267,6 +272,15 @@ final class WildlifeSimulation {
             cohesionZ = (cohesionZ * inverse - animal.z) * 0.028f;
             alignmentX = alignmentX * inverse * 0.10f;
             alignmentZ = alignmentZ * inverse * 0.10f;
+        }
+
+        float herdX = herdCenterX[animal.herdId] - animal.x;
+        float herdZ = herdCenterZ[animal.herdId] - animal.z;
+        float herdDistance = (float)Math.sqrt(herdX * herdX + herdZ * herdZ);
+        if (herdPopulation[animal.herdId] > 1 && herdDistance > 14f) {
+            float herdPull = Math.min(0.65f, (herdDistance - 14f) * 0.035f);
+            cohesionX += herdX / herdDistance * herdPull;
+            cohesionZ += herdZ / herdDistance * herdPull;
         }
 
         float steerX = targetDx / targetDistance
@@ -409,6 +423,24 @@ final class WildlifeSimulation {
             return;
         }
         mother.pregnancyTimer = 8f;
+    }
+
+    private void rebuildHerdCenters() {
+        java.util.Arrays.fill(herdCenterX, 0f);
+        java.util.Arrays.fill(herdCenterZ, 0f);
+        java.util.Arrays.fill(herdPopulation, 0);
+        for (int i = 0; i < count; i++) {
+            Animal animal = animals[i];
+            if (!animal.alive || animal.herdId < 0 || animal.herdId >= HERD_COUNT) continue;
+            herdCenterX[animal.herdId] += animal.x;
+            herdCenterZ[animal.herdId] += animal.z;
+            herdPopulation[animal.herdId]++;
+        }
+        for (int herd = 0; herd < HERD_COUNT; herd++) {
+            if (herdPopulation[herd] <= 0) continue;
+            herdCenterX[herd] /= herdPopulation[herd];
+            herdCenterZ[herd] /= herdPopulation[herd];
+        }
     }
 
     private Animal findAnimal(long id) {
