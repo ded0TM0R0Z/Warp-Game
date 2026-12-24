@@ -37,7 +37,7 @@ public final class WorldSaveRepository {
         for(int i=0;i<data.getInventoryEntryCount();i++){
             Item item=resolver.resolve(data.getInventoryItemId(i));
             int quantity=data.getInventoryQuantity(i);
-            if(item==null||quantity<1||staged.add(item,quantity)!=quantity)return false;
+            if(item==null||!data.getInventoryItemId(i).equals(item.getId())||quantity<1||staged.add(item,quantity)!=quantity)return false;
         }
         return inventory.replaceContents(staged);
     }
