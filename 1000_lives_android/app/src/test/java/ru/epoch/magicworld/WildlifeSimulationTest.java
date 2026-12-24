@@ -48,7 +48,7 @@ public class WildlifeSimulationTest {
         }
 
         int moved = 0;
-        for (int i = 0; i < wildlife.count(); i++) {
+        for (int i = 0; i < startX.length && i < wildlife.count(); i++) {
             float dx = wildlife.x(i) - startX[i];
             float dz = wildlife.z(i) - startZ[i];
             if (dx * dx + dz * dz > 1f) moved++;
