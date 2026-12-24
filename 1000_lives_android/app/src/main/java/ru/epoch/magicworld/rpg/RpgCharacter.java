@@ -68,6 +68,8 @@ public final class RpgCharacter {
 
     public boolean spendAttributePoint(String attribute) {
         if (unspentAttributePoints <= 0 || attribute == null) return false;
+        int oldMaxHealth = maxHealth();
+        int oldMaxMana = maxMana();
         switch (attribute) {
             case "strength": strength++; break;
             case "intelligence": intelligence++; break;
@@ -79,9 +81,8 @@ public final class RpgCharacter {
             default: return false;
         }
         unspentAttributePoints--;
-        if ("endurance".equals(attribute) && isAlive()) currentHealth = Math.min(maxHealth(), currentHealth + 12);
-        if ("magic".equals(attribute) || "wisdom".equals(attribute) || "intelligence".equals(attribute))
-            currentMana = Math.min(maxMana(), currentMana + ("magic".equals(attribute) ? 10 : "wisdom".equals(attribute) ? 4 : 2));
+        if (isAlive()) currentHealth = Math.min(maxHealth(), currentHealth + (maxHealth() - oldMaxHealth));
+        currentMana = Math.min(maxMana(), currentMana + (maxMana() - oldMaxMana));
         return true;
     }
 
