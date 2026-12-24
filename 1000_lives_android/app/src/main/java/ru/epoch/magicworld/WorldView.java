@@ -19,6 +19,10 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         void onWorldChanged(long day, int population, String event, String selected);
     }
 
+    public interface InventoryCallback {
+        void onInventoryReady(String[] residentLabels, int[] residentIds, String resourceSummary);
+    }
+
     private static final int[] RACE_COLORS = {
         0xff426b91, 0xff3f845e, 0xff8a6b45,
         0xff914a3c, 0xff94703c, 0xff7662a7
@@ -31,8 +35,8 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         0xff392b25, 0xff60442f, 0xffc1a06c,
         0xff282522, 0xff754b32, 0xffd4d0e8
     };
-    private static final float MAP_HALF_X = 112f;
-    private static final float MAP_HALF_Z = 84f;
+    private static final float MAP_HALF_X = 256f;
+    private static final float MAP_HALF_Z = 256f;
     private static final float MAX_POPULATION = 1000f;
     private static final String[] RACES = {
         "Люди", "Эльфы", "Дворфы", "Орки", "Зверолюды", "Духи"
@@ -44,7 +48,8 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private final SharedPreferences prefs;
     private final Random random = new Random(71231L);
     private final ArrayList<Agent> agents = new ArrayList<>();
-    private final ArrayList<Agent>[][] agentGrid = new ArrayList[28][21];
+    private final ArrayList<Agent>[][] agentGrid = new ArrayList[64][64];
+    private final ArrayList<Obstacle>[][] obstacleGrid = new ArrayList[64][64];
     private final float[] projection = new float[16];
     private final float[] view = new float[16];
     private final float[] viewProjection = new float[16];
@@ -54,6 +59,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private final float[] nearPoint = new float[4];
     private final float[] farPoint = new float[4];
     private final float[] tempPoint = new float[4];
+    private final float[] selectionClip = new float[4];
 
     private Mesh cube;
     private Mesh sphere;
@@ -61,6 +67,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private Mesh cylinder;
     private Mesh ring;
     private Mesh ground;
+    private Mesh riverWater;
 
     private int program;
     private int positionLocation;
@@ -91,12 +98,12 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private long lastNotifyNs = 0L;
     private String eventText = "Сто жителей начинают жизнь в нетронутом мире.";
     private int nextAgentId = 100;
-    private final float[][] treeData = new float[310][3];
-    private final float[][] rockData = new float[210][3];
-    private final float[][] hillData = new float[34][3];
+    private final float[][] treeData = new float[1500][3];
+    private final float[][] rockData = new float[800][3];
+    private final float[][] hillData = new float[96][3];
     private final float[][] groundPatchData = new float[150][4];
-    private final ResourceNode[] foodNodes = new ResourceNode[115];
-    private final ResourceNode[] oreNodes = new ResourceNode[52];
+    private final ResourceNode[] foodNodes = new ResourceNode[600];
+    private final ResourceNode[] oreNodes = new ResourceNode[260];
 
     public WorldView(Context context) {
         super(context);
@@ -106,11 +113,15 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         setRenderer(this);
         setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
         for (int x = 0; x < agentGrid.length; x++) {
-            for (int z = 0; z < agentGrid[x].length; z++) agentGrid[x][z] = new ArrayList<>();
+            for (int z = 0; z < agentGrid[x].length; z++) {
+                agentGrid[x][z] = new ArrayList<>();
+                obstacleGrid[x][z] = new ArrayList<>();
+            }
         }
         loadWorld();
         createAgents();
         createEnvironment();
+        buildObstacleGrid();
         createResources();
     }
 
@@ -143,7 +154,8 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 .append(a.skin).append(',').append(a.hair).append(',').append(a.stature).append(',')
                 .append(a.build).append(',').append(a.female ? 1 : 0).append(',')
                 .append(a.hunger).append(',').append(a.thirst).append(',').append(a.fatigue).append(',')
-                .append(a.health).append(',').append(a.food).append(',').append(a.ore);
+                .append(a.health).append(',').append(a.food).append(',').append(a.ore).append(',').append(a.socialNeed)
+                .append(',').append(a.homeX).append(',').append(a.homeZ);
         }
         StringBuilder foodData = new StringBuilder();
         for (ResourceNode node : foodNodes) if (node != null) {
@@ -155,7 +167,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             if (oreData.length() > 0) oreData.append(',');
             oreData.append(node.amount);
         }
-        prefs.edit().putInt("worldVersion", 4).putLong("day", day)
+        prefs.edit().putInt("worldVersion", 5).putLong("day", day)
             .putInt("population", agents.size()).putInt("nextAgentId", nextAgentId)
             .putString("agents", agentData.toString()).putString("foodNodes", foodData.toString())
             .putString("oreNodes", oreData.toString())
@@ -169,7 +181,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         cameraX = prefs.getFloat("cameraX", 0f);
         cameraZ = prefs.getFloat("cameraZ", 0f);
         cameraYaw = prefs.getFloat("cameraYaw", 0f);
-        cameraDistance = Math.max(24f, Math.min(210f, prefs.getFloat("cameraDistance", 145f)));
+        cameraDistance = Math.max(18f, Math.min(340f, prefs.getFloat("cameraDistance", 180f)));
         if (savedVersion < 4) {
             day = 1L;
             population = 100;
@@ -206,6 +218,9 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                     a.health = Float.parseFloat(v[14]);
                     a.food = Float.parseFloat(v[15]);
                     a.ore = Float.parseFloat(v[16]);
+                    a.socialNeed = v.length > 17 ? Float.parseFloat(v[17]) : 35f;
+                    a.homeX = v.length > 18 ? Float.parseFloat(v[18]) : a.x;
+                    a.homeZ = v.length > 19 ? Float.parseFloat(v[19]) : a.z;
                     chooseTarget(a);
                     agents.add(a);
                     nextAgentId = Math.max(nextAgentId, id + 1);
@@ -236,6 +251,9 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             agent.hunger = 12f + spawnRandom.nextFloat() * 24f;
             agent.thirst = 10f + spawnRandom.nextFloat() * 25f;
             agent.fatigue = 5f + spawnRandom.nextFloat() * 22f;
+            agent.socialNeed = 18f + spawnRandom.nextFloat() * 42f;
+            agent.homeX = x;
+            agent.homeZ = z;
             chooseTarget(agent);
             agents.add(agent);
         }
@@ -314,6 +332,18 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             if (dx * dx + dz * dz < limit) return true;
         }
         return false;
+    }
+
+    private void buildObstacleGrid() {
+        for (int x = 0; x < obstacleGrid.length; x++) {
+            for (int z = 0; z < obstacleGrid[x].length; z++) obstacleGrid[x][z].clear();
+        }
+        for (float[] tree : treeData) addObstacle(tree[0], tree[1], 1.30f);
+        for (float[] rock : rockData) addObstacle(rock[0], rock[1], 0.82f);
+    }
+
+    private void addObstacle(float x, float z, float radius) {
+        obstacleGrid[gridX(x)][gridZ(z)].add(new Obstacle(x, z, radius));
     }
 
     private boolean nearRock(float x, float z, int count, float distance) {
@@ -440,7 +470,10 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             + 0.36f * (float)Math.cos(z * 0.052f - x * 0.021f);
         float riverDistance = Math.abs(z - riverCenterZ(x));
         float bankFade = Math.max(0.10f, Math.min(1f, riverDistance / 14f));
-        return (broad + middle + detail + ridges + rolling) * bankFade;
+        float land = (broad + middle + detail + ridges + rolling) * bankFade;
+        // A shallow carved channel keeps the water ribbon above the terrain without z-fighting.
+        float channel = 1.12f * (float)Math.exp(-(riverDistance * riverDistance) / 3.6f);
+        return land - channel;
     }
 
     private float[] terrainColor(float x, float z, float height, float riverDistance) {
@@ -465,14 +498,15 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     }
 
     private void chooseTarget(Agent a) {
+        // Residents explore around their home area instead of drifting aimlessly across the whole map.
         float angle = random.nextFloat() * (float)(Math.PI * 2.0);
-        float distance = 14f + random.nextFloat() * 24f;
+        float distance = 9f + random.nextFloat() * 25f;
         a.targetX = Math.max(-MAP_HALF_X + 5f, Math.min(MAP_HALF_X - 5f,
-            a.x + (float)Math.cos(angle) * distance));
+            a.homeX + (float)Math.cos(angle) * distance));
         a.targetZ = Math.max(-MAP_HALF_Z + 5f, Math.min(MAP_HALF_Z - 5f,
-            a.z + (float)Math.sin(angle) * distance));
+            a.homeZ + (float)Math.sin(angle) * distance));
         a.targetNode = -1;
-        a.state = "Путешествует";
+        a.state = "Исследует";
         a.aiTimer = 8f + random.nextFloat() * 5f;
     }
 
@@ -563,6 +597,22 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         return best;
     }
 
+    private Agent findSocialPartner(Agent a) {
+        Agent best = null;
+        float bestScore = 22f * 22f;
+        for (Agent candidate : agents) {
+            if (candidate == a || candidate.age < 10 || isActionState(candidate.state)) continue;
+            float dx = candidate.x - a.x;
+            float dz = candidate.z - a.z;
+            float d2 = dx * dx + dz * dz;
+            if (d2 < bestScore && (candidate.socialNeed > 28f || candidate.state.startsWith("Исслед"))) {
+                best = candidate;
+                bestScore = d2;
+            }
+        }
+        return best;
+    }
+
     private void chooseAgentGoal(Agent a) {
         if (a.thirst > 48f) {
             assignWaterTarget(a);
@@ -578,7 +628,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             return;
         }
 
-        if (a.hunger > 57f || (a.job.equals("Собиратель") && a.food < 1.5f)) {
+        if (a.hunger > 57f || (a.job.equals("Собиратель") && a.food < 4.5f)) {
             int best = bestFoodNode(a);
             if (best >= 0) {
                 a.targetNode = best;
@@ -599,8 +649,23 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             return;
         }
 
+        if (a.socialNeed > 66f) {
+            Agent partner = findSocialPartner(a);
+            if (partner != null) {
+                float dx = partner.x - a.x;
+                float dz = partner.z - a.z;
+                float len = Math.max(0.001f, (float)Math.sqrt(dx * dx + dz * dz));
+                a.targetX = partner.x - dx / len * 1.65f;
+                a.targetZ = partner.z - dz / len * 1.65f;
+                a.targetNode = -1;
+                a.state = "Идёт общаться";
+                a.aiTimer = 12f;
+                return;
+            }
+        }
+
         if ((a.job.equals("Ремесленник") || a.job.equals("Хранитель")) &&
-            (a.ore < 4f || random.nextFloat() < 0.20f)) {
+            (a.ore < 12f || random.nextFloat() < 0.08f)) {
             int best = bestOreNode(a);
             if (best >= 0) {
                 a.targetNode = best;
@@ -622,34 +687,17 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             return;
         }
 
-        if (a.job.equals("Охотник") || a.job.equals("Следопыт")) {
-            int index = random.nextInt(treeData.length);
-            a.targetX = treeData[index][0] + (random.nextFloat() - 0.5f) * 5f;
-            a.targetZ = treeData[index][1] + (random.nextFloat() - 0.5f) * 5f;
+        if (a.job.equals("Охотник") || a.job.equals("Следопыт") || a.job.equals("Хранитель")) {
+            float angle = random.nextFloat() * (float)(Math.PI * 2.0);
+            float radius = a.job.equals("Хранитель") ? 8f + random.nextFloat() * 13f
+                : 18f + random.nextFloat() * 32f;
+            a.targetX = Math.max(-MAP_HALF_X + 5f, Math.min(MAP_HALF_X - 5f,
+                a.homeX + (float)Math.cos(angle) * radius));
+            a.targetZ = Math.max(-MAP_HALF_Z + 5f, Math.min(MAP_HALF_Z - 5f,
+                a.homeZ + (float)Math.sin(angle) * radius));
             a.targetNode = -1;
-            a.state = "Патрулирует";
+            a.state = a.job.equals("Хранитель") ? "Охраняет" : "Патрулирует";
             a.aiTimer = 15f;
-            return;
-        }
-
-        Agent partner = null;
-        float nearest = 3.1f * 3.1f;
-        for (Agent candidate : agents) {
-            if (candidate == a || isActionState(candidate.state)) continue;
-            float dx = candidate.x - a.x;
-            float dz = candidate.z - a.z;
-            float d = dx * dx + dz * dz;
-            if (d < nearest) {
-                nearest = d;
-                partner = candidate;
-            }
-        }
-        if (partner != null && random.nextFloat() < 0.32f) {
-            a.targetX = partner.x;
-            a.targetZ = partner.z;
-            a.targetNode = -1;
-            a.state = "Идёт общаться";
-            a.aiTimer = 8f;
             return;
         }
 
@@ -663,6 +711,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private void updateAgent(Agent a, float dt) {
         a.hunger = Math.min(100f, a.hunger + dt * 0.18f);
         a.thirst = Math.min(100f, a.thirst + dt * 0.24f);
+        a.socialNeed = Math.min(100f, a.socialNeed + dt * 0.13f);
         a.aiTimer -= dt;
 
         if (a.thirst > 64f && !isWaterState(a.state) && !isActionState(a.state)) {
@@ -711,6 +760,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 a.fatigue = Math.max(0f, a.fatigue - dt * 10f);
                 if (a.fatigue < 26f || a.actionTimer <= 0f) chooseAgentGoal(a);
             } else if ("Общается".equals(a.state)) {
+                a.socialNeed = Math.max(0f, a.socialNeed - dt * 14f);
                 if (a.actionTimer <= 0f) chooseAgentGoal(a);
             } else if ("Медитирует".equals(a.state)) {
                 a.fatigue = Math.max(0f, a.fatigue - dt * 2.2f);
@@ -742,7 +792,24 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                         }
                     }
                 }
-                float moveX = dx / distance + repelX * 0.34f;
+                // Query nearby trees and rocks only; the full map is never scanned per frame.
+                for (int gx = Math.max(0, cellX - 1); gx <= Math.min(obstacleGrid.length - 1, cellX + 1); gx++) {
+                    for (int gz = Math.max(0, cellZ - 1); gz <= Math.min(obstacleGrid[0].length - 1, cellZ + 1); gz++) {
+                        for (Obstacle obstacle : obstacleGrid[gx][gz]) {
+                            float sx = a.x - obstacle.x;
+                            float sz = a.z - obstacle.z;
+                            float d2 = sx * sx + sz * sz;
+                            float clearance = obstacle.radius + 1.35f;
+                            if (d2 > 0.0001f && d2 < clearance * clearance) {
+                                float len = (float)Math.sqrt(d2);
+                                float weight = (clearance - len) / clearance;
+                                repelX += sx / len * weight * 1.8f;
+                                repelZ += sz / len * weight * 1.8f;
+                            }
+                        }
+                    }
+                }
+                float moveX = dx / distance + repelX * 0.42f;
                 float moveZ = dz / distance + repelZ * 0.34f;
                 float len = (float)Math.sqrt(moveX * moveX + moveZ * moveZ);
                 if (len > 0.001f) {
@@ -755,7 +822,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 float nextZ = a.z + moveZ * step;
                 a.x = Math.max(-MAP_HALF_X + 2f, Math.min(MAP_HALF_X - 2f, nextX));
                 a.z = Math.max(-MAP_HALF_Z + 2f, Math.min(MAP_HALF_Z - 2f, nextZ));
-                a.facing = (float)Math.atan2(moveX, moveZ);
+                a.facing = (float)Math.atan2(-moveX, -moveZ);
                 a.fatigue = Math.min(100f, a.fatigue + dt * 0.20f);
                 a.animation += dt * 6.0f;
             } else {
@@ -797,8 +864,10 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                         partner.actionTimer = Math.max(partner.actionTimer, 3.2f);
                         partner.targetX = partner.x;
                         partner.targetZ = partner.z;
-                        a.facing = (float)Math.atan2(partner.x - a.x, partner.z - a.z);
-                        partner.facing = (float)Math.atan2(a.x - partner.x, a.z - partner.z);
+                        a.socialNeed = Math.max(0f, a.socialNeed - 35f);
+                        partner.socialNeed = Math.max(0f, partner.socialNeed - 35f);
+                        a.facing = (float)Math.atan2(-(partner.x - a.x), -(partner.z - a.z));
+                        partner.facing = (float)Math.atan2(-(a.x - partner.x), -(a.z - partner.z));
                     }
                 } else if ("Путешествует".equals(a.state) || "Патрулирует".equals(a.state) ||
                     "Ищет заросли".equals(a.state) || "Ищет материалы".equals(a.state) ||
@@ -928,7 +997,8 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         cone = createCone(16);
         cylinder = createCylinder(14);
         ring = createRing(36);
-        ground = createGround(MAP_HALF_X, MAP_HALF_Z, 192);
+        ground = createGround(MAP_HALF_X, MAP_HALF_Z, 320);
+        riverWater = createRiverMesh(512);
         lastFrameNs = System.nanoTime();
     }
 
@@ -937,7 +1007,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         width = Math.max(1, w);
         height = Math.max(1, h);
         GLES20.glViewport(0, 0, width, height);
-        Matrix.perspectiveM(projection, 0, 46f, (float) width / (float) height, 0.1f, 320f);
+        Matrix.perspectiveM(projection, 0, 46f, (float) width / (float) height, 0.1f, 720f);
     }
 
     @Override
@@ -978,16 +1048,8 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         // Terrain colour variation is baked into the high-density ground mesh.
         // Mountain relief is part of the ground geometry, not overlapping cone props.
         // A winding river follows the terrain across the enlarged map.
-        float previousX = -MAP_HALF_X;
-        float previousZ = riverCenterZ(previousX);
-        for (int i = 1; i <= 30; i++) {
-            float nextX = -MAP_HALF_X + (MAP_HALF_X * 2f * i / 30f);
-            float nextZ = riverCenterZ(nextX);
-            drawStrip(previousX, previousZ, nextX, nextZ, 5.2f, 0xff244e63);
-            drawStrip(previousX, previousZ, nextX, nextZ, 3.1f, 0xff438ca7);
-            previousX = nextX;
-            previousZ = nextZ;
-        }
+        // Smooth continuous water ribbon above the carved riverbed.
+        draw(riverWater, 0xff367d9e, 0f, 0f, 0f, 1f, 1f, 1f, 0f);
 
 
 
@@ -1090,16 +1152,22 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             draw(ring, 0xffffd77b, a.x, base + 0.085f, a.z, 0.88f, 1f, 0.88f, 0f);
         }
 
-        // Legs are separated from the torso and drawn as rounded, overlapping segments.
-        float leftLegZ = a.z + stride * 0.55f;
-        float rightLegZ = a.z - stride * 0.55f;
-        draw(sphere, trim, a.x - 0.13f*w, base + 0.27f*h + bob, leftLegZ,
+        // Local body axes follow the resident's travel direction.
+        float rightX = (float)Math.cos(a.facing);
+        float rightZ = -(float)Math.sin(a.facing);
+        float forwardX = -(float)Math.sin(a.facing);
+        float forwardZ = -(float)Math.cos(a.facing);
+        float leftLegX = a.x - rightX * 0.13f*w + forwardX * stride * 0.55f;
+        float leftLegZ = a.z - rightZ * 0.13f*w + forwardZ * stride * 0.55f;
+        float rightLegX = a.x + rightX * 0.13f*w - forwardX * stride * 0.55f;
+        float rightLegZ = a.z + rightZ * 0.13f*w - forwardZ * stride * 0.55f;
+        draw(sphere, trim, leftLegX, base + 0.27f*h + bob, leftLegZ,
             0.105f*w, 0.24f*h, 0.11f*w, yaw);
-        draw(sphere, trim, a.x + 0.13f*w, base + 0.27f*h + bob, rightLegZ,
+        draw(sphere, trim, rightLegX, base + 0.27f*h + bob, rightLegZ,
             0.105f*w, 0.24f*h, 0.11f*w, yaw);
-        draw(sphere, 0xff302c28, a.x - 0.13f*w, base + 0.055f*h, leftLegZ - 0.06f*h,
+        draw(sphere, 0xff302c28, leftLegX - forwardX * 0.06f*h, base + 0.055f*h, leftLegZ - forwardZ * 0.06f*h,
             0.13f*w, 0.065f*h, 0.19f*w, yaw);
-        draw(sphere, 0xff302c28, a.x + 0.13f*w, base + 0.055f*h, rightLegZ - 0.06f*h,
+        draw(sphere, 0xff302c28, rightLegX - forwardX * 0.06f*h, base + 0.055f*h, rightLegZ - forwardZ * 0.06f*h,
             0.13f*w, 0.065f*h, 0.19f*w, yaw);
 
         // Waist, torso and shoulder pieces.
@@ -1112,33 +1180,39 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
 
         // Upper arms remain outside the torso; forearms animate toward the active task.
         float shoulderY = base + 0.88f*h + bob;
-        float lShoulderX = a.x - 0.31f*w;
-        float rShoulderX = a.x + 0.31f*w;
-        float lHandX = a.x - 0.38f*w;
-        float rHandX = a.x + 0.38f*w;
+        float lShoulderX = a.x - rightX * 0.31f*w;
+        float lShoulderZ = a.z - rightZ * 0.31f*w;
+        float rShoulderX = a.x + rightX * 0.31f*w;
+        float rShoulderZ = a.z + rightZ * 0.31f*w;
+        float lHandX = a.x - rightX * 0.38f*w - forwardX * leftHandZ;
+        float lHandZ = a.z - rightZ * 0.38f*w - forwardZ * leftHandZ;
+        float rHandX = a.x + rightX * 0.38f*w - forwardX * rightHandZ;
+        float rHandZ = a.z + rightZ * 0.38f*w - forwardZ * rightHandZ;
         float armBob = walking ? -stride * 0.28f : 0f;
         float lY = base + leftHandY + bob + armBob;
         float rY = base + rightHandY + bob - armBob;
-        draw(sphere, clothes, lShoulderX, base + 0.83f*h + bob, a.z - stride * 0.35f,
+        draw(sphere, clothes, lShoulderX, base + 0.83f*h + bob, lShoulderZ - forwardZ * stride * 0.35f,
             0.13f*w, 0.20f*h, 0.13f*w, yaw);
-        draw(sphere, clothes, rShoulderX, base + 0.83f*h + bob, a.z + stride * 0.35f,
+        draw(sphere, clothes, rShoulderX, base + 0.83f*h + bob, rShoulderZ + forwardZ * stride * 0.35f,
             0.13f*w, 0.20f*h, 0.13f*w, yaw);
-        draw(sphere, a.skin, lHandX, (shoulderY + lY) * 0.5f, a.z + leftHandZ,
-            0.085f*w, Math.max(0.09f*h, Math.abs(shoulderY - lY) * 0.48f), 0.085f*w, yaw);
-        draw(sphere, a.skin, rHandX, (shoulderY + rY) * 0.5f, a.z + rightHandZ,
-            0.085f*w, Math.max(0.09f*h, Math.abs(shoulderY - rY) * 0.48f), 0.085f*w, yaw);
-        draw(sphere, a.skin, lHandX, lY, a.z + leftHandZ,
-            0.09f*w, 0.075f*h, 0.09f*w, yaw);
-        draw(sphere, a.skin, rHandX, rY, a.z + rightHandZ,
-            0.09f*w, 0.075f*h, 0.09f*w, yaw);
+        draw(sphere, a.skin, (lShoulderX+lHandX)*0.5f, (shoulderY+lY)*0.5f,
+            (lShoulderZ+lHandZ)*0.5f, 0.085f*w,
+            Math.max(0.09f*h, Math.abs(shoulderY-lY)*0.48f), 0.085f*w, yaw);
+        draw(sphere, a.skin, (rShoulderX+rHandX)*0.5f, (shoulderY+rY)*0.5f,
+            (rShoulderZ+rHandZ)*0.5f, 0.085f*w,
+            Math.max(0.09f*h, Math.abs(shoulderY-rY)*0.48f), 0.085f*w, yaw);
+        draw(sphere, a.skin, lHandX, lY, lHandZ, 0.09f*w, 0.075f*h, 0.09f*w, yaw);
+        draw(sphere, a.skin, rHandX, rY, rHandZ, 0.09f*w, 0.075f*h, 0.09f*w, yaw);
 
         draw(sphere, a.skin, a.x, base + 1.10f*h + bob, a.z,
             0.17f*h, 0.18f*h, 0.16f*h, yaw);
-        draw(sphere, a.hair, a.x, base + 1.22f*h + bob, a.z + 0.025f,
-            0.18f*h, 0.085f*h, 0.17f*h, yaw);
-        draw(sphere, 0xff292a27, a.x - 0.065f*h, base + 1.11f*h + bob, a.z - 0.145f*h,
+        draw(sphere, a.hair, a.x - forwardX * 0.025f, base + 1.22f*h + bob,
+            a.z - forwardZ * 0.025f, 0.18f*h, 0.085f*h, 0.17f*h, yaw);
+        draw(sphere, 0xff292a27, a.x - rightX * 0.065f*h + forwardX * 0.145f*h,
+            base + 1.11f*h + bob, a.z - rightZ * 0.065f*h + forwardZ * 0.145f*h,
             0.022f*h, 0.026f*h, 0.014f*h, yaw);
-        draw(sphere, 0xff292a27, a.x + 0.065f*h, base + 1.11f*h + bob, a.z - 0.145f*h,
+        draw(sphere, 0xff292a27, a.x + rightX * 0.065f*h + forwardX * 0.145f*h,
+            base + 1.11f*h + bob, a.z + rightZ * 0.065f*h + forwardZ * 0.145f*h,
             0.022f*h, 0.026f*h, 0.014f*h, yaw);
 
         if (a.race == 1 || a.race == 4) {
@@ -1329,6 +1403,46 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         return mesh(v);
     }
 
+    private Mesh createRiverMesh(int segments) {
+        int vertexCount = segments * 6;
+        float[] vertices = new float[vertexCount * 3];
+        float[] colors = new float[vertexCount * 4];
+        int out = 0;
+        float halfWidth = 2.15f;
+        for (int i = 0; i < segments; i++) {
+            float x0 = -MAP_HALF_X + 2f * MAP_HALF_X * i / segments;
+            float x1 = -MAP_HALF_X + 2f * MAP_HALF_X * (i + 1) / segments;
+            float z0 = riverCenterZ(x0);
+            float z1 = riverCenterZ(x1);
+            float dx = x1 - x0;
+            float dz = z1 - z0;
+            float len = Math.max(0.001f, (float)Math.sqrt(dx * dx + dz * dz));
+            float nx = -dz / len;
+            float nz = dx / len;
+            float y = -0.02f;
+            float[][] quad = {
+                {x0 + nx*halfWidth, y, z0 + nz*halfWidth},
+                {x0 - nx*halfWidth, y, z0 - nz*halfWidth},
+                {x1 + nx*halfWidth, y, z1 + nz*halfWidth},
+                {x1 + nx*halfWidth, y, z1 + nz*halfWidth},
+                {x0 - nx*halfWidth, y, z0 - nz*halfWidth},
+                {x1 - nx*halfWidth, y, z1 - nz*halfWidth}
+            };
+            for (int v = 0; v < 6; v++) {
+                vertices[out * 3] = quad[v][0];
+                vertices[out * 3 + 1] = quad[v][1];
+                vertices[out * 3 + 2] = quad[v][2];
+                float shade = 0.96f + 0.035f * (float)Math.sin(i * 0.23f);
+                colors[out * 4] = 0.16f * shade;
+                colors[out * 4 + 1] = 0.43f * shade;
+                colors[out * 4 + 2] = 0.55f * shade;
+                colors[out * 4 + 3] = 1f;
+                out++;
+            }
+        }
+        return mesh(vertices, colors);
+    }
+
     private Mesh createGround(float rx, float rz, int segments) {
         int gridSize = segments + 1;
         int pointCount = gridSize * gridSize;
@@ -1428,6 +1542,48 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         }
     }
 
+    public void requestInventoryData(InventoryCallback callback) {
+        if (callback == null) return;
+        queueEvent(() -> {
+            String[] labels = new String[agents.size()];
+            int[] ids = new int[agents.size()];
+            float carriedFood = 0f;
+            float carriedOre = 0f;
+            for (int i = 0; i < agents.size(); i++) {
+                Agent a = agents.get(i);
+                ids[i] = a.id;
+                labels[i] = "Житель #" + (a.id + 1) + " — " + RACES[a.race] +
+                    " — " + a.job + " — " + a.state + " — здоровье " + (int)a.health + "%";
+                carriedFood += a.food;
+                carriedOre += a.ore;
+            }
+            float naturalFood = 0f;
+            float naturalOre = 0f;
+            for (ResourceNode node : foodNodes) if (node != null) naturalFood += node.amount;
+            for (ResourceNode node : oreNodes) if (node != null) naturalOre += node.amount;
+            String summary = "У жителей:\nПища: " + (int)carriedFood + "\nРуда: " + (int)carriedOre +
+                "\n\nВ природе:\nДоступная пища: " + (int)naturalFood +
+                "\nДоступная руда: " + (int)naturalOre;
+            post(() -> callback.onInventoryReady(labels, ids, summary));
+        });
+    }
+
+    public void selectResident(int id) {
+        queueEvent(() -> {
+            boolean found = false;
+            for (Agent a : agents) {
+                if (a.id == id) {
+                    selected = id;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) selected = -1;
+            notifyListener();
+            requestRender();
+        });
+    }
+
     private String selectedDescription() {
         Agent a = null;
         for (Agent candidate : agents) if (candidate.id == selected) { a = candidate; break; }
@@ -1445,35 +1601,30 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
 
 
     private void selectAt(float sx, float sy) {
-        if (width <= 0 || height <= 0 || !Matrix.invertM(inverseViewProjection, 0, viewProjection, 0)) return;
-        float nx = 2f * sx / width - 1f;
-        float ny = 1f - 2f * sy / height;
-
-        tempPoint[0] = nx; tempPoint[1] = ny; tempPoint[2] = -1f; tempPoint[3] = 1f;
-        Matrix.multiplyMV(nearPoint, 0, inverseViewProjection, 0, tempPoint, 0);
-        tempPoint[2] = 1f;
-        Matrix.multiplyMV(farPoint, 0, inverseViewProjection, 0, tempPoint, 0);
-        for (int i = 0; i < 3; i++) {
-            nearPoint[i] /= nearPoint[3];
-            farPoint[i] /= farPoint[3];
-        }
-        float dx = farPoint[0] - nearPoint[0];
-        float dy = farPoint[1] - nearPoint[1];
-        float dz = farPoint[2] - nearPoint[2];
-        if (Math.abs(dy) < 0.0001f) return;
-        float t = -nearPoint[1] / dy;
-        if (t < 0f) return;
-        float wx = nearPoint[0] + dx * t;
-        float wz = nearPoint[2] + dz * t;
-
+        if (width <= 0 || height <= 0) return;
         int best = -1;
-        float bestDistance = 2.2f * 2.2f;
+        float bestDistance = Float.MAX_VALUE;
+        float hitRadius = 42f * getResources().getDisplayMetrics().density;
+        float hitRadius2 = hitRadius * hitRadius;
+
+        // Screen-space hit testing follows the actual 3D position on uneven terrain.
         for (Agent a : agents) {
-            float ex = a.x - wx;
-            float ez = a.z - wz;
-            float d = ex*ex + ez*ez;
-            if (d < bestDistance) {
-                bestDistance = d;
+            tempPoint[0] = a.x;
+            tempPoint[1] = terrainHeight(a.x, a.z) + 0.82f * a.stature;
+            tempPoint[2] = a.z;
+            tempPoint[3] = 1f;
+            Matrix.multiplyMV(selectionClip, 0, viewProjection, 0, tempPoint, 0);
+            if (selectionClip[3] <= 0.001f) continue;
+            float ndcX = selectionClip[0] / selectionClip[3];
+            float ndcY = selectionClip[1] / selectionClip[3];
+            if (ndcX < -1.08f || ndcX > 1.08f || ndcY < -1.08f || ndcY > 1.08f) continue;
+            float px = (ndcX * 0.5f + 0.5f) * width;
+            float py = (1f - (ndcY * 0.5f + 0.5f)) * height;
+            float dx = px - sx;
+            float dy = py - sy;
+            float d2 = dx * dx + dy * dy;
+            if (d2 < bestDistance && d2 <= hitRadius2) {
+                bestDistance = d2;
                 best = a.id;
             }
         }
@@ -1508,7 +1659,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                     float nextAngle = pointerAngle(event);
                     if (pinchDistance > 0f && nextDistance > 0f) {
                         cameraDistance *= pinchDistance / nextDistance;
-                        cameraDistance = Math.max(24f, Math.min(210f, cameraDistance));
+                        cameraDistance = Math.max(18f, Math.min(340f, cameraDistance));
                     }
                     float delta = nextAngle - twoFingerAngle;
                     while (delta > Math.PI) delta -= (float)(Math.PI * 2.0);
@@ -1585,6 +1736,8 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         final float build;
         boolean female;
         float x, z, targetX, targetZ, animation;
+        float homeX, homeZ;
+        float socialNeed = 35f;
         float hunger = 24f;
         float thirst = 22f;
         float fatigue = 12f;
@@ -1609,8 +1762,21 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             this.hair = hair;
             this.stature = stature;
             this.build = build;
+            this.homeX = x;
+            this.homeZ = z;
             this.female = (id % 2 == 0);
             this.aiTimer = 0.25f + (id % 7) * 0.11f;
+        }
+    }
+
+    private static class Obstacle {
+        final float x;
+        final float z;
+        final float radius;
+        Obstacle(float x, float z, float radius) {
+            this.x = x;
+            this.z = z;
+            this.radius = radius;
         }
     }
 
