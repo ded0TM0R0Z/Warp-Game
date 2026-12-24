@@ -264,7 +264,7 @@ public final class MainActivity extends Activity {
         topRow.addView(firstPersonToggle, new LinearLayout.LayoutParams(dp(150), dp(42)));
 
         playerProfileToggle = createMenuAction("ПЕРСОНАЖ");
-        playerProfileToggle.setVisibility(View.GONE);
+        playerProfileToggle.setVisibility(View.VISIBLE);
         playerProfileToggle.setOnClickListener(v -> {
             if (playerInfoPanel != null) {
                 playerInfoPanel.setVisibility(playerInfoPanel.getVisibility() == View.VISIBLE
@@ -355,10 +355,11 @@ public final class MainActivity extends Activity {
         playerInfoPanel = new PlayerInfoPanel(this, playerProfile);
         playerInfoPanel.setVisibility(View.GONE);
         playerInfoPanel.setCloseListener(() -> playerInfoPanel.setVisibility(View.GONE));
+        android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+        int panelWidth = Math.max(dp(240), Math.min(dp(520), metrics.widthPixels - dp(24)));
+        int panelHeight = Math.max(dp(300), Math.min(dp(620), metrics.heightPixels - dp(80)));
         FrameLayout.LayoutParams panelParams = new FrameLayout.LayoutParams(
-            dp(350), dp(360), Gravity.BOTTOM | Gravity.END);
-        panelParams.rightMargin = dp(12);
-        panelParams.bottomMargin = dp(12);
+            panelWidth, panelHeight, Gravity.CENTER);
         root.addView(playerInfoPanel, panelParams);
     }
 
@@ -390,7 +391,7 @@ public final class MainActivity extends Activity {
             firstPersonHandsView.setVisibility(enable ? View.VISIBLE : View.GONE);
         View turnPad = (View) firstPersonControls.getTag();
         if (turnPad != null) turnPad.setVisibility(enable ? View.VISIBLE : View.GONE);
-        playerProfileToggle.setVisibility(enable ? View.VISIBLE : View.GONE);
+        playerProfileToggle.setVisibility(View.VISIBLE);
         if (menuDock != null) menuDock.setVisibility(enable ? View.GONE : View.VISIBLE);
         if (residentInfoPanel != null) residentInfoPanel.setVisibility(View.GONE);
         if (playerInfoPanel != null) playerInfoPanel.setVisibility(View.GONE);
