@@ -73,7 +73,7 @@ public class MainActivity extends Activity implements WorldView.Listener {
             ViewGroup.LayoutParams.MATCH_PARENT, dp(38));
         infoParams.topMargin = dp(4);
         selectedContent.addView(infoButton, infoParams);
-        FrameLayout selectedPanel = collapsiblePanel(selectedContent, "ЖИТЕЛЬ", 150, true);
+        FrameLayout selectedPanel = collapsiblePanel(selectedContent, "ЖИТЕЛЬ", 190, true);
         FrameLayout.LayoutParams selectedParams = new FrameLayout.LayoutParams(
             dp(190), dp(40), Gravity.BOTTOM | Gravity.END
         );
