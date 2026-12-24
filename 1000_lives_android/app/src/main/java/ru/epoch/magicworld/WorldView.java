@@ -546,7 +546,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 chooseTarget(child);
                 agents.add(child);
                 eventText = "В мире родился ребёнок. Население постепенно растёт.";
-                if (agents.size() >= MAX_POPULATION) break;
+                break;
             }
         }
     }
@@ -1021,14 +1021,20 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     }
 
     private String selectedDescription() {
-        if (selected < 0 || selected >= agents.size()) {
-            return "НАБЛЮДЕНИЕ\nКоснись жителя на карте, чтобы открыть его профиль.";
+        Agent a = null;
+        for (Agent candidate : agents) if (candidate.id == selected) { a = candidate; break; }
+        if (a == null) {
+            return "НАБЛЮДЕНИЕ\\nКоснись жителя на карте, чтобы открыть его профиль.";
         }
-        Agent a = agents.get(selected);
-        return "ЖИТЕЛЬ #" + (a.id + 1) + "\n" +
-            RACES[a.race] + "  •  " + a.age + " лет\n" +
-            a.job + "  •  Магический потенциал: " + (a.id % 5 + 1) + "/5";
+        return "ЖИТЕЛЬ #" + (a.id + 1) + "  •  " + (a.female ? "Женщина" : "Мужчина") + "\\n" +
+            RACES[a.race] + "  •  " + a.age + " лет\\n" +
+            a.job + "  •  " + a.state + "\\n" +
+            "Здоровье " + (int)a.health + "%  •  Сытость " + (int)(100f - a.hunger) + "%\\n" +
+            "Жажда " + (int)a.thirst + "%  •  Усталость " + (int)a.fatigue + "%\\n" +
+            "Запасы: руда " + (int)a.ore + "  •  пища " + (int)a.food;
     }
+
+
 
     private void selectAt(float sx, float sy) {
         if (width <= 0 || height <= 0 || !Matrix.invertM(inverseViewProjection, 0, viewProjection, 0)) return;
@@ -1077,49 +1083,47 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 downY = lastY = y;
                 touchMoved = false;
                 pinchDistance = 0f;
+                twoFingerAngle = 0f;
                 return true;
 
             case MotionEvent.ACTION_POINTER_DOWN:
                 if (event.getPointerCount() >= 2) {
                     pinchDistance = pointerDistance(event);
-                    pinchMidX = (event.getX(0) + event.getX(1)) * 0.5f;
-                    pinchMidY = (event.getY(0) + event.getY(1)) * 0.5f;
+                    twoFingerAngle = pointerAngle(event);
+                    touchMoved = true;
                 }
-                touchMoved = true;
                 return true;
 
             case MotionEvent.ACTION_MOVE:
                 if (event.getPointerCount() >= 2) {
                     float nextDistance = pointerDistance(event);
-                    float midX = (event.getX(0) + event.getX(1)) * 0.5f;
-                    float midY = (event.getY(0) + event.getY(1)) * 0.5f;
-
+                    float nextAngle = pointerAngle(event);
                     if (pinchDistance > 0f && nextDistance > 0f) {
                         cameraDistance *= pinchDistance / nextDistance;
-                        cameraDistance = Math.max(24f, Math.min(155f, cameraDistance));
+                        cameraDistance = Math.max(24f, Math.min(210f, cameraDistance));
                     }
-
-                    float panDx = midX - pinchMidX;
-                    float panDy = midY - pinchMidY;
-                    float panScale = cameraDistance / Math.max(1, height) * 1.35f;
-                    float rightX = (float)Math.cos(cameraYaw);
-                    float rightZ = -(float)Math.sin(cameraYaw);
-                    float forwardX = -(float)Math.sin(cameraYaw);
-                    float forwardZ = -(float)Math.cos(cameraYaw);
-                    cameraX += (-panDx * rightX + panDy * forwardX) * panScale;
-                    cameraZ += (-panDx * rightZ + panDy * forwardZ) * panScale;
-
+                    float delta = nextAngle - twoFingerAngle;
+                    while (delta > Math.PI) delta -= (float)(Math.PI * 2.0);
+                    while (delta < -Math.PI) delta += (float)(Math.PI * 2.0);
+                    cameraYaw -= delta * 1.12f;
                     pinchDistance = nextDistance;
-                    pinchMidX = midX;
-                    pinchMidY = midY;
+                    twoFingerAngle = nextAngle;
                     touchMoved = true;
                 } else {
                     float dx = x - lastX;
                     float dy = y - lastY;
-                    if (Math.abs(x - downX) + Math.abs(y - downY) > 10f) touchMoved = true;
-                    cameraYaw -= dx * 0.0062f;
-                    cameraPitch += dy * 0.0042f;
-                    cameraPitch = Math.max(0.28f, Math.min(1.28f, cameraPitch));
+                    if (Math.abs(x - downX) + Math.abs(y - downY) > 8f) touchMoved = true;
+                    if (touchMoved) {
+                        float panScale = cameraDistance / Math.max(1, height) * 1.72f;
+                        float rightX = (float)Math.cos(cameraYaw);
+                        float rightZ = -(float)Math.sin(cameraYaw);
+                        float forwardX = -(float)Math.sin(cameraYaw);
+                        float forwardZ = -(float)Math.cos(cameraYaw);
+                        cameraX += (-dx * rightX + dy * forwardX) * panScale;
+                        cameraZ += (-dx * rightZ + dy * forwardZ) * panScale;
+                        cameraX = Math.max(-MAP_HALF_X + 5f, Math.min(MAP_HALF_X - 5f, cameraX));
+                        cameraZ = Math.max(-MAP_HALF_Z + 5f, Math.min(MAP_HALF_Z - 5f, cameraZ));
+                    }
                     lastX = x;
                     lastY = y;
                 }
@@ -1128,6 +1132,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
 
             case MotionEvent.ACTION_POINTER_UP:
                 pinchDistance = 0f;
+                twoFingerAngle = 0f;
                 int remaining = event.getActionIndex() == 0 ? 1 : 0;
                 if (remaining < event.getPointerCount()) {
                     lastX = event.getX(remaining);
@@ -1138,6 +1143,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             case MotionEvent.ACTION_UP:
                 if (!touchMoved) selectAt(x, y);
                 pinchDistance = 0f;
+                twoFingerAngle = 0f;
                 requestRender();
                 return true;
 
@@ -1150,19 +1156,38 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         if (e.getPointerCount() < 2) return 0f;
         float dx = e.getX(0) - e.getX(1);
         float dy = e.getY(0) - e.getY(1);
-        return (float)Math.sqrt(dx*dx + dy*dy);
+        return (float)Math.sqrt(dx * dx + dy * dy);
     }
+
+    private float pointerAngle(MotionEvent e) {
+        if (e.getPointerCount() < 2) return 0f;
+        return (float)Math.atan2(e.getY(1) - e.getY(0), e.getX(1) - e.getX(0));
+    }
+
+
 
     private static class Agent {
         final int id;
         final int race;
-        final int age;
+        int age;
         final String job;
         final int skin;
         final int hair;
         final float stature;
         final float build;
+        boolean female;
         float x, z, targetX, targetZ, animation;
+        float hunger = 24f;
+        float thirst = 22f;
+        float fatigue = 12f;
+        float health = 100f;
+        float food = 0f;
+        float ore = 0f;
+        float aiTimer;
+        float actionTimer;
+        float facing;
+        int targetNode = -1;
+        String state = "Исследует";
 
         Agent(int id, float x, float z, int race, int age, String job,
               int skin, int hair, float stature, float build) {
@@ -1176,8 +1201,27 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             this.hair = hair;
             this.stature = stature;
             this.build = build;
+            this.female = (id % 2 == 0);
+            this.aiTimer = 0.25f + (id % 7) * 0.11f;
         }
     }
+
+    private static class ResourceNode {
+        final float x;
+        final float z;
+        final float maxAmount;
+        final float regenRate;
+        float amount;
+        ResourceNode(float x, float z, float maxAmount, float regenRate) {
+            this.x = x;
+            this.z = z;
+            this.maxAmount = maxAmount;
+            this.amount = maxAmount;
+            this.regenRate = regenRate;
+        }
+    }
+
+
 
     private static class Mesh {
         final FloatBuffer vertices;
