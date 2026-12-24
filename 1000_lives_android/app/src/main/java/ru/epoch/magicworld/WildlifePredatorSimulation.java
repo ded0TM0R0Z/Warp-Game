@@ -319,10 +319,15 @@ final class WildlifePredatorSimulation {
             steerX += separationX * 0.75f;
             steerZ += separationZ * 0.75f;
         }
-        float steerLength = Math.max(0.001f, (float)Math.sqrt(
-            steerX * steerX + steerZ * steerZ));
-        steerX /= steerLength;
-        steerZ /= steerLength;
+        float steerLength = (float)Math.sqrt(steerX * steerX + steerZ * steerZ);
+        if (steerLength < 0.12f) {
+            steerX = dx / length;
+            steerZ = dz / length;
+            steerLength = 1f;
+        } else {
+            steerX /= steerLength;
+            steerZ /= steerLength;
+        }
         float step = Math.min(length, predator.speed * delta);
         float nextX = predator.x + steerX * step;
         float nextZ = predator.z + steerZ * step;
