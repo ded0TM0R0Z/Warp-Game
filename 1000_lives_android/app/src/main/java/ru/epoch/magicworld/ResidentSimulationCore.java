@@ -150,12 +150,14 @@ public final class ResidentSimulationCore {
         boolean waterAvailable = hasResource(WorldResourceNode.Type.WATER);
         boolean workAvailable = hasWorkResource(resident.profession());
         boolean partnerAvailable = findSocialPartner(resident, 10f) != null;
+        WorldDangerZone detectedDanger = nearestDanger(resident);
+        if (detectedDanger == null) perceivedDanger.remove(resident.id());
 
         ResidentDecisionEngine.Context context = new ResidentDecisionEngine.Context(
             Math.round(resident.ageYears()), resident.profession(), resident.hunger(),
             resident.thirst(), resident.fatigue(), resident.socialNeed(), resident.food(),
             resident.water(), foodAvailable, waterAvailable, workAvailable, partnerAvailable,
-            nearestDanger(resident) != null);
+            detectedDanger != null);
         ResidentDecisionEngine.Decision candidate = ResidentDecisionEngine.choose(context);
         ResidentDecisionEngine.Decision previous = new ResidentDecisionEngine.Decision(
             current == null ? ResidentDecisionEngine.Goal.EXPLORE : current, scoreCurrent(resident, current));
