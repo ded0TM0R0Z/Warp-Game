@@ -42,7 +42,9 @@ public final class ResidentRpgProfile {
         else if (profession == ResidentProfile.Profession.HUNTER) dexterity += 2;
         else if (profession == ResidentProfile.Profession.CRAFTSMAN
                 || profession == ResidentProfile.Profession.BUILDER
-                || profession == ResidentProfile.Profession.WOODCUTTER) strength += 2;
+                || profession == ResidentProfile.Profession.WOODCUTTER
+                || profession == ResidentProfile.Profession.STONECUTTER
+                || profession == ResidentProfile.Profession.MINER) strength += 2;
         else if (profession == ResidentProfile.Profession.SCHOLAR) {
             intelligence += 2; wisdom += 2;
         } else if (profession == ResidentProfile.Profession.FARMER
@@ -77,9 +79,14 @@ public final class ResidentRpgProfile {
 
     /** Mirrors the simulation's fractional resource stores into stack-based RPG inventory. */
     public void syncStock(float food, float water, float wood, float ore) {
+        syncStock(food, water, wood, 0f, ore);
+    }
+
+    public void syncStock(float food, float water, float wood, float stone, float ore) {
         syncCount("berries", Math.max(0, (int)Math.floor(safe(food))));
         syncCount(WATER.getId(), Math.max(0, (int)Math.floor(safe(water))));
         syncCount("wood", Math.max(0, (int)Math.floor(safe(wood))));
+        syncCount("stone", Math.max(0, (int)Math.floor(safe(stone))));
         syncCount("copper_ore", Math.max(0, (int)Math.floor(safe(ore))));
     }
 

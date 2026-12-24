@@ -2,13 +2,14 @@ package ru.epoch.magicworld;
 
 /** Deterministic utility-based planner. It does not depend on Android or map rendering. */
 public final class ResidentDecisionEngine {
-    public enum Goal { FLEE, DRINK, EAT, SEEK_WATER, SEEK_FOOD, REST, SOCIALIZE, WORK, PLAY, EXPLORE }
+    public enum Goal { FLEE, DRINK, EAT, SEEK_WATER, SEEK_FOOD, REST, SOCIALIZE, WORK, PLAY, EXPLORE, IDLE }
 
     public static final class Context {
         public final int ageYears;
         public final ResidentProfile.Profession profession;
         public final float hunger, thirst, fatigue, socialNeed;
         public final float carriedFood, carriedWater;
+        public final float curiosity;
         public final boolean foodAvailable, waterAvailable, workAvailable, partnerAvailable, dangerNearby;
 
         public Context(int ageYears, ResidentProfile.Profession profession,
@@ -16,6 +17,16 @@ public final class ResidentDecisionEngine {
                        float carriedFood, float carriedWater, boolean foodAvailable,
                        boolean waterAvailable, boolean workAvailable, boolean partnerAvailable,
                        boolean dangerNearby) {
+            this(ageYears, profession, hunger, thirst, fatigue, socialNeed, carriedFood,
+                carriedWater, foodAvailable, waterAvailable, workAvailable, partnerAvailable,
+                dangerNearby, 0.5f);
+        }
+
+        public Context(int ageYears, ResidentProfile.Profession profession,
+                       float hunger, float thirst, float fatigue, float socialNeed,
+                       float carriedFood, float carriedWater, boolean foodAvailable,
+                       boolean waterAvailable, boolean workAvailable, boolean partnerAvailable,
+                       boolean dangerNearby, float curiosity) {
             this.ageYears = Math.max(0, ageYears);
             this.profession = profession == null ? ResidentProfile.Profession.NONE : profession;
             this.hunger = clamp(hunger);
@@ -24,6 +35,7 @@ public final class ResidentDecisionEngine {
             this.socialNeed = clamp(socialNeed);
             this.carriedFood = Math.max(0f, finite(carriedFood));
             this.carriedWater = Math.max(0f, finite(carriedWater));
+            this.curiosity = clamp(curiosity);
             this.foodAvailable = foodAvailable;
             this.waterAvailable = waterAvailable;
             this.workAvailable = workAvailable;
@@ -44,7 +56,9 @@ public final class ResidentDecisionEngine {
         if (c == null) throw new IllegalArgumentException("context is required");
         if (c.dangerNearby) return new Decision(Goal.FLEE, 1000f);
 
-        Decision best = new Decision(Goal.EXPLORE, 8f);
+        Decision best = new Decision(Goal.IDLE, 8f);
+        // Exploration is a deliberate curiosity-driven activity, not the default state.
+        if (c.curiosity >= 0.72f) best = prefer(best, Goal.EXPLORE, 18f + c.curiosity * 8f);
         if (c.thirst >= 48f && c.carriedWater > 0.1f) best = prefer(best, Goal.DRINK,
             28f + (c.thirst - 48f) * 2.2f + (c.carriedWater > 0f ? 16f : 0f));
         if (c.hunger >= 35f && c.carriedFood > 0.1f) best = prefer(best, Goal.EAT,
@@ -102,6 +116,8 @@ public final class ResidentDecisionEngine {
             case FARMER: return 17f;
             case HUNTER: return 16f;
             case WOODCUTTER: return 15f;
+            case STONECUTTER: return 15f;
+            case MINER: return 15f;
             case CRAFTSMAN: return 14f;
             case BUILDER: return 13f;
             case GUARD: return 12f;

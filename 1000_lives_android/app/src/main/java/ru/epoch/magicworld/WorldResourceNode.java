@@ -2,7 +2,7 @@ package ru.epoch.magicworld;
 
 /** Harvestable world resource. Reservation prevents several residents targeting one node. */
 public final class WorldResourceNode {
-    public enum Type { FOOD, WATER, WOOD, ORE }
+    public enum Type { FOOD, WATER, WOOD, STONE, ORE }
 
     private final long id;
     private final Type type;
