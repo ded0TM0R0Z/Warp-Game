@@ -18,6 +18,7 @@ public class MainActivity extends Activity implements WorldView.Listener {
     private TextView statsView;
     private TextView eventView;
     private TextView selectedView;
+    private TextView hintView;
     private Button pauseButton;
     private Button speedButton;
 
@@ -44,7 +45,7 @@ public class MainActivity extends Activity implements WorldView.Listener {
             FrameLayout.LayoutParams.MATCH_PARENT
         ));
 
-        statsView = panelText("1000 ЖИЗНЕЙ\nДень 1  •  Население: 1000", 15, 13);
+        statsView = panelText("1000 ЖИЗНЕЙ\nДень 1  •  Жителей: 100", 15, 13);
         FrameLayout.LayoutParams statsParams = new FrameLayout.LayoutParams(
             dp(270), dp(72), Gravity.TOP | Gravity.START
         );
@@ -67,14 +68,21 @@ public class MainActivity extends Activity implements WorldView.Listener {
         controlsParams.setMargins(dp(8), dp(14), dp(14), dp(8));
         root.addView(controls, controlsParams);
 
-        eventView = panelText("ЛЕТОПИСЬ\nМир пробуждается. Первые поселения начинают новый день.", 12, 12);
+        hintView = panelText("1 палец — вращение   •   2 пальца — панорама   •   щипок — масштаб", 11, 11);
+        FrameLayout.LayoutParams hintParams = new FrameLayout.LayoutParams(
+            dp(370), dp(42), Gravity.TOP | Gravity.CENTER_HORIZONTAL
+        );
+        hintParams.setMargins(dp(8), dp(14), dp(8), dp(8));
+        root.addView(hintView, hintParams);
+
+        eventView = panelText("ЛЕТОПИСЬ\nСто жителей начинают жизнь в нетронутом мире.", 12, 12);
         FrameLayout.LayoutParams eventParams = new FrameLayout.LayoutParams(
             dp(300), dp(82), Gravity.BOTTOM | Gravity.START
         );
         eventParams.setMargins(dp(14), dp(8), dp(8), dp(14));
         root.addView(eventView, eventParams);
 
-        selectedView = panelText("НАБЛЮДЕНИЕ\nКоснись жителя, чтобы увидеть его сведения.", 12, 12);
+        selectedView = panelText("НАБЛЮДЕНИЕ\nКоснись жителя, чтобы открыть его профиль.", 12, 12);
         FrameLayout.LayoutParams selectedParams = new FrameLayout.LayoutParams(
             dp(290), dp(112), Gravity.BOTTOM | Gravity.END
         );
@@ -142,7 +150,7 @@ public class MainActivity extends Activity implements WorldView.Listener {
     public void onWorldChanged(long day, int population, String event, String selected) {
         runOnUiThread(() -> {
             if (statsView != null) {
-                statsView.setText("1000 ЖИЗНЕЙ\nДень " + day + "  •  Население: " + population);
+                statsView.setText("1000 ЖИЗНЕЙ\nДень " + day + "  •  Жителей: " + population);
             }
             if (eventView != null && event != null && !event.isEmpty()) {
                 eventView.setText("ЛЕТОПИСЬ\n" + event);
