@@ -9,8 +9,8 @@ android {
         applicationId 'ru.epoch.magicworld.preview.v07'
         minSdk 23
         targetSdk 35
-        versionCode 72
-        versionName '0.7.2-grounding-zoom'
+        versionCode 73
+        versionName '0.7.3-biomes-optimization'
     }
 
     compileOptions {

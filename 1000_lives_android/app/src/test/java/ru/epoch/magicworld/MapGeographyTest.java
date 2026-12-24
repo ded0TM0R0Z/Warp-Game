@@ -114,6 +114,31 @@ public class MapGeographyTest {
     }
 
     @Test
+    public void desertAndFissureArePresentButDoNotDominateTheMap() {
+        int desert = 0;
+        int canyon = 0;
+        int samples = 0;
+        for (int z = 0; z <= 96; z++) {
+            for (int x = 0; x <= 96; x++) {
+                float wx = -MapGeography.MAP_WIDTH * 0.5f
+                    + MapGeography.MAP_WIDTH * x / 96f;
+                float wz = -MapGeography.MAP_DEPTH * 0.5f
+                    + MapGeography.MAP_DEPTH * z / 96f;
+                BiomeMap.Biome biome = MapGeography.biomeAt(wx, wz);
+                if (biome == BiomeMap.Biome.DESERT) desert++;
+                if (biome == BiomeMap.Biome.CANYON) canyon++;
+                samples++;
+            }
+        }
+        assertTrue("a visible desert region should exist", desert > 8);
+        assertTrue("the desert must remain a small location", desert < samples / 8);
+        assertTrue("the fissure should be visible but narrow", canyon > 0 && canyon < samples / 30);
+        assertTrue("the fissure floor should be lower than nearby ground",
+            MapGeography.riftDepthAt(-224f, 174f) > 7f);
+        assertEquals(0f, MapGeography.riftDepthAt(-224f, 245f), 0.001f);
+    }
+
+    @Test
     public void terrainHasVisibleReliefWithoutUnboundedSpikes() {
         float min = Float.MAX_VALUE;
         float max = -Float.MAX_VALUE;

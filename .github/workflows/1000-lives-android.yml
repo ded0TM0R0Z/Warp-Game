@@ -8,6 +8,7 @@ on:
       - feature/1000-lives-v0.4-world-sim
       - feature/1000-lives-v0.7-ai
       - feature/1000-lives-map-only
+      - feature/1000-lives-biomes-optimization
     paths:
       - "1000_lives_android/**"
       - ".github/workflows/1000-lives-android.yml"

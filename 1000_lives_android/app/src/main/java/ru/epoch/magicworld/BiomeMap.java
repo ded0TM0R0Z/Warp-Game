@@ -2,7 +2,7 @@ package ru.epoch.magicworld;
 
 /** Deterministic biome rules shared by terrain, vegetation and resource placement. */
 final class BiomeMap {
-    enum Biome { RIVERBANK, PLAINS, FOREST, MOUNTAINS, SWAMP }
+    enum Biome { RIVERBANK, PLAINS, FOREST, MOUNTAINS, SWAMP, DESERT, CANYON }
     enum Resource { WOOD, BERRIES, ORE }
 
     private BiomeMap() { }

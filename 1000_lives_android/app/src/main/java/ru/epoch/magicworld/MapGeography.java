@@ -23,6 +23,17 @@ final class MapGeography {
     static final float LAKE_BED_DEPTH = 2.0f;
     private static final float RIVER_VALLEY_RADIUS = 36f;
     private static final float LAKE_SHORE_WIDTH = 24f;
+    private static final float[][] DESERT_PATCHES = scaledFeatures(new float[][] {
+        {-136f, -132f, 35f, 25f}
+    });
+
+    private static final float RIFT_CENTER_X = -224f;
+    private static final float RIFT_CENTER_Z = 174f;
+    private static final float RIFT_HALF_LENGTH = 54f;
+    private static final float RIFT_HALF_WIDTH = 3.4f;
+    private static final float RIFT_DEPTH = 7.6f;
+    private static final float RIFT_COS = 0.913f;
+    private static final float RIFT_SIN = -0.408f;
 
     private static final float JOIN_T = 0.6875f;
     private static final float[][] MAIN_CONTROL = {
@@ -127,31 +138,29 @@ final class MapGeography {
     }
 
     static float distanceToRiver(float x, float z) {
-        float[] main = projectToPolyline(x, z, MAIN_RIVER);
-        float[] tributary = projectToPolyline(x, z, TRIBUTARY_RIVER);
-        return Math.min(main[0], tributary[0]);
+        long main = projectToPolyline(x, z, MAIN_RIVER);
+        long tributary = projectToPolyline(x, z, TRIBUTARY_RIVER);
+        return Math.min(projectedDistance(main), projectedDistance(tributary));
     }
 
-    /** Distance from the nearest water surface boundary; zero on the water. */
     static float distanceToWater(float x, float z) {
-        float[] main = projectToPolyline(x, z, MAIN_RIVER);
-        float[] tributary = projectToPolyline(x, z, TRIBUTARY_RIVER);
+        long main = projectToPolyline(x, z, MAIN_RIVER);
+        long tributary = projectToPolyline(x, z, TRIBUTARY_RIVER);
         float best = Math.min(
-            Math.max(0f, main[0] - MAIN_RIVER_HALF_WIDTH),
-            Math.max(0f, tributary[0] - TRIBUTARY_HALF_WIDTH)
+            Math.max(0f, projectedDistance(main) - MAIN_RIVER_HALF_WIDTH),
+            Math.max(0f, projectedDistance(tributary) - TRIBUTARY_HALF_WIDTH)
         );
         for (int i = 0; i < LAKES.length; i++) {
-            float edge = lakeEdgeDistance(x, z, i);
-            best = Math.min(best, Math.max(0f, edge));
+            best = Math.min(best, Math.max(0f, lakeEdgeDistance(x, z, i)));
         }
         return best;
     }
 
     static boolean isWater(float x, float z) {
-        float[] main = projectToPolyline(x, z, MAIN_RIVER);
-        if (main[0] <= MAIN_RIVER_HALF_WIDTH) return true;
-        float[] tributary = projectToPolyline(x, z, TRIBUTARY_RIVER);
-        if (tributary[0] <= TRIBUTARY_HALF_WIDTH) return true;
+        long main = projectToPolyline(x, z, MAIN_RIVER);
+        if (projectedDistance(main) <= MAIN_RIVER_HALF_WIDTH) return true;
+        long tributary = projectToPolyline(x, z, TRIBUTARY_RIVER);
+        if (projectedDistance(tributary) <= TRIBUTARY_HALF_WIDTH) return true;
         for (int i = 0; i < LAKES.length; i++) {
             if (lakeEdgeDistance(x, z, i) <= 0f) return true;
         }
@@ -166,10 +175,42 @@ final class MapGeography {
         return insideIrregularPatches(x, z, SWAMP_PATCHES, 0.13f, 3.4f);
     }
 
+    static boolean isDesert(float x, float z) {
+        return desertInfluence(x, z) > 0.22f;
+    }
+
+    static float riftDepthAt(float x, float z) {
+        float dx = x - RIFT_CENTER_X;
+        float dz = z - RIFT_CENTER_Z;
+        float along = dx * RIFT_COS + dz * RIFT_SIN;
+        float across = -dx * RIFT_SIN + dz * RIFT_COS;
+        float alongAbs = Math.abs(along);
+        if (alongAbs >= RIFT_HALF_LENGTH) return 0f;
+
+        float endFade = smooth(clamp((RIFT_HALF_LENGTH - alongAbs) / 8f, 0f, 1f));
+        float centerWobble = 0.55f * (float)Math.sin(along * 0.105f);
+        float halfWidth = RIFT_HALF_WIDTH
+            + 0.38f * (float)Math.sin(along * 0.17f + 0.7f);
+        float lateral = Math.abs(across - centerWobble) / Math.max(1.8f, halfWidth);
+        float cut = 1f - smooth(clamp(lateral, 0f, 1f));
+        return RIFT_DEPTH * cut * endFade;
+    }
+
     static BiomeMap.Biome biomeAt(float x, float z) {
-        float waterDistance = distanceToWater(x, z);
-        if (isWater(x, z) || waterDistance < 8.5f) return BiomeMap.Biome.RIVERBANK;
+        long main = projectToPolyline(x, z, MAIN_RIVER);
+        long tributary = projectToPolyline(x, z, TRIBUTARY_RIVER);
+        float waterDistance = Math.min(
+            Math.max(0f, projectedDistance(main) - MAIN_RIVER_HALF_WIDTH),
+            Math.max(0f, projectedDistance(tributary) - TRIBUTARY_HALF_WIDTH)
+        );
+        for (int i = 0; i < LAKES.length; i++) {
+            waterDistance = Math.min(waterDistance,
+                Math.max(0f, lakeEdgeDistance(x, z, i)));
+        }
+        if (waterDistance < 8.5f) return BiomeMap.Biome.RIVERBANK;
         if (mountainHeight(x, z) > 10.0f) return BiomeMap.Biome.MOUNTAINS;
+        if (riftDepthAt(x, z) > 0.75f) return BiomeMap.Biome.CANYON;
+        if (isDesert(x, z)) return BiomeMap.Biome.DESERT;
         if (isSwamp(x, z)) return BiomeMap.Biome.SWAMP;
         if (isForest(x, z)) return BiomeMap.Biome.FOREST;
         return BiomeMap.Biome.PLAINS;
@@ -180,14 +221,16 @@ final class MapGeography {
      * water levels and a smooth surrounding bowl and shoreline cut into the same terrain.
      */
     static float terrainHeight(float x, float z) {
-        float[] main = projectToPolyline(x, z, MAIN_RIVER);
-        float[] tributary = projectToPolyline(x, z, TRIBUTARY_RIVER);
+        long main = projectToPolyline(x, z, MAIN_RIVER);
+        long tributary = projectToPolyline(x, z, TRIBUTARY_RIVER);
+        float mainDistance = projectedDistance(main);
+        float tributaryDistance = projectedDistance(tributary);
 
-        if (main[0] <= MAIN_RIVER_HALF_WIDTH) {
-            return riverSurfaceHeight(0, main[1]) - RIVER_BED_DEPTH;
+        if (mainDistance <= MAIN_RIVER_HALF_WIDTH) {
+            return riverSurfaceHeight(0, projectedT(main)) - RIVER_BED_DEPTH;
         }
-        if (tributary[0] <= TRIBUTARY_HALF_WIDTH) {
-            return riverSurfaceHeight(1, tributary[1]) - RIVER_BED_DEPTH;
+        if (tributaryDistance <= TRIBUTARY_HALF_WIDTH) {
+            return riverSurfaceHeight(1, projectedT(tributary)) - RIVER_BED_DEPTH;
         }
 
         for (int i = 0; i < LAKES.length; i++) {
@@ -198,13 +241,13 @@ final class MapGeography {
         float nearestDistance;
         float riverLevel;
         float riverWidth;
-        if (main[0] <= tributary[0]) {
-            nearestDistance = main[0];
-            riverLevel = riverSurfaceHeight(0, main[1]);
+        if (mainDistance <= tributaryDistance) {
+            nearestDistance = mainDistance;
+            riverLevel = riverSurfaceHeight(0, projectedT(main));
             riverWidth = MAIN_RIVER_HALF_WIDTH;
         } else {
-            nearestDistance = tributary[0];
-            riverLevel = riverSurfaceHeight(1, tributary[1]);
+            nearestDistance = tributaryDistance;
+            riverLevel = riverSurfaceHeight(1, projectedT(tributary));
             riverWidth = TRIBUTARY_HALF_WIDTH;
         }
 
@@ -229,7 +272,7 @@ final class MapGeography {
                 height = Math.max(height, lakeLevel + 0.35f * influence);
             }
         }
-        return clamp(height, -8.5f, 48f);
+        return clamp(height - riftDepthAt(x, z), -8.5f, 48f);
     }
 
     /** Signed distance to the waterline ellipse; negative values are underwater. */
@@ -263,7 +306,26 @@ final class MapGeography {
             lakeBasin = Math.max(lakeBasin,
                 3.6f * (float)Math.exp(-0.5f * (dx * dx + dz * dz)));
         }
-        return rolling + hills + mountainHeight(x, z) - lakeBasin;
+        float desert = desertInfluence(x, z);
+        float dunes = 0.62f * (float)Math.sin(x * 0.073f
+            + (float)Math.sin(z * 0.021f))
+            + 0.48f * (float)Math.cos(z * 0.087f - x * 0.031f);
+        return rolling + hills + mountainHeight(x, z) - lakeBasin + dunes * desert;
+    }
+
+    private static float desertInfluence(float x, float z) {
+        float influence = 0f;
+        for (float[] patch : DESERT_PATCHES) {
+            float dx = (x - patch[0]) / patch[2];
+            float dz = (z - patch[1]) / patch[3];
+            float normalized = (float)Math.sqrt(dx * dx + dz * dz);
+            float angle = (float)Math.atan2(dz, dx);
+            float edge = 1f + 0.065f * (float)Math.sin(angle * 4f + 0.8f)
+                + 0.035f * (float)Math.sin(angle * 7f - 1.4f);
+            float t = clamp((edge - normalized) / 0.34f, 0f, 1f);
+            influence = Math.max(influence, smooth(t));
+        }
+        return influence;
     }
 
     private static float mountainHeight(float x, float z) {
@@ -379,14 +441,20 @@ final class MapGeography {
         };
     }
 
-    /** Returns distance and normalized position along a polyline. */
-    private static float[] projectToPolyline(float x, float z, float[][] line) {
+    private static long projectToPolyline(float x, float z, float[][] line) {
         float bestSquared = Float.MAX_VALUE;
         float bestT = 0f;
         for (int i = 0; i < line.length - 1; i++) {
             float ax = line[i][0], az = line[i][1];
-            float dx = line[i + 1][0] - ax;
-            float dz = line[i + 1][1] - az;
+            float bx = line[i + 1][0], bz = line[i + 1][1];
+            float minX = Math.min(ax, bx), maxX = Math.max(ax, bx);
+            float minZ = Math.min(az, bz), maxZ = Math.max(az, bz);
+            float outsideX = x < minX ? minX - x : (x > maxX ? x - maxX : 0f);
+            float outsideZ = z < minZ ? minZ - z : (z > maxZ ? z - maxZ : 0f);
+            if (outsideX * outsideX + outsideZ * outsideZ >= bestSquared) continue;
+
+            float dx = bx - ax;
+            float dz = bz - az;
             float lengthSquared = dx * dx + dz * dz;
             float local = lengthSquared <= 0.0001f ? 0f : clamp(
                 ((x - ax) * dx + (z - az) * dz) / lengthSquared, 0f, 1f);
@@ -398,7 +466,17 @@ final class MapGeography {
                 bestT = (i + local) / (line.length - 1f);
             }
         }
-        return new float[] {(float)Math.sqrt(bestSquared), bestT};
+        int distanceBits = Float.floatToIntBits((float)Math.sqrt(bestSquared));
+        int progressBits = Float.floatToIntBits(bestT);
+        return ((long)distanceBits << 32) | (progressBits & 0xffffffffL);
+    }
+
+    private static float projectedDistance(long packed) {
+        return Float.intBitsToFloat((int)(packed >>> 32));
+    }
+
+    private static float projectedT(long packed) {
+        return Float.intBitsToFloat((int)packed);
     }
 
     private static float[][] copy(float[][] values) {

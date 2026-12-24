@@ -81,7 +81,8 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         setEGLContextClientVersion(2);
         setPreserveEGLContextOnPause(true);
         setRenderer(this);
-        setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
+        // The map is static: render only when the camera or surface changes.
+        setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);
     }
 
     private void reportLoadProgress(int percentage, String stage) {
@@ -183,7 +184,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
                 float centerZ = -HALF_DEPTH + (cz + 0.5f) * chunkDepth;
                 chunks[chunkIndex++] = new Chunk(
                     upload(vertices), centerX, 7f, centerZ,
-                    (float)Math.sqrt(chunkWidth * chunkWidth + chunkDepth * chunkDepth) * 0.62f + 36f
+                    (float)Math.sqrt(chunkWidth * chunkWidth + chunkDepth * chunkDepth) * 0.5f + 16f
                 );
                 if (chunkIndex == chunks.length || (chunkIndex & 3) == 0) {
                     int progress = 23 + Math.round(68f * chunkIndex / chunks.length);
@@ -257,6 +258,14 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         }
     }
 
+    private BiomeMap.Biome sampledBiomeAt(float x, float z) {
+        int gx = Math.max(0, Math.min(MapGeography.GRID_CELLS_X,
+            Math.round((x + HALF_WIDTH) / MapGeography.MAP_WIDTH * MapGeography.GRID_CELLS_X)));
+        int gz = Math.max(0, Math.min(MapGeography.GRID_CELLS_Z,
+            Math.round((z + HALF_DEPTH) / MapGeography.MAP_DEPTH * MapGeography.GRID_CELLS_Z)));
+        return biomeMap[gz][gx];
+    }
+
     private void appendTerrainVertex(FloatBuilder out, int gx, int gz, float x, float z) {
         float h = heightMap[gz][gx];
         int color = terrainColor(biomeMap[gz][gx], h, x, z, normalY[gz][gx]);
@@ -273,11 +282,13 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
                 break;
             case FOREST: r = 0.25f; g = 0.37f; b = 0.23f; break;
             case SWAMP: r = 0.29f; g = 0.38f; b = 0.27f; break;
-            case RIVERBANK:
-                float shoreDistance = MapGeography.distanceToWater(x, z);
-                if (shoreDistance < 2.2f) { r = 0.57f; g = 0.49f; b = 0.34f; }
-                else { r = 0.39f; g = 0.48f; b = 0.30f; }
+            case RIVERBANK: r = 0.55f; g = 0.48f; b = 0.35f; break;
+            case DESERT:
+                r = 0.66f + 0.018f * (float)Math.sin(x * 0.09f + z * 0.04f);
+                g = 0.55f + 0.014f * (float)Math.cos(z * 0.08f);
+                b = 0.37f;
                 break;
+            case CANYON: r = 0.30f; g = 0.25f; b = 0.19f; break;
             default: r = 0.39f; g = 0.52f; b = 0.30f; break;
         }
         float broadVariation = 0.985f
@@ -327,8 +338,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         for (int attempt = 0; attempt < 2500 && treeCount < 88; attempt++) {
             float x = minX + random.nextFloat() * (maxX - minX);
             float z = minZ + random.nextFloat() * (maxZ - minZ);
-            if (MapGeography.biomeAt(x, z) != BiomeMap.Biome.FOREST || MapGeography.isWater(x, z)) continue;
-            if (MapGeography.distanceToWater(x, z) < 4.5f) continue;
+            if (sampledBiomeAt(x, z) != BiomeMap.Biome.FOREST) continue;
             float size = 0.86f + random.nextFloat() * 0.72f;
             appendTree(out, x, renderedTerrainHeight(x, z), z, size, random);
             treeCount++;
@@ -339,8 +349,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         for (int attempt = 0; attempt < 700 && meadowTreeCount < 9; attempt++) {
             float x = minX + random.nextFloat() * (maxX - minX);
             float z = minZ + random.nextFloat() * (maxZ - minZ);
-            if (MapGeography.biomeAt(x, z) != BiomeMap.Biome.PLAINS || MapGeography.isWater(x, z)) continue;
-            if (MapGeography.distanceToWater(x, z) < 5f) continue;
+            if (sampledBiomeAt(x, z) != BiomeMap.Biome.PLAINS) continue;
             float size = 0.48f + random.nextFloat() * 0.28f;
             appendTree(out, x, renderedTerrainHeight(x, z), z, size, random);
             meadowTreeCount++;
@@ -350,8 +359,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         for (int attempt = 0; attempt < 1400 && bushCount < 68; attempt++) {
             float x = minX + random.nextFloat() * (maxX - minX);
             float z = minZ + random.nextFloat() * (maxZ - minZ);
-            BiomeMap.Biome biome = MapGeography.biomeAt(x, z);
-            if (MapGeography.isWater(x, z)) continue;
+            BiomeMap.Biome biome = sampledBiomeAt(x, z);
             if (biome != BiomeMap.Biome.FOREST && biome != BiomeMap.Biome.SWAMP
                 && !(biome == BiomeMap.Biome.PLAINS && random.nextFloat() < 0.38f)) continue;
             appendBush(out, x, renderedTerrainHeight(x, z), z,
@@ -363,10 +371,30 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         for (int attempt = 0; attempt < 700 && rockCount < 22; attempt++) {
             float x = minX + random.nextFloat() * (maxX - minX);
             float z = minZ + random.nextFloat() * (maxZ - minZ);
-            if (MapGeography.biomeAt(x, z) != BiomeMap.Biome.MOUNTAINS || MapGeography.isWater(x, z)) continue;
+            if (sampledBiomeAt(x, z) != BiomeMap.Biome.MOUNTAINS) continue;
             appendRock(out, x, renderedTerrainHeight(x, z), z,
                 0.55f + random.nextFloat() * 1.30f, random);
             rockCount++;
+        }
+
+        int cactusCount = 0;
+        for (int attempt = 0; attempt < 360 && cactusCount < 12; attempt++) {
+            float x = minX + random.nextFloat() * (maxX - minX);
+            float z = minZ + random.nextFloat() * (maxZ - minZ);
+            if (sampledBiomeAt(x, z) != BiomeMap.Biome.DESERT) continue;
+            appendCactus(out, x, renderedTerrainHeight(x, z), z,
+                0.72f + random.nextFloat() * 0.60f, random);
+            cactusCount++;
+        }
+
+        int desertRockCount = 0;
+        for (int attempt = 0; attempt < 240 && desertRockCount < 14; attempt++) {
+            float x = minX + random.nextFloat() * (maxX - minX);
+            float z = minZ + random.nextFloat() * (maxZ - minZ);
+            if (sampledBiomeAt(x, z) != BiomeMap.Biome.DESERT) continue;
+            appendDesertRock(out, x, renderedTerrainHeight(x, z), z,
+                0.42f + random.nextFloat() * 0.78f, random);
+            desertRockCount++;
         }
 
         // Quiet grass tufts form a soft ground cover without turning meadows neon.
@@ -375,16 +403,16 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         for (int attempt = 0; attempt < 1500 && (flowerCount < 18 || grassCount < 112); attempt++) {
             float x = minX + random.nextFloat() * (maxX - minX);
             float z = minZ + random.nextFloat() * (maxZ - minZ);
-            BiomeMap.Biome biome = MapGeography.biomeAt(x, z);
-            if (MapGeography.isWater(x, z) || biome == BiomeMap.Biome.MOUNTAINS) continue;
+            BiomeMap.Biome biome = sampledBiomeAt(x, z);
+            if (biome == BiomeMap.Biome.MOUNTAINS || biome == BiomeMap.Biome.CANYON) continue;
             float base = renderedTerrainHeight(x, z);
-            if ((biome == BiomeMap.Biome.PLAINS || biome == BiomeMap.Biome.RIVERBANK)
-                && grassCount < 112 && MapGeography.distanceToWater(x, z) > 3.5f) {
+            if ((biome == BiomeMap.Biome.PLAINS || biome == BiomeMap.Biome.DESERT)
+                && grassCount < 112) {
                 appendGrassClump(out, x, base, z, random);
                 grassCount++;
             }
-            if ((biome == BiomeMap.Biome.PLAINS || biome == BiomeMap.Biome.RIVERBANK
-                || biome == BiomeMap.Biome.SWAMP) && flowerCount < 18
+            if ((biome == BiomeMap.Biome.PLAINS || biome == BiomeMap.Biome.SWAMP
+                || biome == BiomeMap.Biome.DESERT) && flowerCount < 18
                 && random.nextFloat() < 0.6f) {
                 appendFlower(out, x, base, z, random);
                 flowerCount++;
@@ -413,11 +441,11 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             int a = random.nextBoolean() ? 0xff3d7142 : 0xff477d47;
             int b = random.nextBoolean() ? 0xff4a824a : 0xff5a9052;
             appendSphere(out, x, base + trunkHeight + height * 0.43f, z,
-                1.30f * size, 1.32f * size, 1.18f * size, a, 6, 8);
+                1.30f * size, 1.32f * size, 1.18f * size, a, 5, 6);
             appendSphere(out, x - 0.75f * size, base + trunkHeight + height * 0.34f,
-                z + 0.13f * size, 0.91f * size, 1.03f * size, 0.91f * size, b, 5, 7);
+                z + 0.13f * size, 0.91f * size, 1.03f * size, 0.91f * size, b, 4, 6);
             appendSphere(out, x + 0.73f * size, base + trunkHeight + height * 0.38f,
-                z - 0.11f * size, 0.94f * size, 1.06f * size, 0.92f * size, a, 5, 7);
+                z - 0.11f * size, 0.94f * size, 1.06f * size, 0.92f * size, a, 4, 6);
         }
     }
 
@@ -426,20 +454,47 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         int dark = random.nextBoolean() ? 0xff315f37 : 0xff386a3b;
         int light = random.nextBoolean() ? 0xff4c7e45 : 0xff5b8b4d;
         appendSphere(out, x, base + 0.50f * size, z,
-            0.62f * size, 0.53f * size, 0.56f * size, dark, 5, 7);
+            0.62f * size, 0.53f * size, 0.56f * size, dark, 4, 6);
         appendSphere(out, x - 0.39f * size, base + 0.42f * size, z + 0.12f * size,
-            0.43f * size, 0.43f * size, 0.43f * size, light, 5, 7);
+            0.43f * size, 0.43f * size, 0.43f * size, light, 4, 6);
         appendSphere(out, x + 0.38f * size, base + 0.40f * size, z - 0.10f * size,
-            0.46f * size, 0.42f * size, 0.43f * size, dark, 5, 7);
+            0.46f * size, 0.42f * size, 0.43f * size, dark, 4, 6);
     }
 
     private void appendRock(FloatBuilder out, float x, float base, float z,
                             float size, Random random) {
         int color = random.nextBoolean() ? 0xff777b73 : 0xff85877d;
         appendSphere(out, x, base + 0.33f * size, z,
-            0.68f * size, 0.42f * size, 0.57f * size, color, 5, 7);
+            0.68f * size, 0.42f * size, 0.57f * size, color, 4, 6);
         appendSphere(out, x + 0.42f * size, base + 0.24f * size, z + 0.25f * size,
-            0.37f * size, 0.28f * size, 0.34f * size, 0xff96958a, 4, 6);
+            0.37f * size, 0.28f * size, 0.34f * size, 0xff96958a, 3, 5);
+    }
+
+    private void appendCactus(FloatBuilder out, float x, float base, float z,
+                              float size, Random random) {
+        float height = (1.0f + random.nextFloat() * 0.65f) * size;
+        int green = random.nextBoolean() ? 0xff54724a : 0xff607d50;
+        int light = 0xff70865a;
+        appendCylinder(out, x, base, z, 0.105f * size, height, green, 6);
+        if (random.nextBoolean()) {
+            float armX = x + (random.nextBoolean() ? 1f : -1f) * 0.19f * size;
+            float armBase = base + height * (0.32f + random.nextFloat() * 0.18f);
+            appendCylinder(out, armX, armBase, z, 0.065f * size,
+                height * 0.48f, light, 5);
+        }
+        if (random.nextFloat() < 0.55f) {
+            float armZ = z + (random.nextBoolean() ? 1f : -1f) * 0.17f * size;
+            float armBase = base + height * 0.54f;
+            appendCylinder(out, x, armBase, armZ, 0.06f * size,
+                height * 0.34f, green, 5);
+        }
+    }
+
+    private void appendDesertRock(FloatBuilder out, float x, float base, float z,
+                                  float size, Random random) {
+        int color = random.nextBoolean() ? 0xff9a8058 : 0xffad9166;
+        appendSphere(out, x, base + 0.22f * size, z,
+            0.58f * size, 0.30f * size, 0.50f * size, color, 3, 5);
     }
 
     private void appendFlower(FloatBuilder out, float x, float base, float z, Random random) {
@@ -678,9 +733,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             "void main(){ " +
             "vec2 cell=floor(vWorldPosition.xz*2.2); " +
             "float grain=fract(sin(dot(cell,vec2(12.9898,78.233)))*43758.5453); " +
-            "float waves=sin(vWorldPosition.x*1.85+sin(vWorldPosition.z*0.85))*" +
-            "cos(vWorldPosition.z*1.63+vWorldPosition.x*0.58); " +
-            "float texture=(grain-0.5)*0.045+waves*0.014; " +
+            "float texture=(grain-0.5)*0.036; " +
             "float groundMask=1.0-step(0.8,vColor.a); " +
             "vec3 shaded=vColor.rgb*(1.0+texture*groundMask)*vLight; " +
             "gl_FragColor=vec4(shaded,1.0); }";
