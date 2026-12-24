@@ -1,6 +1,7 @@
 package ru.epoch.magicworld;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -316,6 +317,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             }
             float harvested = nearest.harvest(PLAYER_RESOURCE_OWNER_ID, 1f);
             nearest.release(PLAYER_RESOURCE_OWNER_ID);
+            persistPlayerResourceAmount(nearest);
             int quantity = (int)Math.floor(harvested + 0.0001f);
             if (quantity <= 0) {
                 postHarvestResult(listener, "Не удалось добыть ресурс.", false);
@@ -326,7 +328,10 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
                 int accepted = profile.getInventory().add(item, quantity);
                 if (accepted < quantity) {
                     float rollback = quantity - accepted;
-                    queueEvent(() -> harvestedNode.restoreHarvested(rollback));
+                    queueEvent(() -> {
+                        harvestedNode.restoreHarvested(rollback);
+                        persistPlayerResourceAmount(harvestedNode);
+                    });
                 }
                 if (accepted > 0) {
                     postHarvestResult(listener, "Получено: " + item.getName() + " ×" + accepted, true);
@@ -354,8 +359,24 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private void registerPlayerResource(WorldResourceNode.Type type, float x, float z, float amount) {
         if (playerResourceNodes.size() >= 12_000) return;
         float wholeUnits = Math.max(1f, Math.round(amount));
+        String key = playerResourceStateKey(type, x, z);
+        SharedPreferences state = getContext().getSharedPreferences(
+            "1000_lives_resource_state", Context.MODE_PRIVATE);
+        float remaining = Math.max(0f, Math.min(wholeUnits, state.getFloat(key, wholeUnits)));
+        if (remaining <= 0.001f) return;
         playerResourceNodes.add(new WorldResourceNode(nextPlayerResourceId++, type,
-            x, z, wholeUnits));
+            x, z, remaining));
+    }
+
+    private void persistPlayerResourceAmount(WorldResourceNode node) {
+        if (node == null) return;
+        String key = playerResourceStateKey(node.type(), node.x(), node.z());
+        getContext().getSharedPreferences("1000_lives_resource_state", Context.MODE_PRIVATE)
+            .edit().putFloat(key, node.amount()).apply();
+    }
+
+    private static String playerResourceStateKey(WorldResourceNode.Type type, float x, float z) {
+        return "resource_" + type.name() + "_" + Math.round(x * 10f) + "_" + Math.round(z * 10f);
     }
 
     public void setFirstPersonMove(float forward, float strafe) {
