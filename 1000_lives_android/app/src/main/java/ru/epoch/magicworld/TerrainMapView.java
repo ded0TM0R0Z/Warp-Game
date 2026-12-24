@@ -1612,7 +1612,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
                     if (event.getPointerCount() == 1) {
                         float dx = x - lastX;
                         float dy = y - lastY;
-                        playerYaw -= dx * 0.0042f;
+                        playerYaw += dx * 0.0042f;
                         while (playerYaw > Math.PI) playerYaw -= (float)(Math.PI * 2.0);
                         while (playerYaw < -Math.PI) playerYaw += (float)(Math.PI * 2.0);
                         playerPitch = Math.max(-0.78f, Math.min(0.78f, playerPitch - dy * 0.0035f));
