@@ -159,4 +159,18 @@ public class ResidentAITest {
         assertEquals(0, ResidentAI.releaseReservation(-4));
     }
 
+    @Test
+    public void movementHeadingCannotFlipInstantly() {
+        float next = ResidentAI.smoothAngle(0f, (float)Math.PI, 0.12f);
+        assertTrue(next > 0f && next <= 0.121f);
+    }
+
+    @Test
+    public void movementHeadingUsesShortestTurnAcrossAngleBoundary() {
+        float current = 3.10f;
+        float target = -3.10f;
+        float next = ResidentAI.smoothAngle(current, target, 0.2f);
+        assertTrue(Math.abs(next - current) < 0.11f);
+    }
+
 }
