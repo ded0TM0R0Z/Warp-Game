@@ -624,7 +624,13 @@ public final class ResidentSimulationCore {
         float steerX = dx / length + repelX * 0.9f;
         float steerZ = dz / length + repelZ * 0.9f;
         float steerLength = (float)Math.sqrt(steerX * steerX + steerZ * steerZ);
-        if (steerLength < 0.001f) return;
+        // Dense crowds can cancel the desired vector. Never let local avoidance turn into
+        // a permanent standstill: when that happens, make a small direct progress step.
+        if (steerLength < 0.001f) {
+            steerX = dx / length;
+            steerZ = dz / length;
+            steerLength = 1f;
+        }
         float speed = (resident.isChild() ? 0.62f : 0.9f) * scale;
         float step = Math.min(length, speed * delta);
         resident.setPosition(resident.x() + steerX / steerLength * step,
