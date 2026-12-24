@@ -93,6 +93,16 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private final float cameraPitch = 0.82f;
     private float cameraDistance = 650f;
 
+    private volatile boolean firstPersonMode = false;
+    private volatile float movementForward = 0f;
+    private volatile float movementStrafe = 0f;
+    private float playerX = 0f;
+    private float playerZ = 0f;
+    private float playerYaw = 0f;
+    private float playerPitch = 0f;
+    private long lastPlayerUpdateNs = 0L;
+    private static final float PLAYER_SPEED = 8.0f;
+
     private float downX;
     private float downY;
     private float lastX;
@@ -127,6 +137,56 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         clockHandler.removeCallbacks(clockTick);
         super.onPause();
     }
+
+    /** Switches between the original map camera and the optional first-person test mode. */
+    public void setFirstPersonMode(boolean enabled) {
+        queueEvent(() -> {
+            if (firstPersonMode == enabled) return;
+            firstPersonMode = enabled;
+            movementForward = 0f;
+            movementStrafe = 0f;
+            if (enabled) {
+                playerX = 0f;
+                playerZ = 0f;
+                if (MapGeography.isWater(playerX, playerZ)
+                        || MapGeography.riftDepthAt(playerX, playerZ) > 1.5f) {
+                    float best = Float.MAX_VALUE;
+                    for (int z = -64; z <= 64; z += 8) {
+                        for (int x = -64; x <= 64; x += 8) {
+                            float score = x * x + z * z;
+                            if (score >= best || MapGeography.isWater(x, z)
+                                    || MapGeography.riftDepthAt(x, z) > 1.5f) continue;
+                            best = score;
+                            playerX = x;
+                            playerZ = z;
+                        }
+                    }
+                }
+                playerYaw = 0f;
+                playerPitch = 0f;
+                lastPlayerUpdateNs = System.nanoTime();
+                setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
+            } else {
+                cameraX = playerX;
+                cameraZ = playerZ;
+                cameraYaw = playerYaw;
+                cameraDistance = 650f;
+                setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);
+            }
+            requestRender();
+        });
+    }
+
+    public boolean isFirstPersonMode() { return firstPersonMode; }
+
+    /** Forward is positive when the joystick is pushed up; strafe is positive to the right. */
+    public void setMovementInput(float forward, float strafe) {
+        movementForward = Math.max(-1f, Math.min(1f, forward));
+        movementStrafe = Math.max(-1f, Math.min(1f, strafe));
+    }
+
+    public float getPlayerX() { return playerX; }
+    public float getPlayerZ() { return playerZ; }
 
     public void setTimeSpeed(float speed) {
         worldClock.setSpeed(speed, SystemClock.elapsedRealtime());
@@ -175,18 +235,36 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     @Override
     public void onDrawFrame(GL10 unused) {
         long realtimeNowMs = SystemClock.elapsedRealtime();
+        if (firstPersonMode) {
+            long frameNs = System.nanoTime();
+            float movementDt = lastPlayerUpdateNs == 0L ? 0f
+                    : Math.min(0.05f, Math.max(0f, (frameNs - lastPlayerUpdateNs) / 1_000_000_000f));
+            lastPlayerUpdateNs = frameNs;
+            updatePlayer(movementDt);
+        }
         long worldTimeMs = worldClock.getWorldTimeMs(realtimeNowMs);
         WorldLighting.update(worldTimeMs, skyColor, sunDirection, lightLevels);
         GLES20.glClearColor(skyColor[0], skyColor[1], skyColor[2], 1f);
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
 
-        float horizontal = cameraDistance * (float)Math.cos(cameraPitch);
-        float eyeX = cameraX + (float)Math.sin(cameraYaw) * horizontal;
-        float eyeY = (float)Math.sin(cameraPitch) * cameraDistance;
-        float eyeZ = cameraZ + (float)Math.cos(cameraYaw) * horizontal;
-
-        Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ,
-            cameraX, 0.1f, cameraZ, 0f, 1f, 0f);
+        if (firstPersonMode) {
+            float eyeX = playerX;
+            float eyeY = renderedTerrainHeight(playerX, playerZ) + 1.62f;
+            float eyeZ = playerZ;
+            float horizontalLook = (float)Math.cos(playerPitch);
+            float targetX = eyeX + (float)Math.sin(playerYaw) * horizontalLook;
+            float targetY = eyeY + (float)Math.sin(playerPitch);
+            float targetZ = eyeZ - (float)Math.cos(playerYaw) * horizontalLook;
+            Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ,
+                targetX, targetY, targetZ, 0f, 1f, 0f);
+        } else {
+            float horizontal = cameraDistance * (float)Math.cos(cameraPitch);
+            float eyeX = cameraX + (float)Math.sin(cameraYaw) * horizontal;
+            float eyeY = (float)Math.sin(cameraPitch) * cameraDistance;
+            float eyeZ = cameraZ + (float)Math.cos(cameraYaw) * horizontal;
+            Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ,
+                cameraX, 0.1f, cameraZ, 0f, 1f, 0f);
+        }
         Matrix.multiplyMM(viewProjection, 0, projection, 0, view, 0);
         extractFrustum(viewProjection);
 
@@ -1474,6 +1552,63 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             event.getX(1) - event.getX(0));
     }
 
+    private void updatePlayer(float dt) {
+        if (dt <= 0f) return;
+        float forward = movementForward;
+        float strafe = movementStrafe;
+        float inputLength = (float)Math.sqrt(forward * forward + strafe * strafe);
+        if (inputLength > 1f) { forward /= inputLength; strafe /= inputLength; }
+        if (Math.abs(forward) + Math.abs(strafe) < 0.001f) return;
+
+        float dx = ((float)Math.sin(playerYaw) * forward
+                + (float)Math.cos(playerYaw) * strafe) * PLAYER_SPEED * dt;
+        float dz = (-(float)Math.cos(playerYaw) * forward
+                + (float)Math.sin(playerYaw) * strafe) * PLAYER_SPEED * dt;
+        float nextX = Math.max(-HALF_WIDTH + 5f, Math.min(HALF_WIDTH - 5f, playerX + dx));
+        float nextZ = Math.max(-HALF_DEPTH + 5f, Math.min(HALF_DEPTH - 5f, playerZ + dz));
+        if (MapGeography.isWater(nextX, nextZ) || MapGeography.riftDepthAt(nextX, nextZ) > 2.4f)
+            return;
+        float currentHeight = renderedTerrainHeight(playerX, playerZ);
+        float nextHeight = renderedTerrainHeight(nextX, nextZ);
+        if (Math.abs(nextHeight - currentHeight) > Math.max(1.2f, dt * 18f)) return;
+        playerX = nextX;
+        playerZ = nextZ;
+        cameraX = playerX;
+        cameraZ = playerZ;
+        cameraYaw = playerYaw;
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        if (firstPersonMode) {
+            float x = event.getX();
+            float y = event.getY();
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    lastX = x;
+                    lastY = y;
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    if (event.getPointerCount() == 1) {
+                        float dx = x - lastX;
+                        float dy = y - lastY;
+                        playerYaw -= dx * 0.0042f;
+                        while (playerYaw > Math.PI) playerYaw -= (float)(Math.PI * 2.0);
+                        while (playerYaw < -Math.PI) playerYaw += (float)(Math.PI * 2.0);
+                        playerPitch = Math.max(-0.78f, Math.min(0.78f, playerPitch - dy * 0.0035f));
+                        lastX = x;
+                        lastY = y;
+                        requestRender();
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    requestRender();
+                    return true;
+                default:
+                    return true;
+            }
+        }
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         float x = event.getX();
