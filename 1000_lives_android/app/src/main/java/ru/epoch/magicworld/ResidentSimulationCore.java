@@ -107,8 +107,13 @@ public final class ResidentSimulationCore {
         for (ResidentProfile resident : residents) if (resident.isAlive()) count++;
         return count;
     }
-    /** Stable read-only view avoids allocating a full population copy on every render frame. */
-    public List<ResidentProfile> residents() { return residentView; }
+    /** Snapshot API for callers that need a stable population snapshot. */
+    public List<ResidentProfile> residents() {
+        return java.util.Collections.unmodifiableList(new ArrayList<>(residents));
+    }
+
+    /** Read-only live view for the render loop; avoids allocating a population copy per frame. */
+    public List<ResidentProfile> residentsView() { return residentView; }
     public WorldHistoryLog history() { return history; }
     public ResidentDecisionEngine.Goal goalOf(long residentId) { return goals.get(residentId); }
     public float relationship(long firstId, long secondId) {
