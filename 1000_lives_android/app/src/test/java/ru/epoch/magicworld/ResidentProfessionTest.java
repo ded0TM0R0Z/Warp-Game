@@ -63,4 +63,26 @@ public class ResidentProfessionTest {
         assertEquals(ResidentProfile.Profession.NONE,
             ResidentSimulationCore.inheritedProfession(noProfession, alsoNone, 99L));
     }
+    @Test public void stoneAndOreResourcesCreateMatchingMiningTrades() {
+        ResidentSimulationCore stoneSimulation = new ResidentSimulationCore();
+        ResidentProfile stoneWorker = new ResidentProfile(81L, ResidentProfile.Sex.MALE,
+            25f * 365.25f, ResidentProfile.Profession.NONE, 0f, 0f, 81L);
+        stoneSimulation.addResident(stoneWorker);
+        stoneSimulation.addResource(new WorldResourceNode(801L, WorldResourceNode.Type.STONE,
+            0f, 0f, 40f));
+        stoneSimulation.advance(1f);
+        assertEquals(ResidentProfile.Profession.STONECUTTER, stoneWorker.profession());
+
+        ResidentSimulationCore oreSimulation = new ResidentSimulationCore();
+        ResidentProfile oreWorker = new ResidentProfile(82L, ResidentProfile.Sex.MALE,
+            25f * 365.25f, ResidentProfile.Profession.NONE, 0f, 0f, 82L);
+        oreSimulation.addResident(oreWorker);
+        oreSimulation.addResource(new WorldResourceNode(802L, WorldResourceNode.Type.ORE,
+            0f, 0f, 40f));
+        oreSimulation.advance(1f);
+        assertTrue("ore deposits should create a mining or metalworking trade",
+            oreWorker.profession() == ResidentProfile.Profession.MINER
+                || oreWorker.profession() == ResidentProfile.Profession.CRAFTSMAN);
+    }
+
 }
