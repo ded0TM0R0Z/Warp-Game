@@ -145,6 +145,13 @@ public class WildlifeSimulationTest {
         wildlife.update(1_180L);
 
         assertEquals(WildlifeSimulation.ALERT, wildlife.state(0));
+        int alertedHerdMembers = 0;
+        int threatenedHerd = wildlife.herdId(0);
+        for (int i = 0; i < wildlife.count(); i++) {
+            if (wildlife.herdId(i) == threatenedHerd
+                && wildlife.state(i) == WildlifeSimulation.ALERT) alertedHerdMembers++;
+        }
+        assertTrue("nearby herd members should react to the same threat", alertedHerdMembers > 1);
         boolean alarmRecorded = false;
         for (WorldHistoryLog.Event event : wildlife.history().snapshot()) {
             if (event.type == WorldHistoryLog.Type.DANGER_AVOIDED
