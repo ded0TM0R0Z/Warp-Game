@@ -57,7 +57,8 @@ public final class Inventory {
         }
         int weightCapacity=quantity;
         if(canonical.getWeight()>0){
-            double possible=Math.floor((getFreeWeight()+1e-9)/canonical.getWeight());
+            double freeWeight=getFreeWeight();
+            double possible=freeWeight<=0?0:Math.floor(freeWeight/canonical.getWeight());
             weightCapacity=(int)Math.min(quantity,Math.max(0,possible));
         }
         int remaining=weightCapacity;
@@ -96,7 +97,7 @@ public final class Inventory {
 
     /** Replaces all contents only when the complete source inventory fits. */
     public boolean replaceContents(Inventory source){
-        if(source==null||source.getUsedSlots()>slotLimit||source.getCurrentWeight()>weightLimit+1e-9)return false;
+        if(source==null||source.getUsedSlots()>slotLimit||source.getCurrentWeight()>weightLimit)return false;
         List<Stack> replacement=new ArrayList<>();
         for(Stack value:source.stacks){
             if(value==null||value.item==null||value.quantity<1||value.quantity>value.item.getMaxStack())return false;
