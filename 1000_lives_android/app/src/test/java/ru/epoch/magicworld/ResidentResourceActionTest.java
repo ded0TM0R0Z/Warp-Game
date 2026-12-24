@@ -54,4 +54,11 @@ public class ResidentResourceActionTest {
         verifyWork(ResidentProfile.Profession.MINER, WorldResourceNode.Type.ORE,
             ResidentProfile.Activity.MINING_ORE);
     }
+    @Test public void minedStoneIsMirroredIntoTheResidentsRpgInventory() {
+        ResidentProfile resident = new ResidentProfile(109L, ResidentProfile.Sex.MALE,
+            30f * 365.25f, ResidentProfile.Profession.STONECUTTER, 0f, 0f, 109L);
+        resident.addInventory(0f, 0f, 0f, 2.5f, 0f);
+        assertEquals(2, resident.rpgProfile().getInventory().count("stone"));
+    }
+
 }
