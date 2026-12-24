@@ -34,7 +34,7 @@ final class MapGeography {
     private static final float RIFT_HALF_WIDTH = 9.2f * WORLD_SCALE;
     private static final float RIFT_FLOOR_HALF_WIDTH = 4.2f * WORLD_SCALE;
     private static final float RIFT_DEPTH = 17.5f;
-    private static final float RIFT_END_FADE = 9f * WORLD_SCALE;
+    private static final float RIFT_END_FADE = 21f * WORLD_SCALE;
     private static final float RIFT_COS = 0.913f;
     private static final float RIFT_SIN = -0.408f;
 
@@ -224,17 +224,19 @@ final class MapGeography {
 
         float alongStart = RIFT_CENTERLINE[0][0];
         float alongEnd = RIFT_CENTERLINE[RIFT_CENTERLINE.length - 1][0];
-        float startFade = smooth(clamp(
+        float startFade = smoother(clamp(
             (bestAlong - alongStart) / RIFT_END_FADE, 0f, 1f));
-        float endFade = smooth(clamp(
+        float endFade = smoother(clamp(
             (alongEnd - bestAlong) / RIFT_END_FADE, 0f, 1f));
         float endFadeCombined = Math.min(startFade, endFade);
 
+        float endWidthFade = 0.08f + 0.92f * endFadeCombined;
         float widthVariation = 0.94f
             + 0.045f * (float)Math.sin(bestAlong / (17f * WORLD_SCALE));
-        float outerWidth = RIFT_HALF_WIDTH * widthVariation;
+        float outerWidth = RIFT_HALF_WIDTH * widthVariation * endWidthFade;
         float floorWidth = RIFT_FLOOR_HALF_WIDTH
-            * (0.92f + 0.06f * (float)Math.cos(bestAlong / (13f * WORLD_SCALE)));
+            * (0.92f + 0.06f * (float)Math.cos(bestAlong / (13f * WORLD_SCALE)))
+            * endWidthFade;
         float distance = (float)Math.sqrt(bestSquared);
         float slopeT = clamp(
             (distance - floorWidth) / Math.max(1f, outerWidth - floorWidth), 0f, 1f);
@@ -285,6 +287,7 @@ final class MapGeography {
     static float riftHalfLength() { return RIFT_HALF_LENGTH; }
     static float riftHalfWidth() { return RIFT_HALF_WIDTH; }
     static float riftFloorHalfWidth() { return RIFT_FLOOR_HALF_WIDTH; }
+    static float riftEndFadeLength() { return RIFT_END_FADE; }
     static float riftDepth() { return RIFT_DEPTH; }
 
     static BiomeMap.Biome biomeAt(float x, float z) {
@@ -454,6 +457,11 @@ final class MapGeography {
 
     private static float smooth(float t) {
         return t * t * (3f - 2f * t);
+    }
+
+    private static float smoother(float t) {
+        float value = clamp(t, 0f, 1f);
+        return value * value * value * (value * (value * 6f - 15f) + 10f);
     }
 
     private static float lerp(float a, float b, float t) {

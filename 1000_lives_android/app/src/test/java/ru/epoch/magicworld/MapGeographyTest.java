@@ -176,6 +176,28 @@ public class MapGeographyTest {
     }
 
     @Test
+    public void fissureApproachAndExitFadeInSmoothRoundedRamps() {
+        float halfLength = MapGeography.riftHalfLength();
+        float fadeLength = MapGeography.riftEndFadeLength();
+        float[] start = MapGeography.riftPointAt(-halfLength, 0f);
+        float[] shallowStart = MapGeography.riftPointAt(-halfLength + fadeLength * 0.25f, 0f);
+        float[] deepStart = MapGeography.riftPointAt(-halfLength + fadeLength * 0.75f, 0f);
+        float[] shallowEnd = MapGeography.riftPointAt(halfLength - fadeLength * 0.25f, 0f);
+        float[] end = MapGeography.riftPointAt(halfLength, 0f);
+
+        assertEquals(0f, MapGeography.riftDepthAt(start[0], start[1]), 0.001f);
+        assertEquals(0f, MapGeography.riftDepthAt(end[0], end[1]), 0.001f);
+        float startShallowDepth = MapGeography.riftDepthAt(shallowStart[0], shallowStart[1]);
+        float startDeepDepth = MapGeography.riftDepthAt(deepStart[0], deepStart[1]);
+        float endShallowDepth = MapGeography.riftDepthAt(shallowEnd[0], shallowEnd[1]);
+        assertTrue(startShallowDepth > 0.1f);
+        assertTrue(startDeepDepth > startShallowDepth);
+        assertTrue(endShallowDepth < startDeepDepth);
+        assertTrue("end fades must cover a visible part of the fissure",
+            fadeLength > halfLength * 0.25f);
+    }
+
+    @Test
     public void fissureBiomeAppearsButDoesNotDominateTheMap() {
         int canyon = 0;
         int samples = 0;

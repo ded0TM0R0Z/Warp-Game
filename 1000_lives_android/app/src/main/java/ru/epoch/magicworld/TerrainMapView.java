@@ -60,8 +60,8 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private int sunIntensityUniform;
 
     private final Handler clockHandler = new Handler(Looper.getMainLooper());
-    private final long worldClockStartMs = SystemClock.elapsedRealtime()
-        - (long)(WorldLighting.CYCLE_DURATION_MS * WorldLighting.INITIAL_PHASE);
+    private final WorldClock worldClock = new WorldClock(
+        SystemClock.elapsedRealtime(), WorldLighting.INITIAL_PHASE);
     private final float[] skyColor = new float[3];
     private final float[] sunDirection = new float[3];
     private final float[] lightLevels = new float[2];
@@ -116,6 +116,13 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         super.onPause();
     }
 
+    public void setTimeSpeed(float speed) {
+        worldClock.setSpeed(speed, SystemClock.elapsedRealtime());
+        requestRender();
+    }
+
+    public float getTimeSpeed() { return worldClock.getSpeed(); }
+
     private void reportLoadProgress(int percentage, String stage) {
         if (loadListener != null) {
             loadListener.onProgress(Math.max(0, Math.min(100, percentage)), stage);
@@ -154,8 +161,8 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
     @Override
     public void onDrawFrame(GL10 unused) {
-        WorldLighting.update(SystemClock.elapsedRealtime() - worldClockStartMs,
-            skyColor, sunDirection, lightLevels);
+        long worldTimeMs = worldClock.getWorldTimeMs(SystemClock.elapsedRealtime());
+        WorldLighting.update(worldTimeMs, skyColor, sunDirection, lightLevels);
         GLES20.glClearColor(skyColor[0], skyColor[1], skyColor[2], 1f);
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
 
@@ -391,7 +398,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             float z = minZ + random.nextFloat() * (maxZ - minZ);
             if (sampledBiomeAt(x, z) != BiomeMap.Biome.FOREST) continue;
             float size = 0.88f + random.nextFloat() * 0.74f;
-            appendTree(out, x, renderedTerrainHeight(x, z), z, size, random);
+            appendTree(out, x, renderedTerrainHeight(x, z), z, size, random, BiomeMap.Biome.FOREST);
             treeCount++;
         }
 
@@ -401,8 +408,18 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             float z = minZ + random.nextFloat() * (maxZ - minZ);
             if (sampledBiomeAt(x, z) != BiomeMap.Biome.PLAINS) continue;
             appendTree(out, x, renderedTerrainHeight(x, z), z,
-                0.50f + random.nextFloat() * 0.30f, random);
+                0.50f + random.nextFloat() * 0.30f, random, BiomeMap.Biome.PLAINS);
             meadowTreeCount++;
+        }
+
+        int swampTreeCount = 0;
+        for (int attempt = 0; attempt < 900 && swampTreeCount < 10; attempt++) {
+            float x = minX + random.nextFloat() * (maxX - minX);
+            float z = minZ + random.nextFloat() * (maxZ - minZ);
+            if (sampledBiomeAt(x, z) != BiomeMap.Biome.SWAMP) continue;
+            appendTree(out, x, renderedTerrainHeight(x, z), z,
+                0.74f + random.nextFloat() * 0.42f, random, BiomeMap.Biome.SWAMP);
+            swampTreeCount++;
         }
 
         int bushCount = 0;
@@ -542,36 +559,104 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     }
 
     private void appendTree(FloatBuilder out, float x, float base, float z,
-                            float size, Random random) {
-        float height = (5.5f + random.nextFloat() * 2.8f) * size;
-        float trunkHeight = height * (0.43f + random.nextFloat() * 0.06f);
-        int bark = random.nextBoolean() ? 0xff684a31 : 0xff775638;
-        appendCylinder(out, x, base, z, 0.15f * size, trunkHeight, bark, 7);
-
-        if (random.nextFloat() < 0.48f) {
-            int lower = random.nextBoolean() ? 0xff244d32 : 0xff2e5a36;
-            int middle = random.nextBoolean() ? 0xff356b3f : 0xff3c7544;
-            int upper = random.nextBoolean() ? 0xff477d4a : 0xff568a50;
-            appendCone(out, x, base + trunkHeight * 0.58f, z,
-                1.20f * size, height * 0.46f, lower, 9);
-            appendCone(out, x, base + trunkHeight + height * 0.08f, z,
-                0.91f * size, height * 0.43f, middle, 9);
-            appendCone(out, x, base + trunkHeight + height * 0.27f, z,
-                0.61f * size, height * 0.38f, upper, 9);
-        } else {
-            int dark = random.nextBoolean() ? 0xff315f37 : 0xff386a3b;
-            int mid = random.nextBoolean() ? 0xff3e7041 : 0xff487c48;
-            int light = random.nextBoolean() ? 0xff4c8149 : 0xff578b50;
-            float crownY = base + trunkHeight + height * 0.10f;
-            appendSphere(out, x, crownY, z,
-                1.22f * size, 1.26f * size, 1.16f * size, dark, 3, 6);
-            appendSphere(out, x - 0.72f * size, crownY + 0.08f * size,
-                z + 0.10f * size, 0.91f * size, 0.97f * size, 0.89f * size, mid, 3, 6);
-            appendSphere(out, x + 0.72f * size, crownY + 0.12f * size,
-                z - 0.13f * size, 0.93f * size, 0.98f * size, 0.91f * size, dark, 3, 6);
-            appendSphere(out, x - 0.08f * size, crownY + 0.86f * size,
-                z - 0.02f * size, 0.73f * size, 0.82f * size, 0.72f * size, light, 3, 6);
+                            float size, Random random, BiomeMap.Biome biome) {
+        int species = TreeSpecies.chooseIndex(biome, random.nextInt(100));
+        switch (species) {
+            case TreeSpecies.SPRUCE: appendSpruce(out, x, base, z, size, random); break;
+            case TreeSpecies.OAK: appendOak(out, x, base, z, size, random); break;
+            case TreeSpecies.BIRCH: appendBirch(out, x, base, z, size, random); break;
+            case TreeSpecies.WILLOW: appendWillow(out, x, base, z, size, random); break;
+            default: appendPine(out, x, base, z, size, random); break;
         }
+    }
+
+    private void appendSpruce(FloatBuilder out, float x, float base, float z, float size, Random random) {
+        float h = (7.4f + random.nextFloat() * 3f) * size, trunk = h * 0.90f;
+        int bark = random.nextBoolean() ? 0xff62482f : 0xff76583a;
+        int low = random.nextBoolean() ? 0xff244b31 : 0xff2d5937;
+        int mid = random.nextBoolean() ? 0xff2f6039 : 0xff386c40;
+        int high = random.nextBoolean() ? 0xff477c49 : 0xff54884e;
+        appendCylinder(out,x,base,z,0.145f*size,trunk,bark,7);
+        appendCone(out,x,base+h*0.13f,z,1.20f*size,h*0.47f,low,9);
+        appendCone(out,x,base+h*0.38f,z,0.91f*size,h*0.43f,mid,9);
+        appendCone(out,x,base+h*0.62f,z,0.64f*size,h*0.37f,high,9);
+    }
+
+    private void appendOak(FloatBuilder out, float x, float base, float z, float size, Random random) {
+        float h = (7f + random.nextFloat()*2.2f)*size, trunk = h*0.62f;
+        int bark = random.nextBoolean()?0xff684a31:0xff79583a;
+        int dark = random.nextBoolean()?0xff315f37:0xff38683b;
+        int mid = random.nextBoolean()?0xff407546:0xff4c8048;
+        int light = random.nextBoolean()?0xff598d50:0xff68945a;
+        appendCylinder(out,x,base,z,0.17f*size,trunk,bark,7);
+        float crown = base+trunk+0.32f*size;
+        // The lower crown crosses the trunk tip so leaves never appear detached.
+        appendSphere(out,x,crown,z,1.20f*size,1.08f*size,1.16f*size,dark,3,6);
+        appendSphere(out,x-0.83f*size,crown+0.16f*size,z+0.16f*size,
+            0.82f*size,0.86f*size,0.80f*size,mid,3,6);
+        appendSphere(out,x+0.80f*size,crown+0.20f*size,z-0.18f*size,
+            0.85f*size,0.88f*size,0.82f*size,mid,3,6);
+        appendSphere(out,x+0.04f*size,crown+0.86f*size,z+0.02f*size,
+            0.76f*size,0.84f*size,0.74f*size,light,3,6);
+        appendCylinderBetween(out,x,base+trunk*0.78f,z,x-0.76f*size,crown-0.10f*size,
+            z+0.13f*size,0.075f*size,bark,5);
+        appendCylinderBetween(out,x,base+trunk*0.80f,z,x+0.72f*size,crown-0.06f*size,
+            z-0.12f*size,0.072f*size,bark,5);
+    }
+
+    private void appendBirch(FloatBuilder out, float x, float base, float z, float size, Random random) {
+        float h = (8.4f+random.nextFloat()*2.8f)*size, trunk = h*0.83f;
+        float radius = 0.105f*size;
+        int bark = random.nextBoolean()?0xffc2c0ad:0xffd0cbb8;
+        int leaves = random.nextBoolean()?0xff527b48:0xff648a53;
+        appendCylinder(out,x,base,z,radius,trunk,bark,7);
+        for(int i=0;i<3;i++) appendCylinder(out,x,base+trunk*(0.25f+i*0.20f),z,
+            radius*1.035f,0.055f*size,0xff53544b,7);
+        float branch = base+trunk*0.72f;
+        appendCylinderBetween(out,x,branch,z,x-0.58f*size,branch+0.36f*size,z+0.22f*size,
+            0.052f*size,0xff6d573c,5);
+        appendCylinderBetween(out,x,branch+0.08f*size,z,x+0.56f*size,branch+0.42f*size,z-0.18f*size,
+            0.050f*size,0xff6d573c,5);
+        appendCylinderBetween(out,x,branch+0.30f*size,z,x+0.10f*size,branch+0.60f*size,z+0.46f*size,
+            0.045f*size,0xff6d573c,5);
+        float crown = base+trunk+0.22f*size;
+        appendSphere(out,x,crown,z,0.66f*size,0.92f*size,0.69f*size,leaves,3,6);
+        appendSphere(out,x-0.37f*size,crown-0.24f*size,z+0.18f*size,
+            0.52f*size,0.66f*size,0.51f*size,adjustColor(leaves,0.90f),3,6);
+        appendSphere(out,x+0.39f*size,crown-0.16f*size,z-0.14f*size,
+            0.50f*size,0.68f*size,0.50f*size,adjustColor(leaves,1.08f),3,6);
+    }
+
+    private void appendWillow(FloatBuilder out, float x, float base, float z, float size, Random random) {
+        float h = (6.8f+random.nextFloat()*2f)*size, trunk = h*0.63f;
+        int bark = random.nextBoolean()?0xff5d4934:0xff73553b;
+        int dark = random.nextBoolean()?0xff345d38:0xff3e6c3e;
+        int light = random.nextBoolean()?0xff668b4c:0xff789657;
+        appendCylinder(out,x,base,z,0.16f*size,trunk,bark,7);
+        float crown = base+trunk+0.22f*size;
+        appendSphere(out,x,crown,z,1.22f*size,0.82f*size,1.18f*size,dark,3,6);
+        for(int i=0;i<7;i++){
+            float a=(float)(Math.PI*2*i/7f)+(random.nextFloat()-0.5f)*0.18f;
+            float dx=(float)Math.cos(a), dz=(float)Math.sin(a);
+            float reach=(0.92f+random.nextFloat()*0.34f)*size;
+            float ex=x+dx*reach, ez=z+dz*reach;
+            float sy=base+trunk*0.90f, ey=base+trunk*(0.72f+random.nextFloat()*0.08f);
+            appendCylinderBetween(out,x+dx*0.20f*size,sy,z+dz*0.20f*size,ex,ey,ez,
+                0.050f*size,bark,5);
+            appendSphere(out,ex,ey-0.10f*size,ez,0.32f*size,0.63f*size,0.31f*size,light,3,5);
+        }
+        appendSphere(out,x,crown+0.52f*size,z,0.72f*size,0.74f*size,0.70f*size,light,3,6);
+    }
+
+    private void appendPine(FloatBuilder out, float x, float base, float z, float size, Random random) {
+        float h=(9f+random.nextFloat()*3.2f)*size, trunk=h*0.96f;
+        int bark=random.nextBoolean()?0xff684a31:0xff78573a;
+        int low=random.nextBoolean()?0xff294e36:0xff315b3d;
+        int high=random.nextBoolean()?0xff3d7146:0xff4b7f4b;
+        appendCylinder(out,x,base,z,0.115f*size,trunk,bark,7);
+        appendCone(out,x,base+h*0.22f,z,0.86f*size,h*0.70f,low,8);
+        appendCone(out,x,base+h*0.50f,z,0.61f*size,h*0.47f,high,8);
+        appendCone(out,x,base+h*0.73f,z,0.40f*size,h*0.26f,adjustColor(high,1.10f),8);
     }
 
     private void appendBush(FloatBuilder out, float x, float base, float z,

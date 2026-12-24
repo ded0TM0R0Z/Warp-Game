@@ -8,13 +8,17 @@ import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
 /** Map-only entry point with a real map-generation loading screen. */
 public final class MainActivity extends Activity {
@@ -24,6 +28,13 @@ public final class MainActivity extends Activity {
     private FrameLayout root;
     private TerrainMapView mapView;
     private LoadingOverlay loadingOverlay;
+    private LinearLayout timeControlsDock;
+    private LinearLayout timeSpeedPanel;
+    private TextView[] timeSpeedOptions;
+    private static final float[] TIME_SPEEDS = {0f, 0.5f, 1f, 2f, 4f, 8f};
+    private static final String[] TIME_SPEED_LABELS = {
+        "Пауза", "0,5×", "1×", "2×", "4×", "8×"
+    };
     private long loadingStartedAt;
     private boolean finishScheduled;
 
@@ -60,7 +71,111 @@ public final class MainActivity extends Activity {
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
         ));
+        addTimeControls();
         setContentView(root);
+    }
+
+    private void addTimeControls() {
+        timeControlsDock = new LinearLayout(this);
+        timeControlsDock.setOrientation(LinearLayout.HORIZONTAL);
+        timeControlsDock.setGravity(Gravity.CENTER_VERTICAL);
+        timeControlsDock.setVisibility(View.INVISIBLE);
+
+        timeSpeedPanel = new LinearLayout(this);
+        timeSpeedPanel.setOrientation(LinearLayout.VERTICAL);
+        timeSpeedPanel.setPadding(dp(9), dp(9), dp(9), dp(7));
+        timeSpeedPanel.setBackground(roundedBackground(0xee142019, 0xff48604b));
+        timeSpeedPanel.setVisibility(View.GONE);
+        LinearLayout.LayoutParams panelParams = new LinearLayout.LayoutParams(dp(116),
+            LinearLayout.LayoutParams.WRAP_CONTENT);
+        panelParams.rightMargin = dp(7);
+        timeControlsDock.addView(timeSpeedPanel, panelParams);
+
+        TextView heading = new TextView(this);
+        heading.setText("СКОРОСТЬ ВРЕМЕНИ");
+        heading.setTextColor(0xffc5d5c1);
+        heading.setTextSize(10f);
+        heading.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        heading.setGravity(Gravity.CENTER);
+        heading.setPadding(0, 0, 0, dp(7));
+        timeSpeedPanel.addView(heading, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(25)));
+
+        timeSpeedOptions = new TextView[TIME_SPEEDS.length];
+        for (int i = 0; i < TIME_SPEEDS.length; i++) {
+            final int option = i;
+            TextView speed = new TextView(this);
+            speed.setText(TIME_SPEED_LABELS[i]);
+            speed.setTextSize(13f);
+            speed.setGravity(Gravity.CENTER);
+            speed.setMinHeight(dp(34));
+            speed.setTextColor(0xffe6eee2);
+            speed.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            speed.setBackground(roundedBackground(0xff203027, 0xff354b3c));
+            speed.setOnClickListener(v -> {
+                if (mapView != null) mapView.setTimeSpeed(TIME_SPEEDS[option]);
+                updateTimeSpeedSelection(TIME_SPEEDS[option]);
+            });
+            LinearLayout.LayoutParams optionParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(34));
+            optionParams.bottomMargin = dp(5);
+            timeSpeedPanel.addView(speed, optionParams);
+            timeSpeedOptions[i] = speed;
+        }
+
+        TextView toggle = new TextView(this);
+        toggle.setText("◷\nВРЕМЯ");
+        toggle.setTextSize(11f);
+        toggle.setGravity(Gravity.CENTER);
+        toggle.setTextColor(0xffe7eee2);
+        toggle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        toggle.setBackground(roundedBackground(0xee1b2a21, 0xff526b54));
+        toggle.setContentDescription("Настройки скорости времени");
+        timeControlsDock.addView(toggle, new LinearLayout.LayoutParams(dp(48), dp(58)));
+        toggle.setOnClickListener(v -> toggleTimeSpeedPanel());
+
+        FrameLayout.LayoutParams dockParams = new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.END | Gravity.CENTER_VERTICAL);
+        dockParams.rightMargin = dp(5);
+        root.addView(timeControlsDock, dockParams);
+        updateTimeSpeedSelection(1f);
+    }
+
+    private void toggleTimeSpeedPanel() {
+        if (timeSpeedPanel == null) return;
+        if (timeSpeedPanel.getVisibility() == View.VISIBLE) {
+            timeSpeedPanel.animate().translationX(dp(14)).alpha(0f).setDuration(140L)
+                .withEndAction(() -> timeSpeedPanel.setVisibility(View.GONE)).start();
+        } else {
+            timeSpeedPanel.setVisibility(View.VISIBLE);
+            timeSpeedPanel.setTranslationX(dp(14));
+            timeSpeedPanel.setAlpha(0f);
+            timeSpeedPanel.animate().translationX(0f).alpha(1f).setDuration(170L).start();
+        }
+    }
+
+    private void updateTimeSpeedSelection(float selectedSpeed) {
+        if (timeSpeedOptions == null) return;
+        for (int i = 0; i < timeSpeedOptions.length; i++) {
+            boolean selected = Math.abs(TIME_SPEEDS[i] - selectedSpeed) < 0.001f;
+            timeSpeedOptions[i].setBackground(roundedBackground(
+                selected ? 0xff36533d : 0xff203027,
+                selected ? 0xff8eae7a : 0xff354b3c));
+            timeSpeedOptions[i].setTextColor(selected ? 0xffffffff : 0xffe0e9dd);
+        }
+    }
+
+    private GradientDrawable roundedBackground(int color, int strokeColor) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(color);
+        drawable.setCornerRadius(dp(11));
+        drawable.setStroke(Math.max(1, dp(1)), strokeColor);
+        return drawable;
+    }
+
+    private int dp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
     private void finishLoading() {
@@ -79,6 +194,7 @@ public final class MainActivity extends Activity {
                 .withEndAction(() -> {
                     if (root != null) root.removeView(overlay);
                     if (loadingOverlay == overlay) loadingOverlay = null;
+                    if (timeControlsDock != null) timeControlsDock.setVisibility(View.VISIBLE);
                 })
                 .start();
         }, delay);

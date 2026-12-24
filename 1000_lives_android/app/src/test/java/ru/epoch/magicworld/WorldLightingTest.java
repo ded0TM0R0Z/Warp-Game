@@ -6,25 +6,25 @@ import static org.junit.Assert.assertEquals;
 
 public class WorldLightingTest {
     @Test
+    public void dayAndNightHaveTheRequestedDurations() {
+        assertEquals(600_000L, WorldLighting.DAY_DURATION_MS);
+        assertEquals(300_000L, WorldLighting.NIGHT_DURATION_MS);
+        assertEquals(900_000L, WorldLighting.CYCLE_DURATION_MS);
+    }
+
+    @Test
     public void noonIsBrightAndMidnightIsDark() {
-        assertTrue(WorldLighting.daylightAtPhase(0.25f) > 0.98f);
-        assertTrue(WorldLighting.daylightAtPhase(0.75f) < 0.01f);
+        assertTrue(WorldLighting.daylightAtPhase(1f / 3f) > 0.98f);
+        assertTrue(WorldLighting.daylightAtPhase(5f / 6f) < 0.01f);
     }
 
     @Test
     public void skyAndAmbientLightChangeAcrossTheCycle() {
-        float[] daySky = new float[3];
-        float[] dayDirection = new float[3];
-        float[] dayLight = new float[2];
-        float[] nightSky = new float[3];
-        float[] nightDirection = new float[3];
-        float[] nightLight = new float[2];
-
-        WorldLighting.update(WorldLighting.CYCLE_DURATION_MS / 4,
-            daySky, dayDirection, dayLight);
-        WorldLighting.update(WorldLighting.CYCLE_DURATION_MS * 3 / 4,
+        float[] daySky = new float[3], dayDirection = new float[3], dayLight = new float[2];
+        float[] nightSky = new float[3], nightDirection = new float[3], nightLight = new float[2];
+        WorldLighting.update(WorldLighting.DAY_DURATION_MS / 2, daySky, dayDirection, dayLight);
+        WorldLighting.update(WorldLighting.DAY_DURATION_MS + WorldLighting.NIGHT_DURATION_MS / 2,
             nightSky, nightDirection, nightLight);
-
         assertTrue(daySky[0] > nightSky[0]);
         assertTrue(daySky[1] > nightSky[1]);
         assertTrue(dayLight[0] > nightLight[0]);
@@ -37,11 +37,8 @@ public class WorldLightingTest {
     public void cycleWrapsWithoutJumpingToAnInvalidRange() {
         float[] skyA = new float[3], directionA = new float[3], lightA = new float[2];
         float[] skyB = new float[3], directionB = new float[3], lightB = new float[2];
-
         WorldLighting.update(1000L, skyA, directionA, lightA);
-        WorldLighting.update(1000L + WorldLighting.CYCLE_DURATION_MS,
-            skyB, directionB, lightB);
-
+        WorldLighting.update(1000L + WorldLighting.CYCLE_DURATION_MS, skyB, directionB, lightB);
         assertEquals(skyA[0], skyB[0], 0.0001f);
         assertEquals(skyA[1], skyB[1], 0.0001f);
         assertEquals(lightA[0], lightB[0], 0.0001f);

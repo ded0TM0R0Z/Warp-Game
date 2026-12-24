@@ -10,6 +10,7 @@ on:
       - feature/1000-lives-map-only
       - feature/1000-lives-biomes-optimization
       - feature/1000-lives-detailed-natural-regions
+      - feature/1000-lives-time-controls-tree-variation
     paths:
       - "1000_lives_android/**"
       - ".github/workflows/1000-lives-android.yml"
