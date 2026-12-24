@@ -326,7 +326,14 @@ final class WildlifeSimulation {
     }
 
     private void giveBirth(Animal mother) {
-        if (count >= animals.length || !isSafePosition(mother.x, mother.z)) return;
+        if (count >= animals.length) {
+            mother.pregnancyTimer = 30f;
+            return;
+        }
+        if (!isSafePosition(mother.x, mother.z)) {
+            mother.pregnancyTimer = 8f;
+            return;
+        }
         for (int attempt = 0; attempt < 18; attempt++) {
             float angle = random.nextFloat() * (float)(Math.PI * 2.0);
             float distance = 0.9f + random.nextFloat() * 1.8f;
