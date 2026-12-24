@@ -279,6 +279,34 @@ public class RpgSystemsTest {
         assertEquals(0,current.count("removed_item"));
     }
 
+    @Test public void craftingConsumesIngredientsOnlyAfterSuccessfulOutputCreation(){
+        Inventory inventory=new Inventory(6,30);
+        inventory.add(ItemCatalog.get("berries"),3);
+        inventory.add(ItemCatalog.get("crystal_shard"),1);
+        CraftingSystem.CraftResult result=CraftingSystem.craft("healing_potion",inventory,new RpgCharacter());
+        assertTrue(result.success);
+        assertEquals(1,inventory.count("healing_potion"));
+        assertEquals(0,inventory.count("berries"));
+        assertEquals(0,inventory.count("crystal_shard"));
+    }
+
+    @Test public void craftingChecksLevelAndPreservesMaterialsOnFailure(){
+        Inventory inventory=new Inventory(6,30);
+        inventory.add(ItemCatalog.get("iron_ore"),5);
+        inventory.add(ItemCatalog.get("wood"),2);
+        RpgCharacter character=new RpgCharacter();
+        CraftingSystem.CraftResult denied=CraftingSystem.craft("iron_sword",inventory,character);
+        assertFalse(denied.success);
+        assertEquals(5,inventory.count("iron_ore"));
+        assertEquals(2,inventory.count("wood"));
+        reachLevel(character,2);
+        CraftingSystem.CraftResult crafted=CraftingSystem.craft("iron_sword",inventory,character);
+        assertTrue(crafted.success);
+        assertEquals(1,inventory.count("iron_sword"));
+        assertEquals(0,inventory.count("iron_ore"));
+        assertEquals(0,inventory.count("wood"));
+    }
+
     @Test public void lootRollsAreDeterministicAndUncollectedItemsArePreserved(){
         LootTable table=new LootTable(Arrays.asList(
             new LootTable.DropRule("wood",5,5,100),
