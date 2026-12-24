@@ -25,11 +25,15 @@ public final class RpgCharacter {
     public int getCharisma() { return charisma; }
     public int getCurrentHealth() { return currentHealth; }
     public int getCurrentMana() { return currentMana; }
-    public int maxHealth() { return 100 + endurance * 12 + strength * 2; }
-    public int maxMana() { return 40 + magic * 10 + wisdom * 4 + intelligence * 2; }
-    public int physicalDamage() { return 5 + strength * 2 + dexterity / 3; }
-    public int spellPower() { return 4 + magic * 2 + intelligence + wisdom / 2; }
-    public int armor() { return endurance / 2 + strength / 4; }
+    /** Endurance is the sole primary source of maximum health. */
+    public int maxHealth() { return 100 + endurance * 15; }
+    /** Wisdom is the main source of mana; intelligence and magic provide smaller bonuses. */
+    public int maxMana() { return 40 + wisdom * 12 + intelligence * 2 + magic * 2; }
+    /** Strength directly drives physical damage; dexterity is a secondary contribution. */
+    public int physicalDamage() { return 5 + strength * 3 + dexterity / 4; }
+    /** Wisdom and intelligence shape spell output; magic remains a focused bonus. */
+    public int spellPower() { return 4 + wisdom * 2 + intelligence + magic * 2; }
+    public int armor() { return endurance / 2 + dexterity / 4; }
     public int criticalChancePercent() { return Math.min(50, 5 + dexterity / 2); }
     public int evasionPercent() { return Math.min(35, dexterity / 3); }
 
@@ -106,6 +110,30 @@ public final class RpgCharacter {
         currentMana -= amount; return true;
     }
     public void restoreMana(int amount) { currentMana = (int)Math.min(maxMana(), (long)currentMana + Math.max(0, amount)); }
+
+    /** Action-based training does not consume level-up attribute points. */
+    public boolean trainStrength() {
+        if (!isAlive() || strength >= 9999) return false;
+        strength++;
+        return true;
+    }
+
+    public boolean trainEndurance() {
+        if (!isAlive() || endurance >= 9999) return false;
+        int oldMaximum = maxHealth();
+        endurance++;
+        currentHealth = Math.min(maxHealth(), currentHealth + (maxHealth() - oldMaximum));
+        return true;
+    }
+
+    public boolean trainWisdom() {
+        if (!isAlive() || wisdom >= 9999) return false;
+        int oldMaximum = maxMana();
+        wisdom++;
+        currentMana = Math.min(maxMana(), currentMana + (maxMana() - oldMaximum));
+        return true;
+    }
+
     public boolean isAlive() { return currentHealth > 0; }
 
     private static int clamp(int value, int min, int max) { return Math.max(min, Math.min(max, value)); }
