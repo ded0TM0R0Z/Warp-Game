@@ -227,7 +227,7 @@ public final class MainActivity extends Activity {
                 dp(245), dp(66), Gravity.TOP | Gravity.START);
         logParams.setMargins(dp(10), dp(112), dp(8), dp(4));
         firstPersonOverlay.addView(combatLog, logParams);
-        combatLog.setText("Стик слева — движение. Свайп справа — обзор. Удерживайте плюс заклинания, чтобы сменить его.");
+        combatLog.setText("Стик слева — движение. Свайп справа — обзор. Удерживайте ячейку заклинания, чтобы сменить его.");
 
         TextView crosshair = new TextView(this);
         crosshair.setText("+");
