@@ -50,6 +50,7 @@ final class WorldPathfinder {
 
     static boolean hasDirectPath(float fromX, float fromZ, float toX, float toZ,
                                  boolean wildlife) {
+        if (!isWalkable(fromX, fromZ, wildlife) || !isWalkable(toX, toZ, wildlife)) return false;
         float dx = toX - fromX, dz = toZ - fromZ;
         float length = (float)Math.sqrt(dx * dx + dz * dz);
         int samples = Math.max(1, (int)Math.ceil(length / (CELL_SIZE * 0.35f)));
