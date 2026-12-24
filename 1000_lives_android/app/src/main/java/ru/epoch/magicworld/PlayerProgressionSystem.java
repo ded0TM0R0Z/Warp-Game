@@ -39,7 +39,8 @@ public final class PlayerProgressionSystem {
         if (lastUpdateMs == Long.MIN_VALUE) {
             lastUpdateMs = nowMs;
             currentZoneId = zone == null ? "" : zone.id;
-            return new Update(false, false, zoneLabel(zone, meditating, character.getWisdom()));
+            return new Update(false, false, zoneLabel(zone, meditating, character.getWisdom(),
+                character.getStrength(), character.getEndurance()));
         }
 
         long elapsed = Math.max(0L, Math.min(2_000L, nowMs - lastUpdateMs));
@@ -52,7 +53,8 @@ public final class PlayerProgressionSystem {
         }
 
         boolean changed = false;
-        String message = zoneLabel(zone, meditating, character.getWisdom());
+        String message = zoneLabel(zone, meditating, character.getWisdom(),
+            character.getStrength(), character.getEndurance());
 
         if (zone != null && zone.attribute == AttributeTrainingZones.Attribute.ENDURANCE) {
             enduranceProgressMs += elapsed;
@@ -165,7 +167,7 @@ public final class PlayerProgressionSystem {
     }
 
     private static String zoneLabel(AttributeTrainingZones.Zone zone, boolean meditating,
-                                    int currentWisdom) {
+                                    int currentWisdom, int currentStrength, int currentEndurance) {
         if (meditating) return zone != null
             && zone.attribute == AttributeTrainingZones.Attribute.WISDOM
             && zone.canTrain(currentWisdom)
@@ -173,8 +175,12 @@ public final class PlayerProgressionSystem {
             : "Медитация: восстановление маны";
         if (zone == null) return "";
         switch (zone.attribute) {
-            case STRENGTH: return zone.name + ": выполняйте удары для развития силы";
-            case ENDURANCE: return zone.name + ": выносливость тренируется автоматически";
+            case STRENGTH: return zone.canTrain(currentStrength)
+                ? zone.name + ": выполняйте удары для развития силы"
+                : zone.name + ": требуется сила " + zone.requiredAttribute;
+            case ENDURANCE: return zone.canTrain(currentEndurance)
+                ? zone.name + ": выносливость тренируется автоматически"
+                : zone.name + ": недостаточно выносливости, здоровье будет снижаться";
             case WISDOM: return zone.canTrain(currentWisdom)
                 ? zone.name + ": начните медитацию для развития мудрости"
                 : zone.name + ": требуется мудрость " + zone.requiredAttribute;
