@@ -383,7 +383,6 @@ final class WildlifeSimulation {
             if (!isSafePosition(x, z) || overlapsExisting(x, z, 0.9f)) continue;
             addAnimal(x, z, mother.herdId, mother.colorIndex);
             Animal newborn = animals[count - 1];
-            newborn.id = nextAnimalId++;
             newborn.motherId = mother.id;
             newborn.sex = random.nextBoolean() ? 1 : 0;
             newborn.ageSeconds = 0f;
