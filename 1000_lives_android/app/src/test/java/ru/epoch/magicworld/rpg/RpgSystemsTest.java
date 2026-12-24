@@ -176,7 +176,7 @@ public class RpgSystemsTest {
         MagicSystem restoredMagic=new MagicSystem();
         after.restoreMagic(restoredMagic);
         Equipment restoredEquipment=new Equipment();
-        after.restoreEquipment(restoredEquipment,ItemCatalog::get);
+        assertTrue(after.restoreEquipment(restoredEquipment,ItemCatalog::get));
         Inventory restoredInventory=new Inventory(10,50);
         assertTrue(WorldSaveRepository.restoreInventory(after,restoredInventory,ItemCatalog::get));
         assertEquals(character.getLevel(),restored.getLevel());
