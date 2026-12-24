@@ -492,7 +492,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             float outer0 = width0 + 2.3f;
             float outer1 = width1 + 2.3f;
             appendBankQuad(banks, p1, p2, nx, nz, width0, width1, outer0, outer1, 1f);
-            appendBankQuad(banks, p1, p2, -nx, -nz, width0, width1, outer0, outer1, -1f);
+            appendBankQuad(banks, p1, p2, nx, nz, width0, width1, outer0, outer1, -1f);
         }
     }
 
