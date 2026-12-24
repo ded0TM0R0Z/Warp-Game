@@ -167,13 +167,7 @@ public final class PlayerInfoPanel extends LinearLayout {
                 .append(rank == 0 ? "не изучено" : "уровень " + rank)
                 .append(" · мана ").append(spell.manaCost).append("\n");
         }
-        s.append("\nАктивные эффекты: ").append(profileEffectsCount()).append("\n");
         return s.toString();
-    }
-
-    private int profileEffectsCount() {
-        return profile.getStatusEffects().getActiveEffects(profile.getCharacter(),
-            android.os.SystemClock.elapsedRealtime()).size();
     }
 
     private static String row(String name, Object value) { return name + ": " + value + "\n"; }
