@@ -123,6 +123,11 @@ public final class ResidentSimulationCore {
         rebuildSpatialGrid();
         for (ResidentProfile resident : residents) {
             if (!resident.isAlive()) {
+                if (pregnancyTimers.containsKey(resident.id())) {
+                    history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.PREGNANCY_LOST,
+                        resident.id(), pregnancyFatherIds.getOrDefault(resident.id(), -1L),
+                        "Беременность прервалась после смерти матери");
+                }
                 releaseTarget(resident.id());
                 goals.remove(resident.id());
                 decisionTimers.remove(resident.id());
@@ -139,6 +144,11 @@ public final class ResidentSimulationCore {
             if (resident.hunger() > 92f) resident.changeHealth(-(resident.hunger() - 92f) * 0.0015f * delta);
             if (resident.thirst() > 92f) resident.changeHealth(-(resident.thirst() - 92f) * 0.0025f * delta);
             if (!resident.isAlive()) {
+                if (pregnancyTimers.containsKey(resident.id())) {
+                    history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.PREGNANCY_LOST,
+                        resident.id(), pregnancyFatherIds.getOrDefault(resident.id(), -1L),
+                        "Беременность прервалась после смерти матери");
+                }
                 releaseTarget(resident.id());
                 goals.remove(resident.id());
                 decisionTimers.remove(resident.id());
@@ -210,6 +220,7 @@ public final class ResidentSimulationCore {
                 pregnancyTimers.remove(mother.id());
                 Long fatherId = pregnancyFatherIds.remove(mother.id());
                 ResidentProfile father = fatherId == null ? null : findResident(fatherId);
+                boolean birthSucceeded = false;
                 if (father != null && father.isAlive()
                     && father.sex() == ResidentProfile.Sex.MALE
                     && population() < MAX_POPULATION) {
@@ -224,6 +235,12 @@ public final class ResidentSimulationCore {
                     addResident(child);
                     relationships.put(pairKey(child.id(), mother.id()), 100f);
                     relationships.put(pairKey(child.id(), father.id()), 100f);
+                    birthSucceeded = true;
+                }
+                if (!birthSucceeded) {
+                    history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.PREGNANCY_LOST,
+                        mother.id(), fatherId == null ? -1L : fatherId,
+                        "Беременность завершилась без рождения");
                 }
                 reproductionCooldowns.put(mother.id(), BIRTH_COOLDOWN_SECONDS);
                 continue;
@@ -240,6 +257,8 @@ public final class ResidentSimulationCore {
                 || relationship(mother.id(), father.id()) < 65f) continue;
             pregnancyTimers.put(mother.id(), PREGNANCY_SECONDS);
             pregnancyFatherIds.put(mother.id(), father.id());
+            history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.PREGNANCY_STARTED,
+                mother.id(), father.id(), "Началась беременность");
         }
     }
 
