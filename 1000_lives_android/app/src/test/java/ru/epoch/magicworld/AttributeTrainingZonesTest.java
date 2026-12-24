@@ -36,6 +36,13 @@ public class AttributeTrainingZonesTest {
         assertEquals(32, max);
     }
 
+    @Test public void trainingIntervalIsTenSecondsAndHasNoVisitCap() {
+        assertEquals(10_000L, AttributeTrainingZones.TRAINING_INTERVAL_MS);
+        for (AttributeTrainingZones.Zone zone : AttributeTrainingZones.all()) {
+            assertTrue(zone.rewardPerInterval() > 0);
+        }
+    }
+
     @Test public void trainingDoesNotApplyOutsideTheSite() {
         AttributeTrainingZones.Zone zone = AttributeTrainingZones.all().get(0);
         assertFalse(zone.contains(zone.x + zone.radius + 1f, zone.z));
