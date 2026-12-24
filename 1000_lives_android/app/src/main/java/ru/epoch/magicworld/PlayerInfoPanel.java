@@ -25,6 +25,7 @@ public final class PlayerInfoPanel extends LinearLayout {
     private final TextView subtitle;
     private final TextView content;
     private final TextView[] tabs = new TextView[4];
+    private final PlayerModelPreview modelPreview;
     private final RpgProfile profile;
     private int selectedTab;
     private CloseListener closeListener;
@@ -72,11 +73,18 @@ public final class PlayerInfoPanel extends LinearLayout {
             tab.setOnClickListener(v -> { selectedTab = index; refresh(); });
         }
 
+        LinearLayout body = new LinearLayout(context);
+        body.setOrientation(HORIZONTAL);
+        LayoutParams bodyParams = new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f);
+        bodyParams.topMargin = dp(8);
+        addView(body, bodyParams);
+        modelPreview = new PlayerModelPreview(context, profile);
+        LayoutParams modelParams = new LayoutParams(0, LayoutParams.MATCH_PARENT, 0.42f);
+        modelParams.rightMargin = dp(7);
+        body.addView(modelPreview, modelParams);
         ScrollView scroll = new ScrollView(context);
         scroll.setFillViewport(true);
-        LayoutParams scrollParams = new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f);
-        scrollParams.topMargin = dp(8);
-        addView(scroll, scrollParams);
+        body.addView(scroll, new LayoutParams(0, LayoutParams.MATCH_PARENT, 0.58f));
         content = text(context, "", 12, 0xffe4eadf, false);
         content.setGravity(Gravity.TOP | Gravity.LEFT);
         content.setPadding(dp(4), dp(5), dp(4), dp(8));
@@ -96,6 +104,7 @@ public final class PlayerInfoPanel extends LinearLayout {
                 active ? 0xff9bb78a : 0xff455849));
             tabs[i].setTextColor(active ? 0xffffffff : 0xffc7d2c2);
         }
+        modelPreview.invalidate();
         RpgCharacter c = profile.getCharacter();
         subtitle.setText("Игрок · уровень " + c.getLevel() + " · " + c.getExperience()
             + " / " + c.getExperienceToNextLevel() + " XP");
