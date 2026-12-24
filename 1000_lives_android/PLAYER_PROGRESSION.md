@@ -27,6 +27,7 @@
 - If endurance is below the location's danger requirement, each completed interval damages health instead of granting endurance.
 - Meditation restores mana over time and increases wisdom; sustained meditation also increases intelligence. Wisdom training is faster at wisdom locations when the character meets the site's minimum wisdom requirement.
 - Training locations have minimum attribute gates. Entering an endurance site without the required endurance causes health damage instead of attribute progress.
+- Training-site XP is capped at 240 per visit, with a 60-second rest period after leaving a site.
 - Training uses the deterministic locations from `AttributeTrainingZones`; their geometry remains owned by the map/world branch.
 
 ## Combat and magic
@@ -44,6 +45,7 @@
 - The player must be close to a resource and use the harvest action; a short first-person hand action plays on harvesting and training strikes.
 - Items are added to the player's existing slot- and weight-limited inventory.
 - A failed inventory pickup rolls the resource amount back.
+- Remaining resource amounts are stored locally so harvested trees, rocks and ore veins stay depleted after reload.
 - Visual depletion and collision removal are handed off to the map/graphics owner in issue #50; the RPG branch does not duplicate the renderer or collision engine.
 
 ## Death and respawn
