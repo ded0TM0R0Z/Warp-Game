@@ -56,12 +56,14 @@ public final class PlayerProgressionSystem {
             enduranceProgressMs += elapsed;
             while (enduranceProgressMs >= ENDURANCE_INTERVAL_MS && character.isAlive()) {
                 enduranceProgressMs -= ENDURANCE_INTERVAL_MS;
-                if (character.getEndurance() >= zone.danger) {
-                    changed |= character.trainEndurance();
-                    character.addExperience(AttributeTrainingZones.reward(zone));
+                if (zone.canTrain(character.getEndurance())) {
+                    boolean gained = character.trainEndurance();
+                    changed |= gained;
+                    if (gained) character.addExperience(
+                        AttributeTrainingZones.reward(zone, character.getEndurance()));
                     message = zone.name + ": выносливость +1";
                 } else {
-                    int damage = Math.max(1, zone.danger - character.getEndurance());
+                    int damage = Math.max(1, zone.danger);
                     character.damage(damage);
                     changed = true;
                     message = zone.name + ": недостаточно выносливости, здоровье -" + damage;
@@ -79,7 +81,8 @@ public final class PlayerProgressionSystem {
                 changed = true;
             }
             long wisdomInterval = MEDITATION_WISDOM_INTERVAL_MS;
-            if (zone != null && zone.attribute == AttributeTrainingZones.Attribute.WISDOM) {
+            if (zone != null && zone.attribute == AttributeTrainingZones.Attribute.WISDOM
+                    && zone.canTrain(character.getWisdom())) {
                 wisdomInterval = Math.max(15_000L,
                     Math.round(MEDITATION_WISDOM_INTERVAL_MS / Math.max(1f, zone.multiplier)));
             }
@@ -89,7 +92,8 @@ public final class PlayerProgressionSystem {
                 if (character.trainWisdom()) {
                     character.addExperience(zone != null
                         && zone.attribute == AttributeTrainingZones.Attribute.WISDOM
-                        ? AttributeTrainingZones.reward(zone) : 3);
+                        && zone.canTrain(character.getWisdom())
+                        ? AttributeTrainingZones.reward(zone, character.getWisdom()) : 3);
                     changed = true;
                     message = zone != null
                         && zone.attribute == AttributeTrainingZones.Attribute.WISDOM
@@ -112,15 +116,21 @@ public final class PlayerProgressionSystem {
             return new Update(false, true, "Нельзя тренироваться в таком состоянии.");
         if (zone == null || zone.attribute != AttributeTrainingZones.Attribute.STRENGTH)
             return new Update(false, false, "Для развития силы нужны специальные тренировочные места.");
+        RpgCharacter character = profile.getCharacter();
+        if (!zone.canTrain(character.getStrength())) {
+            strengthHits = 0;
+            return new Update(false, false, zone.name + ": требуется сила "
+                + zone.requiredAttribute + ".");
+        }
         strengthHits++;
         if (strengthHits < STRENGTH_HITS_PER_POINT) {
             return new Update(false, false, zone.name + ": удары " + strengthHits
                 + " / " + STRENGTH_HITS_PER_POINT);
         }
         strengthHits = 0;
-        RpgCharacter character = profile.getCharacter();
         boolean changed = character.trainStrength();
-        if (changed) character.addExperience(AttributeTrainingZones.reward(zone));
+        if (changed) character.addExperience(
+            AttributeTrainingZones.reward(zone, character.getStrength()));
         return new Update(changed, false, changed
             ? zone.name + ": сила +1, физический урон увеличен"
             : "Сила достигла предельного значения.");
@@ -144,7 +154,9 @@ public final class PlayerProgressionSystem {
         switch (zone.attribute) {
             case STRENGTH: return zone.name + ": выполняйте удары для развития силы";
             case ENDURANCE: return zone.name + ": выносливость тренируется автоматически";
-            case WISDOM: return zone.name + ": начните медитацию для развития мудрости";
+            case WISDOM: return zone.canTrain(0)
+                ? zone.name + ": начните медитацию для развития мудрости"
+                : zone.name + ": требуется мудрость " + zone.requiredAttribute;
             default: return zone.name;
         }
     }
