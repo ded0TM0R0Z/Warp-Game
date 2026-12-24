@@ -6,12 +6,12 @@ import static org.junit.Assert.assertTrue;
 
 public class MapGeographyTest {
     @Test
-    public void mapFitsACompactChunkGrid() {
-        assertTrue(MapGeography.MAP_WIDTH <= 400f);
-        assertTrue(MapGeography.MAP_DEPTH <= 230f);
+    public void mapIsLargerAndKeepsACompactChunkGrid() {
+        assertEquals(576f, MapGeography.MAP_WIDTH, 0.001f);
+        assertEquals(324f, MapGeography.MAP_DEPTH, 0.001f);
         assertEquals(8, MapGeography.CHUNKS_X);
         assertEquals(6, MapGeography.CHUNKS_Z);
-        assertTrue(MapGeography.GRID_CELLS_X * MapGeography.GRID_CELLS_Z <= 10000);
+        assertTrue(MapGeography.GRID_CELLS_X * MapGeography.GRID_CELLS_Z <= 21000);
     }
 
     @Test
@@ -20,7 +20,7 @@ public class MapGeographyTest {
     }
 
     @Test
-    public void tributaryDoesNotCrossItselfOrMainRiver() {
+    public void tributaryDoesNotCrossItselfOrMainRiverBeforeItsMouth() {
         float[][] main = MapGeography.mainRiverCenterline();
         float[][] tributary = MapGeography.tributaryCenterline();
         assertEquals(0, countSelfIntersections(tributary));
@@ -34,6 +34,34 @@ public class MapGeographyTest {
     }
 
     @Test
+    public void twoRiverProfilesDescendAndJoinAtTheSameHeight() {
+        float previous = MapGeography.riverSurfaceHeight(0, 0f);
+        for (int i = 1; i <= 100; i++) {
+            float next = MapGeography.riverSurfaceHeight(0, i / 100f);
+            assertTrue("main river must descend downstream", next < previous);
+            previous = next;
+        }
+        previous = MapGeography.riverSurfaceHeight(1, 0f);
+        for (int i = 1; i <= 100; i++) {
+            float next = MapGeography.riverSurfaceHeight(1, i / 100f);
+            assertTrue("tributary must descend toward its mouth", next < previous);
+            previous = next;
+        }
+        assertEquals(MapGeography.riverSurfaceHeight(0, 0.6875f),
+            MapGeography.riverSurfaceHeight(1, 1f), 0.0001f);
+    }
+
+    @Test
+    public void riverbedFollowsTheWaterProfile() {
+        float[][] river = MapGeography.mainRiverCenterline();
+        for (int i = 12; i < river.length - 12; i += 12) {
+            float expectedBed = MapGeography.riverSurfaceHeight(0,
+                i / (float)(river.length - 1)) - MapGeography.RIVER_BED_DEPTH;
+            assertEquals(expectedBed, MapGeography.terrainHeight(river[i][0], river[i][1]), 0.03f);
+        }
+    }
+
+    @Test
     public void lakesStayClearOfTheRiverNetwork() {
         for (float[] lake : MapGeography.lakes()) {
             float[] center = {lake[0], lake[1]};
@@ -43,7 +71,7 @@ public class MapGeographyTest {
     }
 
     @Test
-    public void terrainHasRealReliefWithoutExtremeSpikes() {
+    public void terrainHasVisibleReliefWithoutUnboundedSpikes() {
         float min = Float.MAX_VALUE;
         float max = -Float.MAX_VALUE;
         for (int z = 0; z <= 36; z++) {
@@ -55,13 +83,13 @@ public class MapGeographyTest {
                 max = Math.max(max, h);
             }
         }
-        assertTrue(max - min > 9f);
-        assertTrue(max < 28f);
-        assertTrue(min > -8f);
+        assertTrue(max - min > 18f);
+        assertTrue(max < 45f);
+        assertTrue(min > -9f);
     }
 
     @Test
-    public void worldContainsForestsMeadowsWetlandsAndRockyGround() {
+    public void worldContainsDenseForestsMeadowsWetlandsAndRockyGround() {
         int forests = 0;
         int plains = 0;
         int swamps = 0;
@@ -79,8 +107,8 @@ public class MapGeographyTest {
                 samples++;
             }
         }
-        assertTrue(forests > samples / 12);
-        assertTrue(plains > samples / 10);
+        assertTrue("forest coverage must be a substantial part of the map", forests > samples / 7);
+        assertTrue(plains > samples / 12);
         assertTrue(swamps > 0);
         assertTrue(mountains > 0);
     }

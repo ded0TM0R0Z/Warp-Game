@@ -7,65 +7,80 @@ import java.util.Arrays;
  * Coordinates are world units; X spans west/east and Z spans north/south.
  */
 final class MapGeography {
-    static final float MAP_WIDTH = 384f;
-    static final float MAP_DEPTH = 216f;
+    static final float MAP_WIDTH = 576f;
+    static final float MAP_DEPTH = 324f;
 
-    static final int GRID_CELLS_X = 128;
-    static final int GRID_CELLS_Z = 72;
-    static final int CHUNK_CELLS_X = 16;
-    static final int CHUNK_CELLS_Z = 12;
+    static final int GRID_CELLS_X = 192;
+    static final int GRID_CELLS_Z = 108;
+    static final int CHUNK_CELLS_X = 24;
+    static final int CHUNK_CELLS_Z = 18;
     static final int CHUNKS_X = GRID_CELLS_X / CHUNK_CELLS_X;
     static final int CHUNKS_Z = GRID_CELLS_Z / CHUNK_CELLS_Z;
 
     static final int SEED = 20261224;
+    static final float WORLD_SCALE = MAP_WIDTH / 384f;
     static final float MAIN_RIVER_HALF_WIDTH = 3.7f;
     static final float TRIBUTARY_HALF_WIDTH = 2.25f;
     static final float WATER_SURFACE_HEIGHT = -1.55f;
+    static final float RIVER_BED_DEPTH = 1.65f;
+    private static final float RIVER_VALLEY_RADIUS = 36f;
 
     private static final float JOIN_T = 0.6875f;
     private static final float[][] MAIN_CONTROL = {
-        {-192f, -62f}, {-100f, -122f}, {88f, 62f}, {192f, 42f}
+        {-192f * WORLD_SCALE, -62f * WORLD_SCALE},
+        {-100f * WORLD_SCALE, -122f * WORLD_SCALE},
+        {88f * WORLD_SCALE, 62f * WORLD_SCALE},
+        {192f * WORLD_SCALE, 42f * WORLD_SCALE}
     };
     private static final float[][] TRIBUTARY_CONTROL = new float[4][2];
 
-    private static final float[][] LAKES = {
+    private static final float[][] LAKES = scaledFeatures(new float[][] {
         {-130f, 52f, 18f, 12f},
         {137f, 76f, 15f, 12f}
-    };
+    });
 
-    // x, z, radius-x, radius-z. Boundaries are organically perturbed.
-    private static final float[][] FOREST_PATCHES = {
-        {-152f, -22f, 38f, 32f},
-        {-100f, 65f, 36f, 25f},
-        {-25f, 82f, 38f, 20f},
-        {106f, 78f, 40f, 22f},
-        {167f, 18f, 18f, 23f},
-        {-170f, 76f, 15f, 20f},
-        {-28f, -83f, 37f, 18f}
-    };
+    // Dense, irregular forest regions, distributed across the larger map.
+    private static final float[][] FOREST_PATCHES = scaledFeatures(new float[][] {
+        {-152f, -22f, 48f, 41f},
+        {-100f, 65f, 46f, 34f},
+        {-25f, 82f, 48f, 29f},
+        {106f, 78f, 52f, 34f},
+        {167f, 18f, 27f, 34f},
+        {-170f, 76f, 25f, 29f},
+        {-28f, -83f, 49f, 31f},
+        {65f, -62f, 39f, 34f},
+        {0f, -4f, 43f, 30f},
+        {140f, -100f, 31f, 28f},
+        {-118f, -100f, 31f, 24f},
+        {177f, 100f, 27f, 25f}
+    });
 
-    private static final float[][] SWAMP_PATCHES = {
-        {115f, -18f, 20f, 13f},
-        {-165f, 25f, 16f, 12f}
-    };
+    private static final float[][] SWAMP_PATCHES = scaledFeatures(new float[][] {
+        {115f, -18f, 24f, 17f},
+        {-165f, 25f, 20f, 15f},
+        {18f, -45f, 18f, 15f}
+    });
 
     // x, z, radius-x, radius-z, peak height.
-    private static final float[][] MOUNTAIN_PEAKS = {
-        {145f, -70f, 34f, 32f, 17f},
-        {-155f, 75f, 35f, 26f, 13f},
-        {30f, 88f, 26f, 14f, 7f}
-    };
+    private static final float[][] MOUNTAIN_PEAKS = scaledFeatures(new float[][] {
+        {145f, -70f, 38f, 34f, 31f},
+        {-155f, 75f, 39f, 30f, 26f},
+        {30f, 88f, 31f, 20f, 18f},
+        {-55f, -10f, 31f, 35f, 22f},
+        {112f, 10f, 29f, 32f, 18f},
+        {175f, 100f, 27f, 26f, 16f}
+    });
 
-    private static final float[][] MAIN_RIVER = buildCurve(MAIN_CONTROL, 128);
+    private static final float[][] MAIN_RIVER = buildCurve(MAIN_CONTROL, 160);
     private static final float[][] TRIBUTARY_RIVER;
 
     static {
         float[] mouth = bezier(MAIN_CONTROL, JOIN_T);
-        TRIBUTARY_CONTROL[0] = new float[] {185f, -100f};
-        TRIBUTARY_CONTROL[1] = new float[] {150f, -86f};
-        TRIBUTARY_CONTROL[2] = new float[] {98f, -28f};
+        TRIBUTARY_CONTROL[0] = new float[] {185f * WORLD_SCALE, -100f * WORLD_SCALE};
+        TRIBUTARY_CONTROL[1] = new float[] {150f * WORLD_SCALE, -86f * WORLD_SCALE};
+        TRIBUTARY_CONTROL[2] = new float[] {98f * WORLD_SCALE, -28f * WORLD_SCALE};
         TRIBUTARY_CONTROL[3] = mouth;
-        TRIBUTARY_RIVER = buildCurve(TRIBUTARY_CONTROL, 48);
+        TRIBUTARY_RIVER = buildCurve(TRIBUTARY_CONTROL, 64);
     }
 
     private MapGeography() { }
@@ -90,17 +105,33 @@ final class MapGeography {
         return riverIndex == 0 ? MAIN_RIVER_HALF_WIDTH : TRIBUTARY_HALF_WIDTH;
     }
 
-    static float distanceToRiver(float x, float z) {
-        float point[] = {x, z};
-        return Math.min(distanceToPolyline(point, MAIN_RIVER),
-            distanceToPolyline(point, TRIBUTARY_RIVER));
+    /** Longitudinal water profile: both branches descend and meet at the same elevation. */
+    static float riverSurfaceHeight(int riverIndex, float t) {
+        float progress = clamp(t, 0f, 1f);
+        if (riverIndex == 0) {
+            return 6.5f - 11.5f * progress;
+        }
+        float mouthHeight = 6.5f - 11.5f * JOIN_T;
+        return mouthHeight + 6.0f * (1f - progress);
     }
 
+    static float distanceToRiver(float x, float z) {
+        float[] main = projectToPolyline(x, z, MAIN_RIVER);
+        float[] tributary = projectToPolyline(x, z, TRIBUTARY_RIVER);
+        return Math.min(main[0], tributary[0]);
+    }
+
+    /** Distance to the nearest actual water edge, not to the river centerline. */
     static float distanceToWater(float x, float z) {
-        float best = distanceToRiver(x, z);
+        float[] main = projectToPolyline(x, z, MAIN_RIVER);
+        float[] tributary = projectToPolyline(x, z, TRIBUTARY_RIVER);
+        float best = Math.min(
+            Math.max(0f, main[0] - MAIN_RIVER_HALF_WIDTH),
+            Math.max(0f, tributary[0] - TRIBUTARY_HALF_WIDTH)
+        );
         for (float[] lake : LAKES) {
-            float nx = (x - lake[0]) / lake[2];
-            float nz = (z - lake[1]) / lake[3];
+            float nx = (x - lake[0]) / (lake[2] * 0.94f);
+            float nz = (z - lake[1]) / (lake[3] * 0.94f);
             float normalized = (float)Math.sqrt(nx * nx + nz * nz);
             float edge = Math.max(0f, normalized - 1f) * Math.min(lake[2], lake[3]);
             best = Math.min(best, edge);
@@ -109,10 +140,14 @@ final class MapGeography {
     }
 
     static boolean isWater(float x, float z) {
-        float mainDistance = distanceToPolyline(new float[] {x, z}, MAIN_RIVER);
-        if (mainDistance <= MAIN_RIVER_HALF_WIDTH) return true;
-        float tributaryDistance = distanceToPolyline(new float[] {x, z}, TRIBUTARY_RIVER);
-        if (tributaryDistance <= TRIBUTARY_HALF_WIDTH) return true;
+        float[] main = projectToPolyline(x, z, MAIN_RIVER);
+        if (main[0] <= MAIN_RIVER_HALF_WIDTH) return true;
+        float[] tributary = projectToPolyline(x, z, TRIBUTARY_RIVER);
+        if (tributary[0] <= TRIBUTARY_HALF_WIDTH) return true;
+        return isLakeWater(x, z);
+    }
+
+    private static boolean isLakeWater(float x, float z) {
         for (float[] lake : LAKES) {
             float nx = (x - lake[0]) / (lake[2] * 0.94f);
             float nz = (z - lake[1]) / (lake[3] * 0.94f);
@@ -122,7 +157,7 @@ final class MapGeography {
     }
 
     static boolean isForest(float x, float z) {
-        return insideIrregularPatches(x, z, FOREST_PATCHES, 0.095f, 2.1f);
+        return insideIrregularPatches(x, z, FOREST_PATCHES, 0.105f, 2.1f);
     }
 
     static boolean isSwamp(float x, float z) {
@@ -132,30 +167,76 @@ final class MapGeography {
     static BiomeMap.Biome biomeAt(float x, float z) {
         float waterDistance = distanceToWater(x, z);
         if (isWater(x, z) || waterDistance < 8.5f) return BiomeMap.Biome.RIVERBANK;
-        if (mountainHeight(x, z) > 8.0f) return BiomeMap.Biome.MOUNTAINS;
+        if (mountainHeight(x, z) > 10.0f) return BiomeMap.Biome.MOUNTAINS;
         if (isSwamp(x, z)) return BiomeMap.Biome.SWAMP;
         if (isForest(x, z)) return BiomeMap.Biome.FOREST;
         return BiomeMap.Biome.PLAINS;
     }
 
-    /** Smooth terrain with broad hills, two rocky uplands and carved river valleys. */
+    /**
+     * Terrain is built around the river's longitudinal profile. Near the channel,
+     * high ground is cut into a broad valley and low ground is lifted to a dry bank.
+     */
     static float terrainHeight(float x, float z) {
-        if (isWater(x, z)) return -3.15f;
+        float[] main = projectToPolyline(x, z, MAIN_RIVER);
+        float[] tributary = projectToPolyline(x, z, TRIBUTARY_RIVER);
 
-        float rolling = 1.35f * valueNoise(x * 0.018f, z * 0.021f)
-            + 0.62f * valueNoise(x * 0.047f + 13.2f, z * 0.052f - 7.4f);
-        float hills = 4.0f * gaussian(x, z, -58f, -69f, 46f, 26f)
-            + 3.8f * gaussian(x, z, -10f, 80f, 54f, 22f)
-            + 2.4f * gaussian(x, z, 42f, -82f, 34f, 18f);
-        float valley = 2.15f * (float)Math.exp(-distanceToRiver(x, z) / 7.5f);
+        if (main[0] <= MAIN_RIVER_HALF_WIDTH) {
+            return riverSurfaceHeight(0, main[1]) - RIVER_BED_DEPTH;
+        }
+        if (tributary[0] <= TRIBUTARY_HALF_WIDTH) {
+            return riverSurfaceHeight(1, tributary[1]) - RIVER_BED_DEPTH;
+        }
+        if (isLakeWater(x, z)) return WATER_SURFACE_HEIGHT - RIVER_BED_DEPTH;
+
+        float height = baseTerrainHeight(x, z);
+        float nearestDistance;
+        float riverLevel;
+        float riverWidth;
+        if (main[0] <= tributary[0]) {
+            nearestDistance = main[0];
+            riverLevel = riverSurfaceHeight(0, main[1]);
+            riverWidth = MAIN_RIVER_HALF_WIDTH;
+        } else {
+            nearestDistance = tributary[0];
+            riverLevel = riverSurfaceHeight(1, tributary[1]);
+            riverWidth = TRIBUTARY_HALF_WIDTH;
+        }
+
+        if (nearestDistance < RIVER_VALLEY_RADIUS) {
+            float span = Math.max(0.01f, RIVER_VALLEY_RADIUS - riverWidth);
+            float alongBank = clamp((nearestDistance - riverWidth) / span, 0f, 1f);
+            float influence = 1f - smooth(alongBank);
+            float bankTarget = riverLevel + 2.35f
+                + Math.max(0f, nearestDistance - riverWidth) * 0.34f;
+            float minimumBank = riverLevel + 0.9f;
+            if (height > bankTarget) height = lerp(height, bankTarget, influence);
+            if (height < minimumBank) height = lerp(height, minimumBank, influence);
+        }
+        return clamp(height, -8.5f, 42f);
+    }
+
+    private static float baseTerrainHeight(float x, float z) {
+        float scale = 1f / WORLD_SCALE;
+        float rolling = 2.35f * valueNoise(x * 0.014f * scale, z * 0.016f * scale)
+            + 1.05f * valueNoise(x * 0.038f * scale + 13.2f, z * 0.043f * scale - 7.4f)
+            + 0.32f * valueNoise(x * 0.11f * scale - 8.7f, z * 0.12f * scale + 4.2f);
+        float hills = 5.6f * gaussian(x, z, -58f * WORLD_SCALE, -69f * WORLD_SCALE,
+                48f * WORLD_SCALE, 30f * WORLD_SCALE)
+            + 5.0f * gaussian(x, z, -10f * WORLD_SCALE, 80f * WORLD_SCALE,
+                58f * WORLD_SCALE, 27f * WORLD_SCALE)
+            + 3.8f * gaussian(x, z, 42f * WORLD_SCALE, -82f * WORLD_SCALE,
+                38f * WORLD_SCALE, 23f * WORLD_SCALE)
+            + 3.2f * gaussian(x, z, -178f * WORLD_SCALE, -72f * WORLD_SCALE,
+                40f * WORLD_SCALE, 30f * WORLD_SCALE);
         float lakeBasin = 0f;
         for (float[] lake : LAKES) {
             float dx = (x - lake[0]) / lake[2];
             float dz = (z - lake[1]) / lake[3];
-            lakeBasin = Math.max(lakeBasin, 2.25f * (float)Math.exp(-0.5f * (dx * dx + dz * dz)));
+            lakeBasin = Math.max(lakeBasin,
+                2.8f * (float)Math.exp(-0.5f * (dx * dx + dz * dz)));
         }
-        float h = rolling + hills + mountainHeight(x, z) - valley - lakeBasin;
-        return Math.max(-6.5f, Math.min(24f, h));
+        return rolling + hills + mountainHeight(x, z) - lakeBasin;
     }
 
     private static float mountainHeight(float x, float z) {
@@ -163,7 +244,7 @@ final class MapGeography {
         for (float[] peak : MOUNTAIN_PEAKS) {
             float dx = (x - peak[0]) / peak[2];
             float dz = (z - peak[1]) / peak[3];
-            result = Math.max(result, peak[4] * (float)Math.exp(-0.5f * (dx * dx + dz * dz)));
+            result += peak[4] * (float)Math.exp(-0.5f * (dx * dx + dz * dz));
         }
         return result;
     }
@@ -200,10 +281,24 @@ final class MapGeography {
         return a + (b - a) * t;
     }
 
+    private static float clamp(float value, float min, float max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
     private static float gaussian(float x, float z, float cx, float cz, float rx, float rz) {
         float dx = (x - cx) / rx;
         float dz = (z - cz) / rz;
         return (float)Math.exp(-0.5f * (dx * dx + dz * dz));
+    }
+
+    private static float[][] scaledFeatures(float[][] values) {
+        float[][] result = copy(values);
+        for (float[] feature : result) {
+            for (int i = 0; i < Math.min(4, feature.length); i++) {
+                feature[i] *= WORLD_SCALE;
+            }
+        }
+        return result;
     }
 
     private static boolean insideIrregularPatches(float x, float z, float[][] patches,
@@ -244,25 +339,33 @@ final class MapGeography {
         };
     }
 
-    private static float distanceToPolyline(float[] point, float[][] line) {
+    /** Returns distance and normalized position along a polyline. */
+    private static float[] projectToPolyline(float x, float z, float[][] line) {
         float bestSquared = Float.MAX_VALUE;
+        float bestT = 0f;
         for (int i = 0; i < line.length - 1; i++) {
             float ax = line[i][0], az = line[i][1];
             float dx = line[i + 1][0] - ax;
             float dz = line[i + 1][1] - az;
             float lengthSquared = dx * dx + dz * dz;
-            float t = lengthSquared <= 0.0001f ? 0f : Math.max(0f, Math.min(1f,
-                ((point[0] - ax) * dx + (point[1] - az) * dz) / lengthSquared));
-            float ex = point[0] - (ax + dx * t);
-            float ez = point[1] - (az + dz * t);
-            bestSquared = Math.min(bestSquared, ex * ex + ez * ez);
+            float local = lengthSquared <= 0.0001f ? 0f : clamp(
+                ((x - ax) * dx + (z - az) * dz) / lengthSquared, 0f, 1f);
+            float ex = x - (ax + dx * local);
+            float ez = z - (az + dz * local);
+            float squared = ex * ex + ez * ez;
+            if (squared < bestSquared) {
+                bestSquared = squared;
+                bestT = (i + local) / (line.length - 1f);
+            }
         }
-        return (float)Math.sqrt(bestSquared);
+        return new float[] {(float)Math.sqrt(bestSquared), bestT};
     }
 
     private static float[][] copy(float[][] values) {
         float[][] result = new float[values.length][];
-        for (int i = 0; i < values.length; i++) result[i] = Arrays.copyOf(values[i], values[i].length);
+        for (int i = 0; i < values.length; i++) {
+            result[i] = Arrays.copyOf(values[i], values[i].length);
+        }
         return result;
     }
 }

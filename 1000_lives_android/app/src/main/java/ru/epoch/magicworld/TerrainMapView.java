@@ -53,7 +53,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private float cameraZ = 0f;
     private float cameraYaw = 0f;
     private final float cameraPitch = 0.82f;
-    private float cameraDistance = 318f;
+    private float cameraDistance = 430f;
 
     private float downX;
     private float downY;
@@ -94,7 +94,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         width = Math.max(1, w);
         height = Math.max(1, h);
         GLES20.glViewport(0, 0, width, height);
-        Matrix.perspectiveM(projection, 0, 42f, (float)width / (float)height, 0.2f, 900f);
+        Matrix.perspectiveM(projection, 0, 42f, (float)width / (float)height, 0.2f, 1400f);
     }
 
     @Override
@@ -145,27 +145,27 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             for (int cx = 0; cx < MapGeography.CHUNKS_X; cx++) {
                 int cellX0 = cx * MapGeography.CHUNK_CELLS_X;
                 int cellZ0 = cz * MapGeography.CHUNK_CELLS_Z;
-                FloatBuilder vertices = new FloatBuilder(18000);
+                FloatBuilder vertices = new FloatBuilder(24000);
                 appendTerrainChunk(vertices, cellX0, cellZ0);
                 appendNaturalDecoration(vertices, cx, cz, cellX0, cellZ0);
 
                 float centerX = -HALF_WIDTH + (cx + 0.5f) * chunkWidth;
                 float centerZ = -HALF_DEPTH + (cz + 0.5f) * chunkDepth;
                 chunks[chunkIndex++] = new Chunk(
-                    upload(vertices), centerX, 4.2f, centerZ,
-                    (float)Math.sqrt(chunkWidth * chunkWidth + chunkDepth * chunkDepth) * 0.62f + 25f
+                    upload(vertices), centerX, 7f, centerZ,
+                    (float)Math.sqrt(chunkWidth * chunkWidth + chunkDepth * chunkDepth) * 0.62f + 36f
                 );
             }
         }
 
-        FloatBuilder banks = new FloatBuilder(12000);
-        FloatBuilder water = new FloatBuilder(10000);
-        appendRiver(banks, water, MapGeography.mainRiverCenterline(),
+        // Shore colour is part of the terrain itself. No overlapping bank ribbons are drawn.
+        FloatBuilder water = new FloatBuilder(16000);
+        appendRiver(water, MapGeography.mainRiverCenterline(),
             MapGeography.MAIN_RIVER_HALF_WIDTH, 0);
-        appendRiver(banks, water, MapGeography.tributaryCenterline(),
+        appendRiver(water, MapGeography.tributaryCenterline(),
             MapGeography.TRIBUTARY_HALF_WIDTH, 1);
-        appendLakes(banks, water);
-        bankMesh = upload(banks);
+        appendLakes(water);
+        bankMesh = null;
         waterMesh = upload(water);
     }
 
@@ -236,7 +236,11 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
                 break;
             case FOREST: r = 0.25f; g = 0.37f; b = 0.23f; break;
             case SWAMP: r = 0.29f; g = 0.38f; b = 0.27f; break;
-            case RIVERBANK: r = 0.58f; g = 0.51f; b = 0.37f; break;
+            case RIVERBANK:
+                float shoreDistance = MapGeography.distanceToWater(x, z);
+                if (shoreDistance < 2.2f) { r = 0.57f; g = 0.49f; b = 0.34f; }
+                else { r = 0.39f; g = 0.48f; b = 0.30f; }
+                break;
             default: r = 0.39f; g = 0.52f; b = 0.30f; break;
         }
         float broadVariation = 0.985f
@@ -261,53 +265,53 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         Random random = new Random(MapGeography.SEED ^ (chunkX * 73856093) ^ (chunkZ * 19349663));
 
         int treeCount = 0;
-        for (int attempt = 0; attempt < 520 && treeCount < 25; attempt++) {
+        for (int attempt = 0; attempt < 2400 && treeCount < 96; attempt++) {
             float x = minX + random.nextFloat() * (maxX - minX);
             float z = minZ + random.nextFloat() * (maxZ - minZ);
             if (MapGeography.biomeAt(x, z) != BiomeMap.Biome.FOREST || MapGeography.isWater(x, z)) continue;
-            if (MapGeography.distanceToWater(x, z) < 6.5f) continue;
-            float size = 0.78f + random.nextFloat() * 0.62f;
+            if (MapGeography.distanceToWater(x, z) < 4.5f) continue;
+            float size = 0.86f + random.nextFloat() * 0.72f;
             appendTree(out, x, MapGeography.terrainHeight(x, z), z, size, random);
             treeCount++;
         }
 
         int bushCount = 0;
-        for (int attempt = 0; attempt < 270 && bushCount < 13; attempt++) {
+        for (int attempt = 0; attempt < 1100 && bushCount < 54; attempt++) {
             float x = minX + random.nextFloat() * (maxX - minX);
             float z = minZ + random.nextFloat() * (maxZ - minZ);
             BiomeMap.Biome biome = MapGeography.biomeAt(x, z);
             if (MapGeography.isWater(x, z)) continue;
             if (biome != BiomeMap.Biome.FOREST && biome != BiomeMap.Biome.SWAMP) continue;
             appendBush(out, x, MapGeography.terrainHeight(x, z), z,
-                0.65f + random.nextFloat() * 0.65f, random);
+                0.72f + random.nextFloat() * 0.72f, random);
             bushCount++;
         }
 
         int rockCount = 0;
-        for (int attempt = 0; attempt < 220 && rockCount < 11; attempt++) {
+        for (int attempt = 0; attempt < 620 && rockCount < 24; attempt++) {
             float x = minX + random.nextFloat() * (maxX - minX);
             float z = minZ + random.nextFloat() * (maxZ - minZ);
             if (MapGeography.biomeAt(x, z) != BiomeMap.Biome.MOUNTAINS || MapGeography.isWater(x, z)) continue;
             appendRock(out, x, MapGeography.terrainHeight(x, z), z,
-                0.48f + random.nextFloat() * 1.15f, random);
+                0.55f + random.nextFloat() * 1.30f, random);
             rockCount++;
         }
 
         int flowerCount = 0;
         int grassCount = 0;
-        for (int attempt = 0; attempt < 300 && (flowerCount < 13 || grassCount < 34); attempt++) {
+        for (int attempt = 0; attempt < 560 && (flowerCount < 24 || grassCount < 42); attempt++) {
             float x = minX + random.nextFloat() * (maxX - minX);
             float z = minZ + random.nextFloat() * (maxZ - minZ);
             BiomeMap.Biome biome = MapGeography.biomeAt(x, z);
             if (MapGeography.isWater(x, z) || biome == BiomeMap.Biome.MOUNTAINS) continue;
             float base = MapGeography.terrainHeight(x, z);
             if ((biome == BiomeMap.Biome.PLAINS || biome == BiomeMap.Biome.RIVERBANK)
-                && grassCount < 34 && MapGeography.distanceToWater(x, z) > 5f) {
+                && grassCount < 42 && MapGeography.distanceToWater(x, z) > 4f) {
                 appendGrassClump(out, x, base, z, random);
                 grassCount++;
             }
             if ((biome == BiomeMap.Biome.PLAINS || biome == BiomeMap.Biome.RIVERBANK
-                || biome == BiomeMap.Biome.SWAMP) && flowerCount < 13) {
+                || biome == BiomeMap.Biome.SWAMP) && flowerCount < 24) {
                 appendFlower(out, x, base, z, random);
                 flowerCount++;
             }
@@ -465,8 +469,9 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             nx, ny, nz, color);
     }
 
-    private void appendRiver(FloatBuilder banks, FloatBuilder water, float[][] line,
+    private void appendRiver(FloatBuilder water, float[][] line,
                              float halfWidth, int riverId) {
+        int riverColor = riverId == 0 ? 0xff397fa5 : 0xff428cac;
         for (int i = 0; i < line.length - 1; i++) {
             float[] p0 = line[Math.max(0, i - 1)];
             float[] p1 = line[i];
@@ -482,55 +487,32 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             float t1 = (i + 1) / (float)(line.length - 1);
             float width0 = halfWidth * (riverId == 0 ? 1f : 1f + 0.33f * t0 * t0);
             float width1 = halfWidth * (riverId == 0 ? 1f : 1f + 0.33f * t1 * t1);
+            float y0 = MapGeography.riverSurfaceHeight(riverId, t0);
+            float y1 = MapGeography.riverSurfaceHeight(riverId, t1);
+
             appendWaterQuad(water,
                 p1[0] + nx * width0, p1[1] + nz * width0,
                 p1[0] - nx * width0, p1[1] - nz * width0,
                 p2[0] - nx * width1, p2[1] - nz * width1,
                 p2[0] + nx * width1, p2[1] + nz * width1,
-                i % 3 == 0 ? 0xff347fa1 : 0xff3c8cae);
-
-            float outer0 = width0 + 2.3f;
-            float outer1 = width1 + 2.3f;
-            appendBankQuad(banks, p1, p2, nx, nz, width0, width1, outer0, outer1, 1f);
-            appendBankQuad(banks, p1, p2, nx, nz, width0, width1, outer0, outer1, -1f);
+                y0, y1, riverColor);
         }
-    }
-
-    private void appendBankQuad(FloatBuilder out, float[] p0, float[] p1,
-                                float nx, float nz, float inner0, float inner1,
-                                float outer0, float outer1, float side) {
-        float ix0 = p0[0] + nx * inner0 * side;
-        float iz0 = p0[1] + nz * inner0 * side;
-        float ix1 = p1[0] + nx * inner1 * side;
-        float iz1 = p1[1] + nz * inner1 * side;
-        float ox0 = p0[0] + nx * outer0 * side;
-        float oz0 = p0[1] + nz * outer0 * side;
-        float ox1 = p1[0] + nx * outer1 * side;
-        float oz1 = p1[1] + nz * outer1 * side;
-
-        float iy0 = MapGeography.WATER_SURFACE_HEIGHT + 0.08f;
-        float iy1 = iy0;
-        float oy0 = Math.max(-1.10f, MapGeography.terrainHeight(ox0, oz0) + 0.12f);
-        float oy1 = Math.max(-1.10f, MapGeography.terrainHeight(ox1, oz1) + 0.12f);
-        int color = 0xffb8a274;
-        out.triangle(ix0, iy0, iz0, ox0, oy0, oz0, ox1, oy1, oz1, color);
-        out.triangle(ix0, iy0, iz0, ox1, oy1, oz1, ix1, iy1, iz1, color);
     }
 
     private void appendWaterQuad(FloatBuilder out,
                                  float ax, float az, float bx, float bz,
-                                 float cx, float cz, float dx, float dz, int color) {
-        float y = MapGeography.WATER_SURFACE_HEIGHT;
-        out.flatTriangle(ax, y, az, bx, y, bz, cx, y, cz, color);
-        out.flatTriangle(ax, y, az, cx, y, cz, dx, y, dz, color);
+                                 float cx, float cz, float dx, float dz,
+                                 float y0, float y1, int color) {
+        out.triangle(ax, y0, az, bx, y0, bz, cx, y1, cz, color);
+        out.triangle(ax, y0, az, cx, y1, cz, dx, y1, dz, color);
     }
 
-    private void appendLakes(FloatBuilder banks, FloatBuilder water) {
+    private void appendLakes(FloatBuilder water) {
         float[][] lakes = MapGeography.lakes();
         for (int lakeIndex = 0; lakeIndex < lakes.length; lakeIndex++) {
             float[] lake = lakes[lakeIndex];
             float cx = lake[0], cz = lake[1], rx = lake[2] * 0.94f, rz = lake[3] * 0.94f;
-            int segments = 56;
+            int segments = 64;
             for (int i = 0; i < segments; i++) {
                 double a0 = Math.PI * 2.0 * i / segments;
                 double a1 = Math.PI * 2.0 * (i + 1) / segments;
@@ -538,16 +520,6 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
                 float c1 = (float)Math.cos(a1), s1 = (float)Math.sin(a1);
                 float in0x = cx + c0 * rx, in0z = cz + s0 * rz;
                 float in1x = cx + c1 * rx, in1z = cz + s1 * rz;
-                float out0x = cx + c0 * (rx + 2.5f), out0z = cz + s0 * (rz + 2.5f);
-                float out1x = cx + c1 * (rx + 2.5f), out1z = cz + s1 * (rz + 2.5f);
-                float innerY = MapGeography.WATER_SURFACE_HEIGHT + 0.08f;
-                float outerY0 = Math.max(-1.1f, MapGeography.terrainHeight(out0x, out0z) + 0.12f);
-                float outerY1 = Math.max(-1.1f, MapGeography.terrainHeight(out1x, out1z) + 0.12f);
-                banks.triangle(in0x, innerY, in0z, out0x, outerY0, out0z,
-                    out1x, outerY1, out1z, 0xffb7a374);
-                banks.triangle(in0x, innerY, in0z, out1x, outerY1, out1z,
-                    in1x, innerY, in1z, 0xffb7a374);
-
                 water.flatTriangle(cx, MapGeography.WATER_SURFACE_HEIGHT, cz,
                     in0x, MapGeography.WATER_SURFACE_HEIGHT, in0z,
                     in1x, MapGeography.WATER_SURFACE_HEIGHT, in1z,
@@ -793,7 +765,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
                     float nextAngle = pointerAngle(event);
                     if (pinchDistance > 0f && nextDistance > 0f) {
                         cameraDistance *= pinchDistance / nextDistance;
-                        cameraDistance = Math.max(62f, Math.min(540f, cameraDistance));
+                        cameraDistance = Math.max(62f, Math.min(980f, cameraDistance));
                     }
                     float delta = nextAngle - twoFingerAngle;
                     while (delta > Math.PI) delta -= (float)(Math.PI * 2.0);
