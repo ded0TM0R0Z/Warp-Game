@@ -45,6 +45,7 @@ public final class ResidentSimulationCore {
     public void addResident(ResidentProfile resident) {
         if (resident == null) throw new IllegalArgumentException("resident is required");
         if (residentIndex.containsKey(resident.id())) throw new IllegalArgumentException("duplicate resident id");
+        if (population() >= MAX_POPULATION) throw new IllegalStateException("resident population cap reached");
         residents.add(resident);
         residentIndex.put(resident.id(), resident);
         nextResidentId = Math.max(nextResidentId, resident.id() + 1L);
