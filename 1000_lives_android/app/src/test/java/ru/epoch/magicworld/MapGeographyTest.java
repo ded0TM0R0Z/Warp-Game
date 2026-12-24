@@ -1,0 +1,124 @@
+package ru.epoch.magicworld;
+
+import org.junit.Test;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+public class MapGeographyTest {
+    @Test
+    public void mapFitsACompactChunkGrid() {
+        assertTrue(MapGeography.MAP_WIDTH <= 400f);
+        assertTrue(MapGeography.MAP_DEPTH <= 230f);
+        assertEquals(8, MapGeography.CHUNKS_X);
+        assertEquals(6, MapGeography.CHUNKS_Z);
+        assertTrue(MapGeography.GRID_CELLS_X * MapGeography.GRID_CELLS_Z <= 10000);
+    }
+
+    @Test
+    public void mainRiverDoesNotCrossItself() {
+        assertEquals(0, countSelfIntersections(MapGeography.mainRiverCenterline()));
+    }
+
+    @Test
+    public void tributaryDoesNotCrossItselfOrMainRiver() {
+        float[][] main = MapGeography.mainRiverCenterline();
+        float[][] tributary = MapGeography.tributaryCenterline();
+        assertEquals(0, countSelfIntersections(tributary));
+        for (int i = 0; i < tributary.length - 1; i++) {
+            assertTrue("tributary approaches the main river before its mouth",
+                distanceToPolyline(tributary[i], main) > 1.8f);
+        }
+        float[] mouth = tributary[tributary.length - 1];
+        assertTrue("tributary must meet the main river at its final point",
+            distanceToPolyline(mouth, main) < 0.02f);
+    }
+
+    @Test
+    public void lakesStayClearOfTheRiverNetwork() {
+        for (float[] lake : MapGeography.lakes()) {
+            float[] center = {lake[0], lake[1]};
+            assertTrue(distanceToPolyline(center, MapGeography.mainRiverCenterline()) > lake[2] + 8f);
+            assertTrue(distanceToPolyline(center, MapGeography.tributaryCenterline()) > lake[2] + 8f);
+        }
+    }
+
+    @Test
+    public void terrainHasRealReliefWithoutExtremeSpikes() {
+        float min = Float.MAX_VALUE;
+        float max = -Float.MAX_VALUE;
+        for (int z = 0; z <= 36; z++) {
+            for (int x = 0; x <= 64; x++) {
+                float wx = -MapGeography.MAP_WIDTH * 0.5f + MapGeography.MAP_WIDTH * x / 64f;
+                float wz = -MapGeography.MAP_DEPTH * 0.5f + MapGeography.MAP_DEPTH * z / 36f;
+                float h = MapGeography.terrainHeight(wx, wz);
+                min = Math.min(min, h);
+                max = Math.max(max, h);
+            }
+        }
+        assertTrue(max - min > 9f);
+        assertTrue(max < 28f);
+        assertTrue(min > -8f);
+    }
+
+    @Test
+    public void worldContainsForestsMeadowsWetlandsAndRockyGround() {
+        int forests = 0;
+        int plains = 0;
+        int swamps = 0;
+        int mountains = 0;
+        int samples = 0;
+        for (int z = 0; z <= 36; z++) {
+            for (int x = 0; x <= 64; x++) {
+                float wx = -MapGeography.MAP_WIDTH * 0.5f + MapGeography.MAP_WIDTH * x / 64f;
+                float wz = -MapGeography.MAP_DEPTH * 0.5f + MapGeography.MAP_DEPTH * z / 36f;
+                BiomeMap.Biome biome = MapGeography.biomeAt(wx, wz);
+                if (biome == BiomeMap.Biome.FOREST) forests++;
+                if (biome == BiomeMap.Biome.PLAINS) plains++;
+                if (biome == BiomeMap.Biome.SWAMP) swamps++;
+                if (biome == BiomeMap.Biome.MOUNTAINS) mountains++;
+                samples++;
+            }
+        }
+        assertTrue(forests > samples / 12);
+        assertTrue(plains > samples / 10);
+        assertTrue(swamps > 0);
+        assertTrue(mountains > 0);
+    }
+
+    private static int countSelfIntersections(float[][] line) {
+        int count = 0;
+        for (int i = 0; i < line.length - 1; i++) {
+            for (int j = i + 2; j < line.length - 1; j++) {
+                if (segmentsProperlyIntersect(line[i], line[i + 1], line[j], line[j + 1])) count++;
+            }
+        }
+        return count;
+    }
+
+    private static float distanceToPolyline(float[] point, float[][] line) {
+        float best = Float.MAX_VALUE;
+        for (int i = 0; i < line.length - 1; i++) {
+            float ax = line[i][0], az = line[i][1];
+            float dx = line[i + 1][0] - ax, dz = line[i + 1][1] - az;
+            float length2 = dx * dx + dz * dz;
+            float t = length2 <= 0.0001f ? 0f : Math.max(0f, Math.min(1f,
+                ((point[0] - ax) * dx + (point[1] - az) * dz) / length2));
+            float ex = point[0] - (ax + dx * t);
+            float ez = point[1] - (az + dz * t);
+            best = Math.min(best, (float)Math.sqrt(ex * ex + ez * ez));
+        }
+        return best;
+    }
+
+    private static boolean segmentsProperlyIntersect(float[] a, float[] b, float[] c, float[] d) {
+        float o1 = cross(a, b, c);
+        float o2 = cross(a, b, d);
+        float o3 = cross(c, d, a);
+        float o4 = cross(c, d, b);
+        return o1 * o2 < -0.0001f && o3 * o4 < -0.0001f;
+    }
+
+    private static float cross(float[] a, float[] b, float[] c) {
+        return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    }
+}
