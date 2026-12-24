@@ -71,7 +71,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private volatile boolean paused = false;
     private volatile int speed = 1;
     private long day = 1L;
-    private int population = 1000;
+    private int population = 100;
     private int selected = -1;
     private float dayProgress = 0f;
     private float cameraX = 0f;
@@ -204,9 +204,12 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     }
 
     private float terrainHeight(float x, float z) {
-        return 0.22f * (float)Math.sin(x * 0.075f) * (float)Math.cos(z * 0.085f)
+        float naturalRelief = 0.22f * (float)Math.sin(x * 0.075f) * (float)Math.cos(z * 0.085f)
             + 0.13f * (float)Math.sin((x + z) * 0.13f)
             + 0.09f * (float)Math.cos(z * 0.19f - x * 0.035f);
+        // Flatten the riverbed so the water ribbon stays visible above the terrain.
+        float riverFade = Math.min(1f, Math.abs(z - riverCenterZ(x)) / 4.5f);
+        return naturalRelief * riverFade;
     }
 
     private void chooseTarget(Agent a) {
@@ -328,8 +331,8 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
 
         // A winding river cuts through the whole territory.
         float[][] river = {
-            {-59f,-19f},{-43f,-13f},{-26f,-8f},{-9f,-2f},
-            {8f,1f},{25f,7f},{42f,11f},{59f,16f}
+            {-59f,-17f},{-43f,-11f},{-26f,-6f},{-9f,-2f},
+            {8f,2f},{25f,6f},{42f,11f},{59f,17f}
         };
         for (int i = 0; i < river.length - 1; i++) {
             drawStrip(river[i][0], river[i][1], river[i+1][0], river[i+1][1],
