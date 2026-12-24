@@ -333,13 +333,20 @@ final class WildlifePredatorSimulation {
                 steerX += cohesionX / cohesionLength * 0.12f;
                 steerZ += cohesionZ / cohesionLength * 0.12f;
             }
-            steerX += separationX * 0.75f;
-            steerZ += separationZ * 0.75f;
+            steerX += separationX * 1.6f;
+            steerZ += separationZ * 1.6f;
         }
         float steerLength = (float)Math.sqrt(steerX * steerX + steerZ * steerZ);
         if (steerLength < 0.12f) {
-            steerX = dx / length;
-            steerZ = dz / length;
+            float separationLength = (float)Math.sqrt(
+                separationX * separationX + separationZ * separationZ);
+            if (separationLength > 0.2f) {
+                steerX = separationX / separationLength;
+                steerZ = separationZ / separationLength;
+            } else {
+                steerX = dx / length;
+                steerZ = dz / length;
+            }
             steerLength = 1f;
         } else {
             steerX /= steerLength;
