@@ -432,10 +432,17 @@ final class WildlifeSimulation {
             + cohesionX + alignmentX + separationX * 0.82f;
         float steerZ = targetDz / targetDistance
             + cohesionZ + alignmentZ + separationZ * 0.82f;
-        float steerLength = Math.max(0.0001f, (float)Math.sqrt(
-            steerX * steerX + steerZ * steerZ));
-        steerX /= steerLength;
-        steerZ /= steerLength;
+        float steerLength = (float)Math.sqrt(steerX * steerX + steerZ * steerZ);
+        // Flocking forces can mathematically cancel the goal vector. Dividing a near-zero
+        // vector by an arbitrary epsilon produces microscopic steps and apparent freezing.
+        if (steerLength < 0.12f) {
+            steerX = targetDx / targetDistance;
+            steerZ = targetDz / targetDistance;
+            steerLength = 1f;
+        } else {
+            steerX /= steerLength;
+            steerZ /= steerLength;
+        }
 
         float speed = animal.walkSpeed * (animal.state == ALERT ? 1.45f : 1f);
         float previousX = animal.x;
