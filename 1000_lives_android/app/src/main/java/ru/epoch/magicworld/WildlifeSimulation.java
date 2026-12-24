@@ -407,8 +407,20 @@ final class WildlifeSimulation {
                 herdNeighbors++;
             }
 
-            if (other.alive && distanceSquared < 3.8f * 3.8f && distanceSquared > 0.0001f) {
-                float distance = (float)Math.sqrt(distanceSquared);
+            if (other.alive && distanceSquared < 3.8f * 3.8f) {
+                float distance;
+                if (distanceSquared <= 0.0001f) {
+                    long pairHash = animal.id * 0x9e3779b97f4a7c15L
+                        ^ other.id * 0xbf58476d1ce4e5b9L;
+                    float angle = (float)((pairHash >>> 11) * 0x1.0p-53
+                        * Math.PI * 2.0);
+                    float side = animal.id < other.id ? 1f : -1f;
+                    dx = (float)Math.cos(angle) * side;
+                    dz = (float)Math.sin(angle) * side;
+                    distance = 1f;
+                } else {
+                    distance = (float)Math.sqrt(distanceSquared);
+                }
                 float strength = (3.8f - distance) / 3.8f;
                 separationX -= dx / distance * strength;
                 separationZ -= dz / distance * strength;
