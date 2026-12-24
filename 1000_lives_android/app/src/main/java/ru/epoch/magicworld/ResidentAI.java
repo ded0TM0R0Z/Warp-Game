@@ -6,12 +6,13 @@ package ru.epoch.magicworld;
  */
 final class ResidentAI {
     enum Goal {
-        DRINK, EAT, FIND_FOOD, REST, SOCIALIZE, MINE, STUDY, PATROL, EXPLORE
+        DRINK, EAT, FIND_FOOD, REST, SOCIALIZE, MINE, STUDY, PATROL, CHILD_PLAY, EXPLORE
     }
 
     private ResidentAI() { }
 
     static Goal chooseGoal(
+        int age,
         float hunger,
         float thirst,
         float fatigue,
@@ -44,6 +45,15 @@ final class ResidentAI {
                 bestScore = score;
                 bestGoal = Goal.EAT;
             }
+        }
+
+        if (age < 12) {
+            float score = 31f + clamp01(sociability) * 7f;
+            if (score > bestScore) {
+                bestScore = score;
+                bestGoal = Goal.CHILD_PLAY;
+            }
+            return bestGoal;
         }
 
         boolean gatherer = "Собиратель".equals(job);
@@ -117,6 +127,15 @@ final class ResidentAI {
         return safeDistance * 1.2f + safeCrowd * 32f
             - safeAmount * 2.5f - safeTrait * 10f
             + (recentlyFailed ? 180f : 0f);
+    }
+
+    static boolean isFoodGoalActive(String state) {
+        return "Идёт за пищей".equals(state) || "Ищет пищу".equals(state)
+            || "Собирает".equals(state) || "Ест".equals(state);
+    }
+
+    static boolean shouldReplan(float decisionTimer, boolean actionActive) {
+        return decisionTimer <= 0f && !actionActive;
     }
 
     private static float clamp01(float value) {
