@@ -637,7 +637,8 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     }
 
     private void appendSpruce(FloatBuilder out, float x, float base, float z, float size, Random random) {
-        float h = (7.4f + random.nextFloat() * 3f) * size, trunk = h * 0.90f;
+        float h = TreeSpecies.heightFor(TreeSpecies.SPRUCE, random.nextFloat()) * size;
+        float trunk = h * 0.76f;
         int bark = random.nextBoolean() ? 0xff62482f : 0xff76583a;
         int low = random.nextBoolean() ? 0xff244b31 : 0xff2d5937;
         int mid = random.nextBoolean() ? 0xff2f6039 : 0xff386c40;
