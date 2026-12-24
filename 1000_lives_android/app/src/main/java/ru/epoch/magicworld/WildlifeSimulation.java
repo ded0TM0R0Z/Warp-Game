@@ -14,7 +14,6 @@ final class WildlifeSimulation {
     static final int GRAZING = 1;
     static final int RESTING = 2;
     static final int ALERT = 3;
-    private static final float ADULT_AGE_SECONDS = 90f;
     private static final float OLD_AGE_SECONDS = 2400f;
     private static final float STARVATION_THRESHOLD = 8f;
     private static final float[] SPECIES_SPEED = {1.12f, 0.94f, 0.76f, 1.04f};
