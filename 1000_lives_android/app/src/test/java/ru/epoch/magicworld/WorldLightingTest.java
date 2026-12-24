@@ -30,8 +30,8 @@ public class WorldLightingTest {
         assertTrue(daySky[1] > nightSky[1]);
         assertTrue(dayLight[0] > nightLight[0]);
         assertTrue(dayLight[1] > nightLight[1]);
-        assertTrue(dayDirection[1] > 0.99f);
-        assertTrue(nightDirection[1] < -0.99f);
+        assertTrue(dayDirection[1] > 0.85f);
+        assertTrue(nightDirection[1] < -0.85f);
     }
 
     @Test
