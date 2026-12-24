@@ -1,5 +1,7 @@
 package ru.epoch.magicworld.rpg;
 
+import ru.epoch.magicworld.ResidentProfile;
+
 /**
  * Independent RPG state owned by one simulated resident.
  * It deliberately excludes world-save integration until the world-save system is enabled.
@@ -15,7 +17,7 @@ public final class ResidentRpgProfile {
         0.25, 20, 1, 0, 0, 0, 0);
 
     public ResidentRpgProfile(String ownerId, float sociability, float diligence,
-                              float curiosity, float courage, Object profession) {
+                              float curiosity, float courage, ResidentProfile.Profession profession) {
         if (ownerId == null || ownerId.trim().isEmpty())
             throw new IllegalArgumentException("A resident owner ID is required");
         this.ownerId = ownerId;
@@ -35,6 +37,15 @@ public final class ResidentRpgProfile {
         int wisdom = Math.max(1, insight / 2 + social / 3);
         int dexterity = Math.max(1, work / 3 + insight / 3);
         int charisma = Math.max(1, social / 2 + courageValue / 4);
+        if (profession == ResidentProfile.Profession.GUARD) endurance += 2;
+        else if (profession == ResidentProfile.Profession.HUNTER) dexterity += 2;
+        else if (profession == ResidentProfile.Profession.CRAFTSMAN
+                || profession == ResidentProfile.Profession.BUILDER
+                || profession == ResidentProfile.Profession.WOODCUTTER) strength += 2;
+        else if (profession == ResidentProfile.Profession.SCHOLAR) {
+            intelligence += 2; wisdom += 2;
+        } else if (profession == ResidentProfile.Profession.FARMER
+                || profession == ResidentProfile.Profession.GATHERER) dexterity += 1;
         character.restoreProgress(1, 0, 0, strength, intelligence, 0, wisdom,
             dexterity, 0, endurance, charisma,
             100 + endurance * 12 + strength * 2,
