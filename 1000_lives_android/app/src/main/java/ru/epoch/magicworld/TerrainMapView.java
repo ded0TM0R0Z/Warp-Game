@@ -65,6 +65,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private final float[] animalNormalRotation = new float[16];
 
     private int program;
+    private int boundArrayBuffer;
     private int positionAttribute;
     private int normalAttribute;
     private int colorAttribute;
@@ -225,6 +226,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         drawWildlife(realtimeNowMs);
 
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
+        boundArrayBuffer = 0;
         GLES20.glDisableVertexAttribArray(positionAttribute);
         GLES20.glDisableVertexAttribArray(normalAttribute);
         GLES20.glDisableVertexAttribArray(colorAttribute);
@@ -1160,14 +1162,19 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         GLES20.glGenBuffers(1, ids, 0);
         if (ids[0] == 0) return null;
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, ids[0]);
+        boundArrayBuffer = ids[0];
         GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, floatCount * 4, buffer, GLES20.GL_STATIC_DRAW);
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
+        boundArrayBuffer = 0;
         return new GpuMesh(ids[0], floatCount / FLOATS_PER_VERTEX);
     }
 
     private void drawMesh(GpuMesh mesh) {
         if (mesh == null || mesh.vertexBuffer == 0 || mesh.vertexCount <= 0) return;
-        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, mesh.vertexBuffer);
+        if (boundArrayBuffer != mesh.vertexBuffer) {
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, mesh.vertexBuffer);
+            boundArrayBuffer = mesh.vertexBuffer;
+        }
         GLES20.glVertexAttribPointer(positionAttribute, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, 0);
         GLES20.glVertexAttribPointer(normalAttribute, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, 12);
         GLES20.glVertexAttribPointer(colorAttribute, 4, GLES20.GL_FLOAT, false, STRIDE_BYTES, 24);
