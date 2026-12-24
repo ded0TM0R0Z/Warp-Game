@@ -22,7 +22,13 @@ public class WildlifePredatorSimulationTest {
         for (int size : packSizes) assertEquals(2, size);
 
         wildlife.update(1_000L);
-        for (long time = 1_180L; time <= 61_000L; time += 180L) {
+        wildlife.update(1_180L);
+        boolean hunting = false;
+        for (int i = 0; i < wildlife.predatorCount(); i++) {
+            if (wildlife.predatorIsHunting(i)) hunting = true;
+        }
+        assertTrue("hungry predators should acquire nearby prey targets", hunting);
+        for (long time = 1_360L; time <= 61_000L; time += 180L) {
             wildlife.update(time);
         }
         for (int i = 0; i < wildlife.predatorCount(); i++) {
