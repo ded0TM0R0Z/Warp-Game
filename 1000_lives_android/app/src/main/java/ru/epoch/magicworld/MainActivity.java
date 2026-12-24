@@ -534,6 +534,7 @@ public final class MainActivity extends Activity {
         if (menuDock != null) menuDock.setVisibility(View.GONE);
         if (deathOverlay != null) deathOverlay.setVisibility(View.VISIBLE);
         showProgressionMessage("");
+        savePlayerProfile();
     }
 
     private void respawnPlayer() {
