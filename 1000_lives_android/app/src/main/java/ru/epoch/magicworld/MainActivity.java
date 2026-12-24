@@ -621,7 +621,8 @@ public final class MainActivity extends Activity {
         if (firstPersonHandsView != null) firstPersonHandsView.playAction();
         AttributeTrainingZones.Zone zone = AttributeTrainingZones.at(
             mapView.getPlayerX(), mapView.getPlayerZ());
-        PlayerProgressionSystem.Update update = progressionSystem.recordPhysicalHit(playerProfile, zone);
+        PlayerProgressionSystem.Update update = progressionSystem.recordPhysicalHit(
+            playerProfile, zone, SystemClock.elapsedRealtime());
         showProgressionMessage(update.message);
         if (update.changed && playerInfoPanel != null) playerInfoPanel.refreshContent();
     }
