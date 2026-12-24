@@ -1386,7 +1386,6 @@ private int bestFoodNode(Agent a) {
 
 
 
-    @Override
     private void addColoredVertex(ArrayList<Float> vertices, ArrayList<Float> colors,
                                   float x, float y, float z, int color) {
         vertices.add(x); vertices.add(y); vertices.add(z);
@@ -1612,6 +1611,7 @@ private int bestFoodNode(Agent a) {
         batchVertexCount+=mesh.vertexCount;
     }
 
+    @Override
     public void onSurfaceCreated(GL10 unused, EGLConfig config) {
         GLES20.glClearColor(0.055f, 0.075f, 0.085f, 1f);
         GLES20.glEnable(GLES20.GL_DEPTH_TEST);
