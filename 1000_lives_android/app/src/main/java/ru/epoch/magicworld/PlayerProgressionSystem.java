@@ -50,7 +50,7 @@ public final class PlayerProgressionSystem {
         }
 
         boolean changed = false;
-        String message = zoneLabel(zone, meditating);
+        String message = zoneLabel(zone, meditating, character.getWisdom());
 
         if (zone != null && zone.attribute == AttributeTrainingZones.Attribute.ENDURANCE) {
             enduranceProgressMs += elapsed;
@@ -145,7 +145,8 @@ public final class PlayerProgressionSystem {
         strengthHits = 0;
     }
 
-    private static String zoneLabel(AttributeTrainingZones.Zone zone, boolean meditating) {
+    private static String zoneLabel(AttributeTrainingZones.Zone zone, boolean meditating,
+                                    int currentWisdom) {
         if (meditating) return zone != null
             && zone.attribute == AttributeTrainingZones.Attribute.WISDOM
             ? "Медитация в месте силы: ускоренное развитие мудрости"
@@ -154,7 +155,7 @@ public final class PlayerProgressionSystem {
         switch (zone.attribute) {
             case STRENGTH: return zone.name + ": выполняйте удары для развития силы";
             case ENDURANCE: return zone.name + ": выносливость тренируется автоматически";
-            case WISDOM: return zone.canTrain(0)
+            case WISDOM: return zone.canTrain(currentWisdom)
                 ? zone.name + ": начните медитацию для развития мудрости"
                 : zone.name + ": требуется мудрость " + zone.requiredAttribute;
             default: return zone.name;
