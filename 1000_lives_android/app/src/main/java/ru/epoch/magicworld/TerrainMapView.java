@@ -49,8 +49,8 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private Chunk[] chunks;
     private GpuMesh bankMesh;
     private GpuMesh waterMesh;
-    private final GpuMesh[] animalMeshes = new GpuMesh[ANIMAL_MODEL_COUNT];
     private static final int ANIMAL_MODEL_COUNT = 4;
+    private final GpuMesh[] animalMeshes = new GpuMesh[ANIMAL_MODEL_COUNT];
     private WildlifeSimulation wildlife;
     private float[] animalLastX;
     private float[] animalLastZ;
