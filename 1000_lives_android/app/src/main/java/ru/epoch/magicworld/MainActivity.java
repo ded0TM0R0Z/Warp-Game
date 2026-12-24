@@ -12,35 +12,30 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.GridLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 public class MainActivity extends Activity implements WorldView.Listener {
     private WorldView world;
-    private TextView statsView;
-    private TextView eventView;
     private TextView selectedView;
-    private TextView hintView;
     private Button pauseButton;
-    private Button inventoryButton;
     private Button speedButton;
-    private Button statsToggle;
-    private Button eventToggle;
     private Button selectedToggle;
+    private Button infoButton;
+    private Button worldMenuButton;
     private boolean profileWasSelected = false;
+    private int selectedResidentId = -1;
+    private String latestEvent = "Сто жителей начинают жизнь в нетронутом мире.";
+    private long currentDay = 1L;
+    private int currentPopulation = 100;
 
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        getWindow().getDecorView().setSystemUiVisibility(
-            View.SYSTEM_UI_FLAG_FULLSCREEN |
-            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
-            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY |
-            View.SYSTEM_UI_FLAG_LAYOUT_STABLE |
-            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION |
-            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-        );
+        applyImmersiveMode();
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.rgb(13, 19, 25));
@@ -52,79 +47,80 @@ public class MainActivity extends Activity implements WorldView.Listener {
             FrameLayout.LayoutParams.MATCH_PARENT
         ));
 
-        statsView = panelText("1000 ЖИЗНЕЙ\nДень 1  •  Население: 100", 15, 12);
-        boolean compactUi = getResources().getDisplayMetrics().widthPixels /
-            getResources().getDisplayMetrics().density < 450f;
-        FrameLayout.LayoutParams statsParams = new FrameLayout.LayoutParams(
-            dp(compactUi ? 122 : 164), dp(40), Gravity.TOP | Gravity.START
-        );
-        statsParams.setMargins(dp(9), dp(10), 0, 0);
-        FrameLayout statsPanel = collapsiblePanel(statsView, "МИР", 110, true);
-        root.addView(statsPanel, statsParams);
-        statsToggle = (Button)statsPanel.getTag();
-
         LinearLayout controls = new LinearLayout(this);
         controls.setOrientation(LinearLayout.HORIZONTAL);
         controls.setGravity(Gravity.CENTER_VERTICAL);
-        inventoryButton = makeButton("Инвентарь");
         pauseButton = makeButton("Пауза");
-        speedButton = makeButton("Скорость ×1");
-        int inventoryWidth = compactUi ? 76 : 88;
-        int pauseWidth = compactUi ? 58 : 68;
-        int speedWidth = compactUi ? 76 : 88;
-        controls.addView(inventoryButton, new LinearLayout.LayoutParams(dp(inventoryWidth), dp(40)));
-        LinearLayout.LayoutParams pauseParams = new LinearLayout.LayoutParams(dp(pauseWidth), dp(40));
-        pauseParams.leftMargin = dp(4);
-        controls.addView(pauseButton, pauseParams);
-        LinearLayout.LayoutParams speedParams = new LinearLayout.LayoutParams(dp(speedWidth), dp(40));
-        speedParams.leftMargin = dp(4);
+        speedButton = makeButton("×1");
+        controls.addView(pauseButton, new LinearLayout.LayoutParams(dp(72), dp(40)));
+        LinearLayout.LayoutParams speedParams = new LinearLayout.LayoutParams(dp(58), dp(40));
+        speedParams.leftMargin = dp(5);
         controls.addView(speedButton, speedParams);
-
         FrameLayout.LayoutParams controlsParams = new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT, dp(42), Gravity.TOP | Gravity.END
         );
         controlsParams.setMargins(0, dp(10), dp(9), 0);
         root.addView(controls, controlsParams);
 
-        hintView = panelText("1 палец — перемещение  •  2 пальца — вращение и масштаб", 11, 10);
-        FrameLayout.LayoutParams hintParams = new FrameLayout.LayoutParams(
-            dp(370), dp(42), Gravity.TOP | Gravity.CENTER_HORIZONTAL
-        );
-        hintParams.setMargins(dp(8), dp(14), dp(8), dp(8));
-        hintView.setVisibility(View.GONE);
-
-        eventView = panelText("ЛЕТОПИСЬ\nСто жителей начинают жизнь в нетронутом мире.", 12, 12);
-        FrameLayout.LayoutParams eventParams = new FrameLayout.LayoutParams(
-            dp(164), dp(40), Gravity.BOTTOM | Gravity.START
-        );
-        eventParams.setMargins(dp(9), 0, 0, dp(10));
-        FrameLayout eventPanel = collapsiblePanel(eventView, "ЛЕТОПИСЬ", 136, true);
-        root.addView(eventPanel, eventParams);
-        eventToggle = (Button)eventPanel.getTag();
-
-        selectedView = panelText("НАБЛЮДЕНИЕ\nКоснись жителя, чтобы открыть профиль и его потребности.", 12, 10);
+        selectedView = panelText("НАБЛЮДЕНИЕ\nКоснись жителя, чтобы открыть его профиль.", 12);
+        LinearLayout selectedContent = new LinearLayout(this);
+        selectedContent.setOrientation(LinearLayout.VERTICAL);
+        selectedContent.addView(selectedView, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(100)));
+        infoButton = makeButton("Информация и инвентарь");
+        infoButton.setVisibility(View.GONE);
+        LinearLayout.LayoutParams infoParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(38));
+        infoParams.topMargin = dp(4);
+        selectedContent.addView(infoButton, infoParams);
+        FrameLayout selectedPanel = collapsiblePanel(selectedContent, "ЖИТЕЛЬ", 150, true);
         FrameLayout.LayoutParams selectedParams = new FrameLayout.LayoutParams(
-            dp(176), dp(40), Gravity.BOTTOM | Gravity.END
+            dp(190), dp(40), Gravity.BOTTOM | Gravity.END
         );
         selectedParams.setMargins(0, 0, dp(9), dp(10));
-        FrameLayout selectedPanel = collapsiblePanel(selectedView, "НАБЛЮДЕНИЕ", 205, true);
         root.addView(selectedPanel, selectedParams);
         selectedToggle = (Button)selectedPanel.getTag();
 
-        inventoryButton.setOnClickListener(v -> showInventoryMenu());
+        worldMenuButton = makeButton("≡");
+        worldMenuButton.setTextSize(22);
+        worldMenuButton.setPadding(0, 0, 0, 0);
+        GradientDrawable floating = new GradientDrawable();
+        floating.setShape(GradientDrawable.OVAL);
+        floating.setColor(Color.rgb(37, 57, 69));
+        floating.setStroke(dp(1), Color.rgb(115, 145, 159));
+        worldMenuButton.setBackground(floating);
+        FrameLayout.LayoutParams menuParams = new FrameLayout.LayoutParams(
+            dp(48), dp(48), Gravity.BOTTOM | Gravity.START
+        );
+        menuParams.setMargins(dp(10), 0, 0, dp(12));
+        root.addView(worldMenuButton, menuParams);
+
         pauseButton.setOnClickListener(v -> {
             world.togglePause();
             pauseButton.setText(world.isPaused() ? "Продолжить" : "Пауза");
         });
         speedButton.setOnClickListener(v -> {
             world.cycleSpeed();
-            speedButton.setText("Скорость x" + world.getSpeed());
+            speedButton.setText("×" + world.getSpeed());
         });
+        worldMenuButton.setOnClickListener(v -> showWorldMenu());
+        infoButton.setOnClickListener(v -> showResidentInfo(selectedResidentId));
 
         setContentView(root);
     }
 
-    private FrameLayout collapsiblePanel(TextView content, String title, int expandedHeight, boolean collapsed) {
+    private void applyImmersiveMode() {
+        getWindow().getDecorView().setSystemUiVisibility(
+            View.SYSTEM_UI_FLAG_FULLSCREEN |
+            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY |
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE |
+            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION |
+            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+        );
+    }
+
+    private FrameLayout collapsiblePanel(View content, String title, int expandedHeight, boolean collapsed) {
         FrameLayout panel = new FrameLayout(this);
         LinearLayout column = new LinearLayout(this);
         column.setOrientation(LinearLayout.VERTICAL);
@@ -137,9 +133,8 @@ public class MainActivity extends Activity implements WorldView.Listener {
         column.addView(toggle, new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(38)
         ));
-        content.setGravity(Gravity.TOP | Gravity.START);
         LinearLayout.LayoutParams bodyParams = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(Math.max(42, expandedHeight - 40))
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(Math.max(42, expandedHeight - 42))
         );
         bodyParams.topMargin = dp(3);
         column.addView(content, bodyParams);
@@ -158,14 +153,14 @@ public class MainActivity extends Activity implements WorldView.Listener {
         return panel;
     }
 
-    private TextView panelText(String text, int titleSize, int bodySize) {
+    private TextView panelText(String text, int bodySize) {
         TextView view = new TextView(this);
         view.setText(text);
         view.setTextColor(Color.rgb(232, 238, 242));
         view.setTextSize(bodySize);
         view.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
         view.setLineSpacing(dp(3), 1f);
-        view.setPadding(dp(14), dp(10), dp(14), dp(10));
+        view.setPadding(dp(12), dp(7), dp(12), dp(7));
         view.setGravity(Gravity.CENTER_VERTICAL);
         view.setBackground(panelBackground());
         return view;
@@ -187,7 +182,7 @@ public class MainActivity extends Activity implements WorldView.Listener {
 
     private GradientDrawable panelBackground() {
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.argb(232, 22, 32, 40));
+        bg.setColor(Color.argb(238, 22, 32, 40));
         bg.setCornerRadius(dp(13));
         bg.setStroke(dp(1), Color.rgb(57, 72, 82));
         return bg;
@@ -201,68 +196,183 @@ public class MainActivity extends Activity implements WorldView.Listener {
         return bg;
     }
 
+    private TextView sectionTitle(String text) {
+        TextView title = panelText(text, 13);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTextColor(Color.rgb(225, 190, 122));
+        return title;
+    }
+
     private int dp(float value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
-    private void showInventoryMenu() {
+    private void showWorldMenu() {
+        LinearLayout menu = new LinearLayout(this);
+        menu.setOrientation(LinearLayout.VERTICAL);
+        menu.setPadding(dp(14), dp(8), dp(14), dp(8));
+
+        TextView summary = panelText(
+            "День " + currentDay + "  •  Население " + currentPopulation, 13);
+        menu.addView(summary, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+
+        addMenuButton(menu, "Ресурсы мира", this::showWorldResources);
+        addMenuButton(menu, "Жители мира", this::showResidents);
+        addMenuButton(menu, "Летопись мира", this::showChronicle);
+        addMenuButton(menu, "Состояние мира", this::showWorldStatus);
+
+        new AlertDialog.Builder(this)
+            .setTitle("Мир")
+            .setView(menu)
+            .setNegativeButton("Закрыть", null)
+            .show();
+    }
+
+    private void addMenuButton(LinearLayout menu, String title, Runnable action) {
+        Button button = makeButton(title);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+        params.topMargin = dp(7);
+        menu.addView(button, params);
+        button.setOnClickListener(v -> action.run());
+    }
+
+    private void showWorldResources() {
         world.requestInventoryData((residentLabels, residentIds, resourceSummary) -> runOnUiThread(() -> {
             if (isFinishing()) return;
+            new AlertDialog.Builder(this)
+                .setTitle("Ресурсы мира")
+                .setMessage(resourceSummary)
+                .setPositiveButton("Закрыть", null)
+                .show();
+        }));
+    }
 
-            LinearLayout menu = new LinearLayout(this);
-            menu.setOrientation(LinearLayout.VERTICAL);
-            menu.setPadding(dp(18), dp(10), dp(18), dp(6));
-
-            Button residentsButton = makeButton("Жители мира  (" + residentLabels.length + ")");
-            Button resourcesButton = makeButton("Запасы ресурсов");
-            menu.addView(residentsButton, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
-            LinearLayout.LayoutParams resourcesParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
-            resourcesParams.topMargin = dp(8);
-            menu.addView(resourcesButton, resourcesParams);
-
-            AlertDialog inventoryDialog = new AlertDialog.Builder(this)
-                .setTitle("Инвентарь")
-                .setView(menu)
+    private void showResidents() {
+        world.requestInventoryData((residentLabels, residentIds, resourceSummary) -> runOnUiThread(() -> {
+            if (isFinishing()) return;
+            new AlertDialog.Builder(this)
+                .setTitle("Жители мира")
+                .setItems(residentLabels, (dialog, index) -> world.selectResident(residentIds[index]))
                 .setNegativeButton("Закрыть", null)
-                .create();
+                .show();
+        }));
+    }
 
-            residentsButton.setOnClickListener(v -> {
-                inventoryDialog.dismiss();
-                new AlertDialog.Builder(this)
-                    .setTitle("Жители мира")
-                    .setItems(residentLabels, (residentDialog, index) ->
-                        world.selectResident(residentIds[index]))
-                    .setNegativeButton("Закрыть", null)
-                    .show();
-            });
+    private void showChronicle() {
+        new AlertDialog.Builder(this)
+            .setTitle("Летопись мира")
+            .setMessage(latestEvent)
+            .setPositiveButton("Закрыть", null)
+            .show();
+    }
 
-            resourcesButton.setOnClickListener(v -> {
-                inventoryDialog.dismiss();
+    private void showWorldStatus() {
+        world.requestInventoryData((residentLabels, residentIds, resourceSummary) -> runOnUiThread(() -> {
+            String message = "День: " + currentDay +
+                "\nЖителей: " + currentPopulation +
+                "\nСкорость симуляции: ×" + world.getSpeed() +
+                "\nСостояние: " + (world.isPaused() ? "Пауза" : "Мир живёт") +
+                "\n\n" + resourceSummary;
+            new AlertDialog.Builder(this)
+                .setTitle("Состояние мира")
+                .setMessage(message)
+                .setPositiveButton("Закрыть", null)
+                .show();
+        }));
+    }
+
+    private void showResidentInfo(int residentId) {
+        if (residentId < 0 || isFinishing()) return;
+        world.requestResidentProfile(residentId, (heading, characteristics, inventorySlots) ->
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+
+                LinearLayout content = new LinearLayout(this);
+                content.setOrientation(LinearLayout.HORIZONTAL);
+                content.setPadding(dp(7), dp(5), dp(7), dp(5));
+
+                LinearLayout statsColumn = new LinearLayout(this);
+                statsColumn.setOrientation(LinearLayout.VERTICAL);
+                TextView statsTitle = sectionTitle("ХАРАКТЕРИСТИКИ");
+                statsColumn.addView(statsTitle, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(36)));
+                ScrollView statsScroll = new ScrollView(this);
+                LinearLayout stats = new LinearLayout(this);
+                stats.setOrientation(LinearLayout.VERTICAL);
+                for (String line : characteristics) {
+                    TextView value = panelText(line, 12);
+                    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
+                    p.topMargin = dp(3);
+                    stats.addView(value, p);
+                }
+                statsScroll.addView(stats);
+                statsColumn.addView(statsScroll, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(270)));
+
+                LinearLayout inventoryColumn = new LinearLayout(this);
+                inventoryColumn.setOrientation(LinearLayout.VERTICAL);
+                TextView inventoryTitle = sectionTitle("ИНВЕНТАРЬ");
+                inventoryColumn.addView(inventoryTitle, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(36)));
+                GridLayout grid = new GridLayout(this);
+                grid.setColumnCount(2);
+                for (int i = 0; i < inventorySlots.length; i++) {
+                    TextView slot = panelText(inventorySlots[i], 11);
+                    slot.setGravity(Gravity.CENTER);
+                    slot.setPadding(dp(3), dp(4), dp(3), dp(4));
+                    slot.setBackground(slotBackground());
+                    GridLayout.LayoutParams p = new GridLayout.LayoutParams();
+                    p.width = 0;
+                    p.height = dp(74);
+                    p.columnSpec = GridLayout.spec(i % 2, 1f);
+                    p.rowSpec = GridLayout.spec(i / 2);
+                    p.setMargins(dp(2), dp(2), dp(2), dp(2));
+                    grid.addView(slot, p);
+                }
+                inventoryColumn.addView(grid, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+                content.addView(statsColumn, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                View separator = new View(this);
+                separator.setBackgroundColor(Color.rgb(70, 88, 98));
+                LinearLayout.LayoutParams separatorParams = new LinearLayout.LayoutParams(dp(1),
+                    ViewGroup.LayoutParams.MATCH_PARENT);
+                separatorParams.setMargins(dp(5), dp(2), dp(5), dp(2));
+                content.addView(separator, separatorParams);
+                content.addView(inventoryColumn, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
                 new AlertDialog.Builder(this)
-                    .setTitle("Запасы мира")
-                    .setMessage(resourceSummary)
+                    .setTitle(heading)
+                    .setView(content)
                     .setPositiveButton("Закрыть", null)
                     .show();
-            });
+            }));
+    }
 
-            inventoryDialog.show();
-        }));
+    private GradientDrawable slotBackground() {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Color.rgb(27, 40, 49));
+        bg.setCornerRadius(dp(8));
+        bg.setStroke(dp(1), Color.rgb(78, 99, 110));
+        return bg;
     }
 
     @Override
     public void onWorldChanged(long day, int population, String event, String selected) {
         runOnUiThread(() -> {
-            if (statsView != null) {
-                statsView.setText("День " + day + "\nНаселение: " + population + " жителей");
-            }
-            if (eventView != null && event != null && !event.isEmpty()) {
-                eventView.setText("ЛЕТОПИСЬ\n" + event);
-            }
+            currentDay = day;
+            currentPopulation = population;
+            if (event != null && !event.isEmpty()) latestEvent = event;
             if (selectedView != null && selected != null) {
                 selectedView.setText(selected);
                 boolean hasProfile = selected.startsWith("ЖИТЕЛЬ #");
+                selectedResidentId = hasProfile && world != null ? world.getSelectedResidentId() : -1;
+                infoButton.setVisibility(hasProfile ? View.VISIBLE : View.GONE);
                 if (hasProfile && !profileWasSelected && selectedToggle != null) {
                     selectedToggle.performClick();
                 }
@@ -270,7 +380,7 @@ public class MainActivity extends Activity implements WorldView.Listener {
             }
             if (pauseButton != null && world != null) {
                 pauseButton.setText(world.isPaused() ? "Продолжить" : "Пауза");
-                speedButton.setText("Скорость ×" + world.getSpeed());
+                speedButton.setText("×" + world.getSpeed());
             }
         });
     }
@@ -289,14 +399,7 @@ public class MainActivity extends Activity implements WorldView.Listener {
         super.onResume();
         if (world != null) {
             world.onResume();
-            getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_FULLSCREEN |
-                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY |
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE |
-                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION |
-                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-            );
+            applyImmersiveMode();
         }
     }
 }
