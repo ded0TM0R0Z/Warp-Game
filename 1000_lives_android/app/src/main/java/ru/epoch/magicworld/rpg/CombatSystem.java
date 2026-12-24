@@ -1,5 +1,8 @@
 package ru.epoch.magicworld.rpg;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Random;
 
 /** Deterministic combat rules when supplied with a seeded Random instance. */
@@ -10,7 +13,17 @@ public final class CombatSystem {
         public final int bonusAttack, bonusDefense;
         public Fighter(String id,RpgCharacter character,int bonusAttack,int bonusDefense){
             if(id==null||character==null)throw new IllegalArgumentException("Fighter identity and character are required");
-            this.id=id;this.character=character;this.bonusAttack=bonusAttack;this.bonusDefense=bonusDefense;
+            this.id=id;this.character=character;this.bonusAttack=Math.max(0,bonusAttack);this.bonusDefense=Math.max(0,bonusDefense);
+        }
+    }
+    public static final class SpellCombatResult {
+        public final boolean success;
+        public final String reason;
+        public final int totalDamage;
+        public final List<Result> targetResults;
+        private SpellCombatResult(boolean success,String reason,int totalDamage,List<Result> results){
+            this.success=success;this.reason=reason;this.totalDamage=totalDamage;
+            this.targetResults=Collections.unmodifiableList(new ArrayList<>(results));
         }
     }
     public static final class Result {
@@ -23,6 +36,11 @@ public final class CombatSystem {
     public CombatSystem(){this(new Random());}
     public CombatSystem(Random random){if(random==null)throw new IllegalArgumentException("Random is required");this.random=random;}
 
+    public static Fighter withEquipment(String id,RpgCharacter character,Equipment equipment){
+        return new Fighter(id,character,equipment==null?0:equipment.getAttackBonus(),
+            equipment==null?0:equipment.getDefenseBonus());
+    }
+
     public Result attack(Fighter attacker,Fighter defender){
         if(attacker==null||defender==null||!attacker.character.isAlive()||!defender.character.isAlive())
             return new Result(0,false,false,defender!=null&&!defender.character.isAlive());
@@ -34,6 +52,33 @@ public final class CombatSystem {
         int mitigated=Math.max(1,raw-defender.character.armor()-defender.bonusDefense);
         defender.character.damage(mitigated);
         return new Result(mitigated,critical,false,!defender.character.isAlive());
+    }
+
+    /** Casts once, then applies the returned per-target damage to living targets in list order. */
+    public SpellCombatResult castSpell(MagicSystem magicSystem,MagicSystem.Skill skill,Fighter attacker,
+                                       List<Fighter> targets,long nowMs){
+        if(magicSystem==null||attacker==null||targets==null)
+            return new SpellCombatResult(false,"Некорректные данные",0,Collections.<Result>emptyList());
+        MagicSystem.Spell spell=MagicSystem.getSpell(skill);
+        if(spell==null)return new SpellCombatResult(false,"Некорректное заклинание",0,Collections.<Result>emptyList());
+        List<Fighter> validTargets=new ArrayList<>();
+        for(Fighter target:targets){
+            if(target!=null&&target.character.isAlive()&&validTargets.size()<spell.targets)
+                validTargets.add(target);
+        }
+        if(validTargets.isEmpty())
+            return new SpellCombatResult(false,"Нет доступных целей",0,Collections.<Result>emptyList());
+        MagicSystem.CastResult cast=magicSystem.cast(skill,attacker.character,validTargets.size(),nowMs);
+        if(!cast.success)
+            return new SpellCombatResult(false,cast.reason,0,Collections.<Result>emptyList());
+        List<Result> results=new ArrayList<>();
+        int total=0;
+        for(Fighter target:validTargets){
+            Result result=castDamage(attacker,target,cast.damage,0);
+            results.add(result);
+            total+=result.damage;
+        }
+        return new SpellCombatResult(true,"Успешно",total,results);
     }
 
     public Result castDamage(Fighter attacker,Fighter defender,int spellPower,int defensePierce){
