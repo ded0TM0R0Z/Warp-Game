@@ -79,6 +79,22 @@ public class MapGeographyTest {
     }
 
     @Test
+    public void firstPersonWalkingHeightUsesWaterSurfacesInsteadOfRiverAndLakeBeds() {
+        float[][] river = MapGeography.mainRiverCenterline();
+        float[] riverPoint = river[river.length / 2];
+        float riverSurface = MapGeography.riverSurfaceHeight(0,
+            (river.length / 2f) / (river.length - 1f));
+        assertEquals(riverSurface,
+            MapGeography.walkingHeight(riverPoint[0], riverPoint[1]), 0.05f);
+
+        float[][] lakes = MapGeography.lakes();
+        for (int i = 0; i < lakes.length; i++) {
+            assertEquals(MapGeography.lakeSurfaceHeight(i),
+                MapGeography.walkingHeight(lakes[i][0], lakes[i][1]), 0.05f);
+        }
+    }
+
+    @Test
     public void everyLakeHasAFlatSurfaceAndAnUnderwaterBasin() {
         float[][] lakes = MapGeography.lakes();
         for (int i = 0; i < lakes.length; i++) {
