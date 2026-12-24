@@ -1,0 +1,42 @@
+package ru.epoch.magicworld.rpg;
+
+import org.json.JSONException;
+
+/** Version-aware save orchestration. Storage is injected to avoid changing platform storage contracts. */
+public final class WorldSaveRepository {
+    public interface Storage {
+        String read(String key) throws Exception;
+        void writeAtomically(String key,String value) throws Exception;
+        void delete(String key) throws Exception;
+    }
+    public interface ItemResolver { Item resolve(String itemId); }
+    public static final class LoadResult {
+        public final WorldSaveData data; public final String error;
+        private LoadResult(WorldSaveData data,String error){this.data=data;this.error=error;}
+        public boolean isSuccess(){return data!=null;}
+    }
+    private static final String SAVE_KEY="1000_lives_world_v1";
+    private final Storage storage;
+    public WorldSaveRepository(Storage storage){if(storage==null)throw new IllegalArgumentException("Storage adapter is required");this.storage=storage;}
+    public void save(WorldSaveData data)throws Exception{
+        if(data==null)throw new IllegalArgumentException("Save data is required");
+        storage.writeAtomically(SAVE_KEY,data.toJson());
+    }
+    public LoadResult load(){
+        try{
+            String raw=storage.read(SAVE_KEY);
+            if(raw==null||raw.trim().isEmpty())return new LoadResult(null,"Сохранение не найдено");
+            return new LoadResult(WorldSaveData.fromJson(raw),null);
+        }catch(JSONException e){return new LoadResult(null,"Повреждённое или несовместимое сохранение");}
+        catch(Exception e){return new LoadResult(null,"Не удалось прочитать сохранение");}
+    }
+    public void delete()throws Exception{storage.delete(SAVE_KEY);}
+    public static void restoreInventory(WorldSaveData data,Inventory inventory,ItemResolver resolver){
+        if(data==null||inventory==null||resolver==null)throw new IllegalArgumentException("Restore arguments are required");
+        inventory.clear();
+        for(int i=0;i<data.getInventoryEntryCount();i++){
+            Item item=resolver.resolve(data.getInventoryItemId(i));
+            if(item!=null)inventory.add(item,data.getInventoryQuantity(i));
+        }
+    }
+}
