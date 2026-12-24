@@ -154,6 +154,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private float savedMapDistance = 650f;
     private final FirstPersonCollisionWorld firstPersonCollisions = new FirstPersonCollisionWorld();
     private long lastDynamicCollisionSyncMs = Long.MIN_VALUE;
+    private volatile boolean playerSpawnNeedsResolve;
 
     public TerrainMapView(Context context) {
         this(context, null);
@@ -221,10 +222,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             savedMapDistance = cameraDistance;
             playerX = cameraX;
             playerZ = cameraZ;
-            refreshDynamicCollisions(SystemClock.elapsedRealtime(), true);
-            float[] spawn = firstPersonCollisions.findFreePosition(playerX, playerZ);
-            playerX = spawn[0];
-            playerZ = spawn[1];
+            playerSpawnNeedsResolve = true;
             playerYaw = cameraYaw;
             playerPitch = 0f;
         } else {
@@ -254,6 +252,13 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         }
         float dt = Math.max(0f, Math.min(0.05f, (nowMs - lastPlayerFrameMs) / 1000f));
         lastPlayerFrameMs = nowMs;
+        if (playerSpawnNeedsResolve) {
+            refreshDynamicCollisions(nowMs, true);
+            float[] spawn = firstPersonCollisions.findFreePosition(playerX, playerZ);
+            playerX = spawn[0];
+            playerZ = spawn[1];
+            playerSpawnNeedsResolve = false;
+        }
         playerYaw += playerTurnInput * 1.8f * dt;
         float forward = playerForwardInput;
         float strafe = playerStrafeInput;
