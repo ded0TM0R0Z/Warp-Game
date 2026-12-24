@@ -60,6 +60,10 @@ public final class PlayerProgressionSystem {
         boolean changed = false;
         String message = zoneLabel(zone, meditating, character.getWisdom(),
             character.getStrength(), character.getEndurance());
+        if (zone != null && nowMs < restUntilMs) {
+            message = meditating ? "Медитация продолжается; тренировка зоны отдыхает"
+                : zone.name + ": отдых после предыдущей тренировки";
+        }
 
         if (zone != null && zone.attribute == AttributeTrainingZones.Attribute.ENDURANCE
                 && nowMs >= restUntilMs) {
