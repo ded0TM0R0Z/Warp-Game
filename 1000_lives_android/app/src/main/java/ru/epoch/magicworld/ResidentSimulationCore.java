@@ -198,7 +198,7 @@ public final class ResidentSimulationCore {
             float d = distance(child.x(), child.z(), father.x(), father.z());
             if (d < bestDistance) { bestDistance = d; guardian = father; }
         }
-        if (guardian != null && bestDistance > 18f) {
+        if (guardian != null && bestDistance > 18f && nearestDanger(guardian) == null) {
             moveToward(child, guardian.x(), guardian.z(), delta, scale);
         }
     }
