@@ -44,8 +44,10 @@ public final class WorldSaveData {
     private WorldSaveData(JSONObject json)throws JSONException{
         if(json.getInt("version")!=CURRENT_VERSION)throw new JSONException("Unsupported save version");
         savedAtEpochMs=json.getLong("saved_at");worldDay=json.getInt("world_day");
+        if(savedAtEpochMs<0||worldDay<0)throw new JSONException("Invalid save timestamp or world day");
         cameraX=finite((float)json.getDouble("camera_x"));cameraZ=finite((float)json.getDouble("camera_z"));
         cameraYaw=finite((float)json.getDouble("camera_yaw"));cameraDistance=finite((float)json.getDouble("camera_distance"));
+        if(cameraDistance<=0f)throw new JSONException("Invalid camera distance");
         JSONObject c=json.getJSONObject("character");
         level=bounded(c.getInt("level"),1,RpgCharacter.MAX_LEVEL);experience=Math.max(0,c.getInt("experience"));
         unspentPoints=Math.max(0,c.getInt("unspent_points"));health=Math.max(0,c.getInt("health"));mana=Math.max(0,c.getInt("mana"));
@@ -58,6 +60,11 @@ public final class WorldSaveData {
         chainLightningRank=skillRank(skills,"chain_lightning");
         inventory=json.getJSONArray("inventory");
         if(inventory.length()>256)throw new JSONException("Inventory exceeds save limit");
+        for(int i=0;i<inventory.length();i++){
+            JSONObject row=inventory.optJSONObject(i);
+            if(row==null||row.optString("item_id","").trim().isEmpty()||row.optInt("quantity",0)<1)
+                throw new JSONException("Invalid inventory entry");
+        }
     }
     public String toJson(){
         try{
