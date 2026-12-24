@@ -57,7 +57,22 @@ public class ResidentSimulationCoreTest {
         sim.addResident(first);
         sim.addResident(second);
         sim.advance(60f);
-        assertTrue(sim.relationship(first.id(), second.id()) >= 0f);
+        assertTrue(Math.abs(sim.relationship(first.id(), second.id())) > 0.001f);
+    }
+
+    @Test public void incompatiblePersonalitiesDevelopNegativeRelationships() {
+        ResidentSimulationCore sim = new ResidentSimulationCore();
+        ResidentProfile first = new ResidentProfile(1L, ResidentProfile.Sex.FEMALE,
+            25f * 365.25f, ResidentProfile.Profession.NONE, 0f, 0f, 1L);
+        ResidentProfile second = new ResidentProfile(2L, ResidentProfile.Sex.MALE,
+            25f * 365.25f, ResidentProfile.Profession.NONE, 1f, 0f, 3L);
+        first.setNeeds(10f, 10f, 10f, 95f);
+        second.setNeeds(10f, 10f, 10f, 95f);
+        sim.addResident(first);
+        sim.addResident(second);
+        sim.advance(8f);
+        assertTrue("personality mismatch should produce a negative relationship",
+            sim.relationship(first.id(), second.id()) < 0f);
     }
 
     @Test public void historyIsBounded() {
