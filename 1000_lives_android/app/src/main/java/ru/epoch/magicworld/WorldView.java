@@ -115,6 +115,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private final float[] waterSpotZ = new float[84];
     private final boolean[] waterSpotValid = new boolean[84];
     private final int[] waterReservations = new int[84];
+    private boolean obstacleGridDirty = false;
 
     public WorldView(Context context) {
         super(context);
@@ -386,6 +387,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private boolean nearTree(float x, float z, float distance) {
         float limit = distance * distance;
         for (float[] tree : treeData) {
+            if (tree[4] < 0.8f) continue;
             float dx = tree[0] - x;
             float dz = tree[1] - z;
             if (dx * dx + dz * dz < limit) return true;
@@ -397,7 +399,9 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         for (int x = 0; x < obstacleGrid.length; x++) {
             for (int z = 0; z < obstacleGrid[x].length; z++) obstacleGrid[x][z].clear();
         }
-        for (float[] tree : treeData) addObstacle(tree[0], tree[1], 1.30f);
+        for (float[] tree : treeData) {
+            if (tree[4] >= 0.8f) addObstacle(tree[0], tree[1], 1.30f);
+        }
         for (float[] rock : rockData) addObstacle(rock[0], rock[1], 0.82f);
     }
 
@@ -1120,6 +1124,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                         float harvested = Math.min(1.3f, treeData[a.targetTree][4]);
                         treeData[a.targetTree][4] -= harvested;
                         a.wood = Math.min(20f, a.wood + harvested);
+                        if (treeData[a.targetTree][4] < 0.8f) obstacleGridDirty = true;
                         if (treeData[a.targetTree][4] >= 0.8f && a.wood < 16f) {
                             a.actionTimer = 2.2f;
                         } else chooseAndLockGoal(a);
@@ -1479,6 +1484,10 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             }
 
             // Fixed substeps keep collision avoidance stable even at accelerated simulation speeds.
+            if (obstacleGridDirty) {
+                buildObstacleGrid();
+                obstacleGridDirty = false;
+            }
             rebuildAgentGrid();
             rebuildResourceReservations();
             for (int i = agents.size() - 1; i >= 0; i--) {
