@@ -83,8 +83,9 @@ public final class ResidentInfoPanel extends LinearLayout {
         content.setGravity(Gravity.TOP | Gravity.LEFT);
         content.setPadding(dp(4), dp(5), dp(4), dp(8));
         content.setLineSpacing(dp(3), 1f);
-        scroll.addView(content, new ScrollView.LayoutParams(
-            ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
+        scroll.addView(content, new android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT));
         refresh();
     }
 
