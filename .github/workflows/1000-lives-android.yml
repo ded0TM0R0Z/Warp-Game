@@ -6,6 +6,7 @@ on:
       - feature/1000-lives-native-3d
       - feature/1000-lives-v0.3-wild-world
       - feature/1000-lives-v0.4-world-sim
+      - feature/1000-lives-v0.7-ai
     paths:
       - "1000_lives_android/**"
       - ".github/workflows/1000-lives-android.yml"
@@ -52,6 +53,9 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+
+      - name: Run unit tests
+        run: gradle --no-daemon --stacktrace -p 1000_lives_android testDebugUnitTest
 
       - name: Build APK
         run: gradle --no-daemon --stacktrace -p 1000_lives_android assembleDebug
