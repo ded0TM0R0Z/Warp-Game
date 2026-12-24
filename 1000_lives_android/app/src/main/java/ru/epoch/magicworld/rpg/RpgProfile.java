@@ -31,7 +31,7 @@ public final class RpgProfile {
                                              double inventoryWeightLimit) {
         RpgProfile profile = new RpgProfile(ownerId, inventorySlots, inventoryWeightLimit);
         profile.character.restoreProgress(1, 0, 0, 2, 1, 0, 1, 1,
-            0, 2, 1, 130, 54);
+            1, 2, 1, 130, 54);
         return profile;
     }
 
