@@ -14,11 +14,14 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+
+import ru.epoch.magicworld.rpg.RpgProfile;
 
 /** Map-only entry point with a real map-generation loading screen. */
 public final class MainActivity extends Activity {
@@ -32,6 +35,10 @@ public final class MainActivity extends Activity {
     private LinearLayout menuPanel;
     private LinearLayout timePanel;
     private ResidentInfoPanel residentInfoPanel;
+    private PlayerInfoPanel playerInfoPanel;
+    private LinearLayout firstPersonControls;
+    private TextView firstPersonToggle;
+    private TextView playerProfileToggle;
     private TextView[] speedOptions;
     private static final float[] TIME_SPEEDS = {
         0f, 0.5f, 1f, 2f, 4f, 8f, 16f, 32f, 50f, 100f
@@ -77,6 +84,7 @@ public final class MainActivity extends Activity {
         ));
         addMenuControls();
         addResidentInfoPanel();
+        addPlayerControls();
         setContentView(root);
     }
 
@@ -184,6 +192,140 @@ public final class MainActivity extends Activity {
                 residentInfoPanel.setVisibility(View.GONE);
             }
         });
+    }
+
+    private void addPlayerControls() {
+        LinearLayout topRow = new LinearLayout(this);
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        firstPersonToggle = createMenuAction("В ПЕРВОЕ ЛИЦО");
+        firstPersonToggle.setOnClickListener(v -> toggleFirstPerson());
+        topRow.addView(firstPersonToggle, new LinearLayout.LayoutParams(dp(150), dp(42)));
+
+        playerProfileToggle = createMenuAction("ПЕРСОНАЖ");
+        playerProfileToggle.setOnClickListener(v -> {
+            if (playerInfoPanel != null) {
+                playerInfoPanel.setVisibility(playerInfoPanel.getVisibility() == View.VISIBLE
+                    ? View.GONE : View.VISIBLE);
+            }
+        });
+        LinearLayout.LayoutParams profileButtonParams =
+            new LinearLayout.LayoutParams(dp(112), dp(42));
+        profileButtonParams.leftMargin = dp(7);
+        topRow.addView(playerProfileToggle, profileButtonParams);
+
+        FrameLayout.LayoutParams topParams = new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP | Gravity.START);
+        topParams.leftMargin = dp(12);
+        topParams.topMargin = dp(12);
+        root.addView(topRow, topParams);
+
+        firstPersonControls = new LinearLayout(this);
+        firstPersonControls.setOrientation(LinearLayout.HORIZONTAL);
+        firstPersonControls.setGravity(Gravity.BOTTOM | Gravity.CENTER_VERTICAL);
+        firstPersonControls.setVisibility(View.GONE);
+
+        LinearLayout movementPad = new LinearLayout(this);
+        movementPad.setOrientation(LinearLayout.VERTICAL);
+        movementPad.setGravity(Gravity.CENTER);
+        TextView forward = createHoldButton("ВПЕРЁД",
+            () -> mapView.setFirstPersonMove(1f, 0f),
+            () -> mapView.setFirstPersonMove(0f, 0f));
+        movementPad.addView(forward, new LinearLayout.LayoutParams(dp(94), dp(42)));
+        LinearLayout lateral = new LinearLayout(this);
+        lateral.setOrientation(LinearLayout.HORIZONTAL);
+        TextView left = createHoldButton("ВЛЕВО",
+            () -> mapView.setFirstPersonMove(0f, -1f),
+            () -> mapView.setFirstPersonMove(0f, 0f));
+        TextView back = createHoldButton("НАЗАД",
+            () -> mapView.setFirstPersonMove(-1f, 0f),
+            () -> mapView.setFirstPersonMove(0f, 0f));
+        TextView right = createHoldButton("ВПРАВО",
+            () -> mapView.setFirstPersonMove(0f, 1f),
+            () -> mapView.setFirstPersonMove(0f, 0f));
+        lateral.addView(left, new LinearLayout.LayoutParams(dp(82), dp(42)));
+        LinearLayout.LayoutParams backParams = new LinearLayout.LayoutParams(dp(82), dp(42));
+        backParams.leftMargin = dp(4);
+        lateral.addView(back, backParams);
+        LinearLayout.LayoutParams rightParams = new LinearLayout.LayoutParams(dp(82), dp(42));
+        rightParams.leftMargin = dp(4);
+        lateral.addView(right, rightParams);
+        LinearLayout.LayoutParams lateralParams = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, dp(42));
+        lateralParams.topMargin = dp(4);
+        movementPad.addView(lateral, lateralParams);
+        firstPersonControls.addView(movementPad);
+
+        FrameLayout.LayoutParams movementParams = new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM | Gravity.START);
+        movementParams.leftMargin = dp(14);
+        movementParams.bottomMargin = dp(14);
+        root.addView(firstPersonControls, movementParams);
+
+        LinearLayout turnPad = new LinearLayout(this);
+        turnPad.setOrientation(LinearLayout.HORIZONTAL);
+        TextView turnLeft = createHoldButton("ПОВОРОТ ◀",
+            () -> mapView.setFirstPersonTurn(-1f),
+            () -> mapView.setFirstPersonTurn(0f));
+        TextView turnRight = createHoldButton("ПОВОРОТ ▶",
+            () -> mapView.setFirstPersonTurn(1f),
+            () -> mapView.setFirstPersonTurn(0f));
+        turnPad.addView(turnLeft, new LinearLayout.LayoutParams(dp(108), dp(42)));
+        LinearLayout.LayoutParams turnRightParams = new LinearLayout.LayoutParams(dp(108), dp(42));
+        turnRightParams.leftMargin = dp(5);
+        turnPad.addView(turnRight, turnRightParams);
+        FrameLayout.LayoutParams turnParams = new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM | Gravity.END);
+        turnParams.rightMargin = dp(14);
+        turnParams.bottomMargin = dp(14);
+        root.addView(turnPad, turnParams);
+        turnPad.setVisibility(View.GONE);
+        firstPersonControls.setTag(turnPad);
+
+        playerInfoPanel = new PlayerInfoPanel(this, new RpgProfile("player:local", 24, 120.0));
+        playerInfoPanel.setVisibility(View.GONE);
+        playerInfoPanel.setCloseListener(() -> playerInfoPanel.setVisibility(View.GONE));
+        FrameLayout.LayoutParams panelParams = new FrameLayout.LayoutParams(
+            dp(350), dp(360), Gravity.BOTTOM | Gravity.END);
+        panelParams.rightMargin = dp(12);
+        panelParams.bottomMargin = dp(12);
+        root.addView(playerInfoPanel, panelParams);
+    }
+
+    private TextView createHoldButton(String label, Runnable onDown, Runnable onUp) {
+        TextView button = createMenuAction(label);
+        button.setTextSize(10f);
+        button.setOnTouchListener((view, event) -> {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                onDown.run();
+                return true;
+            }
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                onUp.run();
+                return true;
+            }
+            return true;
+        });
+        return button;
+    }
+
+    private void toggleFirstPerson() {
+        if (mapView == null) return;
+        boolean enable = !mapView.isFirstPersonEnabled();
+        mapView.setFirstPersonEnabled(enable);
+        firstPersonToggle.setText(enable ? "ВЕРНУТЬ КАРТУ" : "В ПЕРВОЕ ЛИЦО");
+        firstPersonControls.setVisibility(enable ? View.VISIBLE : View.GONE);
+        View turnPad = (View) firstPersonControls.getTag();
+        if (turnPad != null) turnPad.setVisibility(enable ? View.VISIBLE : View.GONE);
+        playerProfileToggle.setVisibility(enable ? View.VISIBLE : View.GONE);
+        if (menuDock != null) menuDock.setVisibility(enable ? View.GONE : View.VISIBLE);
+        if (residentInfoPanel != null) residentInfoPanel.setVisibility(View.GONE);
+        if (playerInfoPanel != null) playerInfoPanel.setVisibility(View.GONE);
     }
 
     private LinearLayout createMenuPanel() {
