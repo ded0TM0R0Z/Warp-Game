@@ -13,6 +13,7 @@ public final class ResidentRpgProfile {
     private final Equipment equipment;
     private final MagicSystem magic;
     private final StatusEffectSystem statusEffects;
+    private float experienceRemainder;
     private static final Item WATER = new Item("clean_water", "Чистая вода", Item.Type.FOOD,
         0.25, 20, 1, 0, 0, 0, 0);
 
@@ -63,6 +64,16 @@ public final class ResidentRpgProfile {
     public Equipment getEquipment() { return equipment; }
     public MagicSystem getMagic() { return magic; }
     public StatusEffectSystem getStatusEffects() { return statusEffects; }
+
+    /** Converts fractional work credit into stable whole XP without rounding every frame. */
+    public int awardExperience(float amount) {
+        if (Float.isNaN(amount) || Float.isInfinite(amount) || amount <= 0f) return 0;
+        experienceRemainder += amount;
+        int whole = (int)Math.floor(experienceRemainder);
+        if (whole <= 0) return 0;
+        experienceRemainder -= whole;
+        return character.addExperience(whole);
+    }
 
     /** Mirrors the simulation's fractional resource stores into stack-based RPG inventory. */
     public void syncStock(float food, float water, float wood, float ore) {
