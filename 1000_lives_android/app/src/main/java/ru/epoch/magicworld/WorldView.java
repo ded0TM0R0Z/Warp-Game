@@ -20,14 +20,24 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     }
 
     private static final int[] RACE_COLORS = {
-        0xffd5ae84, 0xff78b77e, 0xffae8e72,
-        0xffa45d4e, 0xffc49b63, 0xff9889d5
+        0xff426b91, 0xff3f845e, 0xff8a6b45,
+        0xff914a3c, 0xff94703c, 0xff7662a7
     };
+    private static final int[] SKIN_COLORS = {
+        0xffd8ad88, 0xffb98a68, 0xff9b765b,
+        0xff8c654d, 0xffd0a47a, 0xffc5b5d8
+    };
+    private static final int[] HAIR_COLORS = {
+        0xff392b25, 0xff60442f, 0xffc1a06c,
+        0xff282522, 0xff754b32, 0xffd4d0e8
+    };
+    private static final float MAP_HALF_X = 58f;
+    private static final float MAP_HALF_Z = 44f;
     private static final String[] RACES = {
         "Люди", "Эльфы", "Дворфы", "Орки", "Зверолюды", "Духи"
     };
     private static final String[] JOBS = {
-        "Фермер", "Кузнец", "Маг", "Охотник", "Торговец", "Страж"
+        "Собиратель", "Охотник", "Следопыт", "Ремесленник", "Хранитель", "Маг"
     };
 
     private final SharedPreferences prefs;
@@ -66,15 +76,20 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private float dayProgress = 0f;
     private float cameraX = 0f;
     private float cameraZ = 0f;
-    private float cameraDistance = 34f;
+    private float cameraYaw = 0f;
+    private float cameraPitch = 0.68f;
+    private float cameraDistance = 98f;
     private float downX, downY, lastX, lastY;
     private float pinchDistance = 0f;
+    private float pinchMidX = 0f;
+    private float pinchMidY = 0f;
     private boolean touchMoved = false;
     private long lastFrameNs = 0L;
     private long lastNotifyNs = 0L;
-    private String eventText = "Первые поселения просыпаются. Начинается новая эпоха.";
-
-    private final float[][] treeData = new float[78][3];
+    private String eventText = "Сто жителей начинают жизнь в нетронутом мире.";
+    private final float[][] treeData = new float[240][3];
+    private final float[][] rockData = new float[105][3];
+    private final float[][] hillData = new float[22][3];
 
     public WorldView(Context context) {
         super(context);
@@ -85,7 +100,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
         loadWorld();
         createAgents();
-        createTrees();
+        createEnvironment();
     }
 
     public void setListener(Listener value) {
@@ -108,49 +123,103 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
 
     public void saveWorld() {
         prefs.edit()
+            .putInt("worldVersion", 3)
             .putLong("day", day)
             .putInt("population", population)
             .apply();
     }
 
     private void loadWorld() {
-        day = Math.max(1L, prefs.getLong("day", 1L));
-        population = Math.max(1, prefs.getInt("population", 1000));
+        int savedVersion = prefs.getInt("worldVersion", 0);
+        if (savedVersion < 3) {
+            day = 1L;
+            population = 100;
+            prefs.edit()
+                .putInt("worldVersion", 3)
+                .putLong("day", day)
+                .putInt("population", population)
+                .apply();
+        } else {
+            day = Math.max(1L, prefs.getLong("day", 1L));
+            population = Math.max(1, prefs.getInt("population", 100));
+        }
     }
 
     private void createAgents() {
         agents.clear();
-        for (int i = 0; i < 105; i++) {
-            int settlement = i % 3;
-            float cx = settlement == 0 ? -10f : settlement == 1 ? 10f : 0f;
-            float cz = settlement == 0 ? -5f : settlement == 1 ? -5f : 8f;
-            float x = cx + (random.nextFloat() - 0.5f) * 5.2f;
-            float z = cz + (random.nextFloat() - 0.5f) * 4.0f;
-            Agent agent = new Agent(i, x, z, i % 6, 16 + random.nextInt(50), JOBS[i % JOBS.length]);
+        Random spawnRandom = new Random(71231L);
+        for (int i = 0; i < 100; i++) {
+            float x;
+            float z;
+            int attempts = 0;
+            do {
+                x = (spawnRandom.nextFloat() * 2f - 1f) * (MAP_HALF_X - 7f);
+                z = (spawnRandom.nextFloat() * 2f - 1f) * (MAP_HALF_Z - 7f);
+                attempts++;
+            } while (Math.abs(z - riverCenterZ(x)) < 5f && attempts < 50);
+            int race = spawnRandom.nextInt(RACES.length);
+            int age = 16 + spawnRandom.nextInt(50);
+            String job = JOBS[spawnRandom.nextInt(JOBS.length)];
+            Agent agent = new Agent(i, x, z, race, age, job,
+                SKIN_COLORS[race], HAIR_COLORS[spawnRandom.nextInt(HAIR_COLORS.length)],
+                0.88f + spawnRandom.nextFloat() * 0.24f,
+                0.85f + spawnRandom.nextFloat() * 0.35f);
             chooseTarget(agent);
             agents.add(agent);
         }
     }
 
-    private void createTrees() {
+    private void createEnvironment() {
         Random r = new Random(44221L);
         for (int i = 0; i < treeData.length; i++) {
-            float x = -16f + r.nextFloat() * 32f;
-            float z = -11f + r.nextFloat() * 22f;
-            if (Math.abs(x + 10f) < 4f && Math.abs(z + 5f) < 4f) x += 5f;
-            if (Math.abs(x - 10f) < 4f && Math.abs(z + 5f) < 4f) z += 5f;
-            if (Math.abs(x) < 4f && Math.abs(z - 8f) < 4f) x -= 5f;
+            float x, z;
+            int attempts = 0;
+            do {
+                x = -MAP_HALF_X + 3f + r.nextFloat() * (MAP_HALF_X * 2f - 6f);
+                z = -MAP_HALF_Z + 3f + r.nextFloat() * (MAP_HALF_Z * 2f - 6f);
+                attempts++;
+            } while (Math.abs(z - riverCenterZ(x)) < 4.5f && attempts < 40);
             treeData[i][0] = x;
             treeData[i][1] = z;
-            treeData[i][2] = 0.75f + r.nextFloat() * 0.65f;
+            treeData[i][2] = 0.65f + r.nextFloat() * 1.05f;
+        }
+        for (int i = 0; i < rockData.length; i++) {
+            float x = -MAP_HALF_X + r.nextFloat() * MAP_HALF_X * 2f;
+            float z = -MAP_HALF_Z + r.nextFloat() * MAP_HALF_Z * 2f;
+            rockData[i][0] = x;
+            rockData[i][1] = z;
+            rockData[i][2] = 0.35f + r.nextFloat() * 1.15f;
+        }
+        for (int i = 0; i < hillData.length; i++) {
+            double angle = (Math.PI * 2.0 * i / hillData.length) + (r.nextFloat() - 0.5f) * 0.28f;
+            float distance = 31f + r.nextFloat() * 18f;
+            hillData[i][0] = (float)Math.cos(angle) * distance;
+            hillData[i][1] = (float)Math.sin(angle) * distance * 0.72f;
+            hillData[i][2] = 5f + r.nextFloat() * 8f;
         }
     }
 
+    private float riverCenterZ(float x) {
+        return 0.29f * x - 1.5f * (float)Math.sin(x * 0.055f);
+    }
+
+    private float terrainHeight(float x, float z) {
+        return 0.22f * (float)Math.sin(x * 0.075f) * (float)Math.cos(z * 0.085f)
+            + 0.13f * (float)Math.sin((x + z) * 0.13f)
+            + 0.09f * (float)Math.cos(z * 0.19f - x * 0.035f);
+    }
+
     private void chooseTarget(Agent a) {
-        float homeX = a.id % 3 == 0 ? -10f : a.id % 3 == 1 ? 10f : 0f;
-        float homeZ = a.id % 3 == 0 ? -5f : a.id % 3 == 1 ? -5f : 8f;
-        a.targetX = homeX + (random.nextFloat() - 0.5f) * 6f;
-        a.targetZ = homeZ + (random.nextFloat() - 0.5f) * 5f;
+        float x;
+        float z;
+        int attempts = 0;
+        do {
+            x = (random.nextFloat() * 2f - 1f) * (MAP_HALF_X - 4f);
+            z = (random.nextFloat() * 2f - 1f) * (MAP_HALF_Z - 4f);
+            attempts++;
+        } while (Math.abs(z - riverCenterZ(x)) < 4f && attempts < 40);
+        a.targetX = x;
+        a.targetZ = z;
     }
 
     @Override
@@ -169,7 +238,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         cone = createCone(16);
         cylinder = createCylinder(14);
         ring = createRing(36);
-        ground = createGround(18f, 13.5f, 24);
+        ground = createGround(MAP_HALF_X, MAP_HALF_Z, 76);
         lastFrameNs = System.nanoTime();
     }
 
@@ -178,7 +247,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         width = Math.max(1, w);
         height = Math.max(1, h);
         GLES20.glViewport(0, 0, width, height);
-        Matrix.perspectiveM(projection, 0, 43f, (float) width / (float) height, 0.1f, 120f);
+        Matrix.perspectiveM(projection, 0, 46f, (float) width / (float) height, 0.1f, 320f);
     }
 
     @Override
@@ -190,11 +259,13 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         if (!paused) updateSimulation(dt);
 
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
-        float eyeY = cameraDistance * 0.72f;
-        float eyeZ = cameraDistance * 0.94f;
+        float horizontal = cameraDistance * (float)Math.cos(cameraPitch);
+        float eyeX = cameraX + (float)Math.sin(cameraYaw) * horizontal;
+        float eyeY = (float)Math.sin(cameraPitch) * cameraDistance;
+        float eyeZ = cameraZ + (float)Math.cos(cameraYaw) * horizontal;
         Matrix.setLookAtM(view, 0,
-            cameraX, eyeY, cameraZ + eyeZ,
-            cameraX, 0f, cameraZ,
+            eyeX, eyeY, eyeZ,
+            cameraX, 0.15f, cameraZ,
             0f, 1f, 0f);
         Matrix.multiplyMM(viewProjection, 0, projection, 0, view, 0);
 
@@ -217,12 +288,12 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 if (change < 0 && population < 100) change = 1;
                 population = Math.max(1, population + change);
                 String[] events = {
-                    "Весенние дожди помогли урожаю. Запасы поселений пополнились.",
-                    "В лесу нашли залежи светящихся кристаллов. Маги изучают находку.",
-                    "Каменный брод открыл новый торговый путь между поселениями.",
-                    "В окрестностях заметили стаю опасных существ. Стража усилена.",
-                    "Мастерская дворфов освоила новую технику обработки металла.",
-                    "Из Сумеречной рощи пришёл странный магический сигнал."
+                    "Весенние дожди наполнили ручьи и пробудили новые травы.",
+                    "В скалах обнаружены светящиеся кристаллы неизвестного происхождения.",
+                    "Следопыты заметили миграцию крупных существ на востоке.",
+                    "Небольшая группа нашла безопасный проход через горный хребет.",
+                    "Ночью над лесом наблюдали необычное магическое свечение.",
+                    "После долгих странствий жители обнаружили богатую охотничью долину."
                 };
                 eventText = events[random.nextInt(events.length)];
             }
@@ -245,83 +316,88 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     }
 
     private void drawWorld() {
-        draw(cube, 0xff183344, 0f, -0.75f, 0f, 80f, 0.35f, 80f, 0f);
-        draw(ground, 0xff496c4d, 0f, -0.015f, 0f, 1f, 1f, 1f, 0f);
+        draw(ground, 0xff496b4d, 0f, 0f, 0f, 1f, 1f, 1f, 0f);
 
-        // Raised terrain and the distant mountain ridge.
-        draw(cone, 0xff536c66, -13f, 0f, -8.8f, 6.5f, 6.5f, 5.0f, -12f);
-        draw(cone, 0xff65766d, -6.2f, 0f, -10.5f, 5.2f, 5.7f, 4.5f, 8f);
-        draw(cone, 0xff52645f, 2.0f, 0f, -10.7f, 6.5f, 7.5f, 5.2f, -6f);
-        draw(cone, 0xff718074, 10.2f, 0f, -9.0f, 7.0f, 6.0f, 5.0f, 14f);
-        draw(sphere, 0xff55715a, -15.0f, 0.0f, 5.0f, 4.2f, 2.0f, 3.2f, 0f);
-        draw(sphere, 0xff60785a, 14.5f, 0.0f, 7.0f, 4.0f, 1.8f, 3.5f, 0f);
-
-        // River, banks and roads.
-        drawStrip(-19f, -2.0f, -12f, 0.8f, 2.0f, 0xff244e63);
-        drawStrip(-12f, 0.8f, -5f, 2.0f, 2.0f, 0xff244e63);
-        drawStrip(-5f, 2.0f, 2f, -0.1f, 2.0f, 0xff244e63);
-        drawStrip(2f, -0.1f, 10f, 1.5f, 2.0f, 0xff244e63);
-        drawStrip(10f, 1.5f, 19f, -1.4f, 2.0f, 0xff244e63);
-        drawStrip(-19f, -2.0f, -12f, 0.8f, 0.62f, 0xff4b9ab2);
-        drawStrip(-12f, 0.8f, -5f, 2.0f, 0.62f, 0xff4b9ab2);
-        drawStrip(-5f, 2.0f, 2f, -0.1f, 0.62f, 0xff4b9ab2);
-        drawStrip(2f, -0.1f, 10f, 1.5f, 0.62f, 0xff4b9ab2);
-        drawStrip(10f, 1.5f, 19f, -1.4f, 0.62f, 0xff4b9ab2);
-
-        drawStrip(-10f, -5f, 0f, 8f, 0.42f, 0xff9a805d);
-        drawStrip(0f, 8f, 10f, -5f, 0.42f, 0xff9a805d);
-        drawStrip(-10f, -5f, 10f, -5f, 0.42f, 0xff9a805d);
-
-        drawSettlement(-10f, -5f, 0);
-        drawSettlement(10f, -5f, 1);
-        drawSettlement(0f, 8f, 2);
-
-        for (float[] t : treeData) {
-            float s = t[2];
-            draw(cylinder, 0xff634a32, t[0], 0f, t[1], 0.17f*s, 1.05f*s, 0.17f*s, 0f);
-            draw(cone, 0xff26583d, t[0], 0.72f*s, t[1], 1.15f*s, 2.5f*s, 1.15f*s, 0f);
-            draw(cone, 0xff34754b, t[0], 1.35f*s, t[1], 0.82f*s, 1.9f*s, 0.82f*s, 0f);
+        // A natural, uninhabited wilderness: no roads, houses or prebuilt settlements.
+        for (float[] h : hillData) {
+            float base = terrainHeight(h[0], h[1]);
+            draw(cone, 0xff52645c, h[0], base, h[1], h[2] * 0.78f,
+                h[2], h[2] * 0.72f, (h[0] + h[1]) * 2.1f);
+            draw(cone, 0xff6d796c, h[0] - 1.4f, base + h[2] * 0.50f, h[1] - 0.8f,
+                h[2] * 0.38f, h[2] * 0.50f, h[2] * 0.35f, 0f);
         }
 
-        for (int i = 0; i < 8; i++) {
-            float x = -14f + i * 4f;
-            float z = (i % 2 == 0) ? 2.7f : 5.1f;
-            draw(cone, 0xff9879d8, x, 0.02f, z, 0.36f, 1.25f, 0.36f, i * 17f);
-            draw(cone, 0xffc7b1ff, x, 0.55f, z, 0.15f, 0.75f, 0.15f, i * 17f);
+        // A winding river cuts through the whole territory.
+        float[][] river = {
+            {-59f,-19f},{-43f,-13f},{-26f,-8f},{-9f,-2f},
+            {8f,1f},{25f,7f},{42f,11f},{59f,16f}
+        };
+        for (int i = 0; i < river.length - 1; i++) {
+            drawStrip(river[i][0], river[i][1], river[i+1][0], river[i+1][1],
+                3.0f, 0xff244e63);
+            drawStrip(river[i][0], river[i][1], river[i+1][0], river[i+1][1],
+                1.8f, 0xff438ca7);
+        }
+
+        // Forests are scattered across the map, leaving natural clearings.
+        for (float[] t : treeData) {
+            float x = t[0];
+            float z = t[1];
+            float s = t[2];
+            float base = terrainHeight(x, z);
+            draw(cylinder, 0xff60462f, x, base, z, 0.15f*s, 1.0f*s, 0.15f*s, 0f);
+            draw(cone, 0xff244f38, x, base + 0.55f*s, z, 1.05f*s, 2.2f*s, 1.05f*s, 0f);
+            draw(cone, 0xff34704a, x, base + 1.20f*s, z, 0.78f*s, 1.65f*s, 0.78f*s, 0f);
+        }
+
+        // Stones and small rocky outcrops.
+        for (float[] rock : rockData) {
+            float x = rock[0];
+            float z = rock[1];
+            float s = rock[2];
+            draw(sphere, 0xff777b75, x, terrainHeight(x,z) + 0.12f*s,
+                z, 0.48f*s, 0.30f*s, 0.38f*s, (x-z)*3f);
+        }
+
+        // Sparse magical crystal fields, not buildings or settlements.
+        for (int i = 0; i < 12; i++) {
+            float x = -44f + i * 8f;
+            float z = -26f + (i % 3) * 5.2f;
+            float base = terrainHeight(x,z);
+            draw(cone, 0xff8069b9, x, base, z, 0.38f, 1.25f, 0.38f, i * 17f);
+            draw(cone, 0xffbba5ef, x + 0.30f, base, z + 0.18f,
+                0.22f, 0.78f, 0.22f, i * -13f);
         }
 
         for (Agent a : agents) drawAgent(a);
     }
 
-    private void drawSettlement(float cx, float cz, int style) {
-        for (int i = 0; i < 9; i++) {
-            float x = cx + (i % 3 - 1) * 1.75f;
-            float z = cz + (i / 3 - 1) * 1.55f;
-            drawHouse(x, z, style, i);
-        }
-        draw(cylinder, 0xff8e744e, cx, 0f, cz - 3.1f, 0.13f, 1.1f, 0.13f, 0f);
-        draw(cone, 0xffd7b56e, cx, 0.95f, cz - 3.1f, 0.85f, 1.1f, 0.85f, 0f);
-    }
-
-    private void drawHouse(float x, float z, int style, int index) {
-        int wall = style == 1 ? 0xff858983 : (style == 2 ? 0xff7c786e : 0xffa9815b);
-        int roof = style == 2 ? 0xff536778 : (style == 1 ? 0xff665348 : 0xff754b43);
-        draw(cube, wall, x, 0.55f, z, 1.35f, 1.1f + (index % 2) * 0.12f, 1.2f, 0f);
-        draw(cone, roof, x, 1.08f, z, 1.65f, 1.15f, 1.48f, 45f);
-        draw(cube, 0xff4d392f, x, 0.32f, z + 0.61f, 0.28f, 0.64f, 0.045f, 0f);
-        draw(cube, 0xffe6c27b, x - 0.42f, 0.72f, z + 0.615f, 0.22f, 0.25f, 0.05f, 0f);
-    }
-
     private void drawAgent(Agent a) {
-        float bob = (float) Math.sin(a.animation) * 0.07f;
-        draw(sphere, 0x50101915, a.x, 0.035f, a.z, 0.34f, 0.025f, 0.27f, 0f);
+        float base = terrainHeight(a.x, a.z);
+        float bob = (float)Math.sin(a.animation) * 0.045f;
+        float h = a.stature;
+        float w = a.build;
+        int clothes = RACE_COLORS[a.race];
+        draw(sphere, 0x50101915, a.x, base + 0.035f, a.z,
+            0.31f*w, 0.025f, 0.24f*w, 0f);
         if (a.id == selected) {
-            draw(ring, 0xffffd77b, a.x, 0.08f, a.z, 0.78f, 1f, 0.78f, 0f);
+            draw(ring, 0xffffd77b, a.x, base + 0.08f, a.z, 0.78f, 1f, 0.78f, 0f);
         }
-        draw(sphere, RACE_COLORS[a.race], a.x, 0.55f + bob, a.z, 0.27f, 0.43f, 0.24f, 0f);
-        draw(sphere, 0xffe5c4a0, a.x, 1.08f + bob, a.z, 0.205f, 0.205f, 0.205f, 0f);
-        draw(sphere, a.race == 1 ? 0xff396c4a : 0xff49382e,
-            a.x, 1.23f + bob, a.z, 0.19f, 0.07f, 0.19f, 0f);
+
+        draw(sphere, clothes, a.x, base + 0.66f*h + bob, a.z,
+            0.28f*w, 0.39f*h, 0.22f*w, 0f);
+        draw(sphere, clothes ^ 0x00151515, a.x, base + 0.34f*h + bob, a.z,
+            0.24f*w, 0.22f*h, 0.20f*w, 0f);
+        draw(cylinder, 0xff423a34, a.x - 0.105f*w, base + 0.02f,
+            a.z, 0.095f*w, 0.36f*h, 0.095f*w, 0f);
+        draw(cylinder, 0xff423a34, a.x + 0.105f*w, base + 0.02f,
+            a.z, 0.095f*w, 0.36f*h, 0.095f*w, 0f);
+        draw(sphere, clothes, a.x, base + 0.79f*h + bob, a.z,
+            0.43f*w, 0.12f*h, 0.17f*w, 0f);
+        draw(sphere, a.skin, a.x, base + 1.08f*h + bob, a.z,
+            0.17f*h, 0.18f*h, 0.16f*h, 0f);
+        draw(sphere, a.hair, a.x, base + 1.20f*h + bob, a.z - 0.015f,
+            0.18f*h, 0.085f*h, 0.17f*h, 0f);
     }
 
     private void drawStrip(float x1, float z1, float x2, float z2, float thickness, int color) {
@@ -482,13 +558,27 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
 
     private Mesh createGround(float rx, float rz, int segments) {
         ArrayList<Float> v = new ArrayList<>();
-        float[] center = {0f, 0f, 0f};
-        for (int i = 0; i < segments; i++) {
-            double a0 = 2.0 * Math.PI * i / segments;
-            double a1 = 2.0 * Math.PI * (i+1) / segments;
-            float[] p0 = {(float)Math.cos(a0)*rx, 0f, (float)Math.sin(a0)*rz};
-            float[] p1 = {(float)Math.cos(a1)*rx, 0f, (float)Math.sin(a1)*rz};
-            addTriangle(v, center, p0, p1);
+        float stepX = (2f * rx) / segments;
+        float stepZ = (2f * rz) / segments;
+        float[][][] points = new float[segments + 1][segments + 1][3];
+        for (int z = 0; z <= segments; z++) {
+            for (int x = 0; x <= segments; x++) {
+                float wx = -rx + x * stepX;
+                float wz = -rz + z * stepZ;
+                points[z][x][0] = wx;
+                points[z][x][1] = terrainHeight(wx, wz);
+                points[z][x][2] = wz;
+            }
+        }
+        for (int z = 0; z < segments; z++) {
+            for (int x = 0; x < segments; x++) {
+                float[] p00 = points[z][x];
+                float[] p10 = points[z][x+1];
+                float[] p01 = points[z+1][x];
+                float[] p11 = points[z+1][x+1];
+                addTriangle(v, p00, p01, p10);
+                addTriangle(v, p10, p01, p11);
+            }
         }
         return mesh(v);
     }
@@ -583,39 +673,69 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 touchMoved = false;
                 pinchDistance = 0f;
                 return true;
+
             case MotionEvent.ACTION_POINTER_DOWN:
                 if (event.getPointerCount() >= 2) {
                     pinchDistance = pointerDistance(event);
+                    pinchMidX = (event.getX(0) + event.getX(1)) * 0.5f;
+                    pinchMidY = (event.getY(0) + event.getY(1)) * 0.5f;
                 }
                 touchMoved = true;
                 return true;
+
             case MotionEvent.ACTION_MOVE:
                 if (event.getPointerCount() >= 2) {
-                    float next = pointerDistance(event);
-                    if (pinchDistance > 0f && next > 0f) {
-                        cameraDistance *= pinchDistance / next;
-                        cameraDistance = Math.max(21f, Math.min(52f, cameraDistance));
+                    float nextDistance = pointerDistance(event);
+                    float midX = (event.getX(0) + event.getX(1)) * 0.5f;
+                    float midY = (event.getY(0) + event.getY(1)) * 0.5f;
+
+                    if (pinchDistance > 0f && nextDistance > 0f) {
+                        cameraDistance *= pinchDistance / nextDistance;
+                        cameraDistance = Math.max(24f, Math.min(155f, cameraDistance));
                     }
-                    pinchDistance = next;
+
+                    float panDx = midX - pinchMidX;
+                    float panDy = midY - pinchMidY;
+                    float panScale = cameraDistance / Math.max(1, height) * 1.35f;
+                    float rightX = (float)Math.cos(cameraYaw);
+                    float rightZ = -(float)Math.sin(cameraYaw);
+                    float forwardX = -(float)Math.sin(cameraYaw);
+                    float forwardZ = -(float)Math.cos(cameraYaw);
+                    cameraX += (-panDx * rightX + panDy * forwardX) * panScale;
+                    cameraZ += (-panDx * rightZ + panDy * forwardZ) * panScale;
+
+                    pinchDistance = nextDistance;
+                    pinchMidX = midX;
+                    pinchMidY = midY;
                     touchMoved = true;
                 } else {
                     float dx = x - lastX;
                     float dy = y - lastY;
                     if (Math.abs(x - downX) + Math.abs(y - downY) > 10f) touchMoved = true;
-                    cameraX -= dx * cameraDistance / Math.max(1, width) * 1.7f;
-                    cameraZ += dy * cameraDistance / Math.max(1, height) * 1.7f;
+                    cameraYaw -= dx * 0.0062f;
+                    cameraPitch += dy * 0.0042f;
+                    cameraPitch = Math.max(0.28f, Math.min(1.28f, cameraPitch));
                     lastX = x;
                     lastY = y;
                 }
                 requestRender();
                 return true;
+
             case MotionEvent.ACTION_POINTER_UP:
                 pinchDistance = 0f;
+                int remaining = event.getActionIndex() == 0 ? 1 : 0;
+                if (remaining < event.getPointerCount()) {
+                    lastX = event.getX(remaining);
+                    lastY = event.getY(remaining);
+                }
                 return true;
+
             case MotionEvent.ACTION_UP:
                 if (!touchMoved) selectAt(x, y);
+                pinchDistance = 0f;
                 requestRender();
                 return true;
+
             default:
                 return true;
         }
@@ -625,7 +745,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         if (e.getPointerCount() < 2) return 0f;
         float dx = e.getX(0) - e.getX(1);
         float dy = e.getY(0) - e.getY(1);
-        return (float) Math.sqrt(dx*dx + dy*dy);
+        return (float)Math.sqrt(dx*dx + dy*dy);
     }
 
     private static class Agent {
@@ -633,14 +753,24 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         final int race;
         final int age;
         final String job;
+        final int skin;
+        final int hair;
+        final float stature;
+        final float build;
         float x, z, targetX, targetZ, animation;
-        Agent(int id, float x, float z, int race, int age, String job) {
+
+        Agent(int id, float x, float z, int race, int age, String job,
+              int skin, int hair, float stature, float build) {
             this.id = id;
             this.x = x;
             this.z = z;
             this.race = race;
             this.age = age;
             this.job = job;
+            this.skin = skin;
+            this.hair = hair;
+            this.stature = stature;
+            this.build = build;
         }
     }
 
