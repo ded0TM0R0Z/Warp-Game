@@ -328,36 +328,10 @@ public final class MainActivity extends Activity {
         firstPersonControls.setGravity(Gravity.BOTTOM | Gravity.CENTER_VERTICAL);
         firstPersonControls.setVisibility(View.GONE);
 
-        LinearLayout movementPad = new LinearLayout(this);
-        movementPad.setOrientation(LinearLayout.VERTICAL);
-        movementPad.setGravity(Gravity.CENTER);
-        TextView forward = createHoldButton("ВПЕРЁД",
-            () -> mapView.setFirstPersonMove(1f, 0f),
-            () -> mapView.setFirstPersonMove(0f, 0f));
-        movementPad.addView(forward, new LinearLayout.LayoutParams(dp(94), dp(42)));
-        LinearLayout lateral = new LinearLayout(this);
-        lateral.setOrientation(LinearLayout.HORIZONTAL);
-        TextView left = createHoldButton("ВЛЕВО",
-            () -> mapView.setFirstPersonMove(0f, -1f),
-            () -> mapView.setFirstPersonMove(0f, 0f));
-        TextView back = createHoldButton("НАЗАД",
-            () -> mapView.setFirstPersonMove(-1f, 0f),
-            () -> mapView.setFirstPersonMove(0f, 0f));
-        TextView right = createHoldButton("ВПРАВО",
-            () -> mapView.setFirstPersonMove(0f, 1f),
-            () -> mapView.setFirstPersonMove(0f, 0f));
-        lateral.addView(left, new LinearLayout.LayoutParams(dp(82), dp(42)));
-        LinearLayout.LayoutParams backParams = new LinearLayout.LayoutParams(dp(82), dp(42));
-        backParams.leftMargin = dp(4);
-        lateral.addView(back, backParams);
-        LinearLayout.LayoutParams rightParams = new LinearLayout.LayoutParams(dp(82), dp(42));
-        rightParams.leftMargin = dp(4);
-        lateral.addView(right, rightParams);
-        LinearLayout.LayoutParams lateralParams = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT, dp(42));
-        lateralParams.topMargin = dp(4);
-        movementPad.addView(lateral, lateralParams);
-        firstPersonControls.addView(movementPad);
+        VirtualJoystickView joystick = new VirtualJoystickView(this, (forward, strafe) -> {
+            if (mapView != null) mapView.setFirstPersonMove(forward, strafe);
+        });
+        firstPersonControls.addView(joystick, new LinearLayout.LayoutParams(dp(154), dp(154)));
 
         FrameLayout.LayoutParams movementParams = new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -390,6 +364,13 @@ public final class MainActivity extends Activity {
         meditationParams.topMargin = dp(7);
         actionPad.addView(meditationToggle, meditationParams);
         meditationToggle.setOnClickListener(v -> toggleMeditation());
+        TextView jump = createMenuAction("ПРЫЖОК");
+        LinearLayout.LayoutParams jumpParams = new LinearLayout.LayoutParams(dp(112), dp(46));
+        jumpParams.topMargin = dp(7);
+        actionPad.addView(jump, jumpParams);
+        jump.setOnClickListener(v -> {
+            if (mapView != null) mapView.requestJump();
+        });
         FrameLayout.LayoutParams actionParams = new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM | Gravity.END);
