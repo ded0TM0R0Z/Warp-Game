@@ -1,0 +1,65 @@
+package ru.epoch.magicworld.rpg;
+
+import org.junit.Test;
+import java.util.HashMap;
+import java.util.Map;
+import static org.junit.Assert.*;
+
+public class WorldSaveRepositoryTest {
+    private static final String VALID_LEGACY =
+            "{\"version\":1,\"saved_at\":10,\"world_day\":1,\"camera_x\":0,\"camera_z\":0,\"camera_yaw\":0,\"camera_distance\":8,"
+            + "\"character\":{\"level\":1,\"experience\":0,\"unspent_points\":0,\"health\":100,\"mana\":40,"
+            + "\"strength\":0,\"intelligence\":0,\"magic\":0,\"wisdom\":0,\"dexterity\":0,\"endurance\":0,\"charisma\":0},"
+            + "\"inventory\":[]}";
+
+    @Test public void corruptedCurrentSlotFallsBackToValidLegacySave() {
+        Map<String, String> values = new HashMap<>();
+        values.put("1000_lives_world_v2", "{not-json");
+        values.put("1000_lives_world_v1", VALID_LEGACY);
+        WorldSaveRepository repository = new WorldSaveRepository(memoryStorage(values));
+
+        WorldSaveRepository.LoadResult result = repository.load();
+
+        assertTrue(result.isSuccess());
+        assertEquals(1, result.data.level);
+        assertNotNull(result.warning);
+        assertTrue(result.warning.contains("повреждено"));
+        assertTrue(values.get("1000_lives_world_v2").contains("\"version\":2"));
+        assertEquals(VALID_LEGACY, values.get("1000_lives_world_v1"));
+    }
+
+    @Test public void corruptedCurrentSlotWithoutLegacyReturnsFailure() {
+        Map<String, String> values = new HashMap<>();
+        values.put("1000_lives_world_v2", "{not-json");
+        WorldSaveRepository.LoadResult result =
+                new WorldSaveRepository(memoryStorage(values)).load();
+        assertFalse(result.isSuccess());
+        assertTrue(result.error.contains("Повреждённое"));
+    }
+
+    @Test public void failedMigrationStillReturnsRecoverableLegacyProfile() {
+        final Map<String, String> values = new HashMap<>();
+        values.put("1000_lives_world_v1", VALID_LEGACY);
+        WorldSaveRepository.Storage storage = new WorldSaveRepository.Storage() {
+            @Override public String read(String key) { return values.get(key); }
+            @Override public void writeAtomically(String key, String value) throws Exception {
+                throw new Exception("storage unavailable");
+            }
+            @Override public void delete(String key) { values.remove(key); }
+        };
+        WorldSaveRepository.LoadResult result = new WorldSaveRepository(storage).load();
+        assertTrue(result.isSuccess());
+        assertNotNull(result.warning);
+        assertTrue(result.warning.contains("не удалось"));
+    }
+
+    private WorldSaveRepository.Storage memoryStorage(final Map<String, String> values) {
+        return new WorldSaveRepository.Storage() {
+            @Override public String read(String key) { return values.get(key); }
+            @Override public void writeAtomically(String key, String value) {
+                values.put(key, value);
+            }
+            @Override public void delete(String key) { values.remove(key); }
+        };
+    }
+}
