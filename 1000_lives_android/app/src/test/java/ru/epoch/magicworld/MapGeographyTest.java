@@ -166,10 +166,10 @@ public class MapGeographyTest {
 
     @Test
     public void lightningFissureHasSeveralSharpBends() {
-        float a = MapGeography.riftOffsetAt(-0.72f * MapGeography.riftHalfLength());
-        float b = MapGeography.riftOffsetAt(-0.46f * MapGeography.riftHalfLength());
-        float c = MapGeography.riftOffsetAt(-0.20f * MapGeography.riftHalfLength());
-        float d = MapGeography.riftOffsetAt(0.06f * MapGeography.riftHalfLength());
+        float a = MapGeography.riftOffsetAt(-46f * MapGeography.WORLD_SCALE);
+        float b = MapGeography.riftOffsetAt(-32f * MapGeography.WORLD_SCALE);
+        float c = MapGeography.riftOffsetAt(-18f * MapGeography.WORLD_SCALE);
+        float d = MapGeography.riftOffsetAt(-4f * MapGeography.WORLD_SCALE);
         assertTrue(Math.abs(a - b) > 5f);
         assertTrue(Math.abs(b - c) > 5f);
         assertTrue(Math.abs(c - d) > 5f);

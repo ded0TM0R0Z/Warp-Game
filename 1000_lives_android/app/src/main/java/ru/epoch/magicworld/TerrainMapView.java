@@ -528,8 +528,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
                 float[] point = MapGeography.riftPointAt(along, across);
                 float x = point[0], z = point[1];
 
-                if (x < minX - 2.5f || x >= maxX + 2.5f
-                    || z < minZ - 2.5f || z >= maxZ + 2.5f) continue;
+                if (x < minX || x >= maxX || z < minZ || z >= maxZ) continue;
                 float depth = MapGeography.riftDepthAt(x, z);
                 if (depth < MapGeography.riftDepth() * 0.42f) continue;
 
