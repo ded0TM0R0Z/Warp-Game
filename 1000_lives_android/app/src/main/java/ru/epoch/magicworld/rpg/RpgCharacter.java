@@ -137,5 +137,11 @@ public final class RpgCharacter {
 
     public boolean isAlive() { return currentHealth > 0; }
 
+    /** Death recovery restores vital resources without resetting earned progression. */
+    public void respawn() {
+        currentHealth = maxHealth();
+        currentMana = maxMana();
+    }
+
     private static int clamp(int value, int min, int max) { return Math.max(min, Math.min(max, value)); }
 }
