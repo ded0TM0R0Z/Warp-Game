@@ -30,6 +30,7 @@ public final class PlayerInfoPanel extends LinearLayout {
     private final RpgProfile profile;
     private int selectedTab;
     private CloseListener closeListener;
+    private Runnable equipmentChangedListener;
 
     public PlayerInfoPanel(Context context, RpgProfile playerProfile) {
         super(context);
@@ -107,6 +108,7 @@ public final class PlayerInfoPanel extends LinearLayout {
     }
 
     public void setCloseListener(CloseListener listener) { closeListener = listener; }
+    public void setEquipmentChangedListener(Runnable listener) { equipmentChangedListener = listener; }
     public void refreshContent() { refresh(); }
 
     private void refresh() {
@@ -177,21 +179,30 @@ public final class PlayerInfoPanel extends LinearLayout {
             if (item.getType() != Item.Type.WEAPON && item.getType() != Item.Type.ARMOR) continue;
             hasActions = true;
             TextView equip = actionButton("НАДЕТЬ: " + item.getName(), () -> {
-                if (equipment.equip(item.getId(), inventory)) refresh();
+                if (equipment.equip(item.getId(), inventory)) {
+                    refresh();
+                    if (equipmentChangedListener != null) equipmentChangedListener.run();
+                }
             });
             actionControls.addView(equip, new LayoutParams(LayoutParams.MATCH_PARENT, dp(38)));
         }
         if (equipment.getWeapon() != null) {
             hasActions = true;
             TextView unequip = actionButton("СНЯТЬ ОРУЖИЕ", () -> {
-                if (equipment.unequip(Item.Type.WEAPON, inventory)) refresh();
+                if (equipment.unequip(Item.Type.WEAPON, inventory)) {
+                    refresh();
+                    if (equipmentChangedListener != null) equipmentChangedListener.run();
+                }
             });
             actionControls.addView(unequip, new LayoutParams(LayoutParams.MATCH_PARENT, dp(38)));
         }
         if (equipment.getArmor() != null) {
             hasActions = true;
             TextView unequip = actionButton("СНЯТЬ БРОНЮ", () -> {
-                if (equipment.unequip(Item.Type.ARMOR, inventory)) refresh();
+                if (equipment.unequip(Item.Type.ARMOR, inventory)) {
+                    refresh();
+                    if (equipmentChangedListener != null) equipmentChangedListener.run();
+                }
             });
             actionControls.addView(unequip, new LayoutParams(LayoutParams.MATCH_PARENT, dp(38)));
         }
