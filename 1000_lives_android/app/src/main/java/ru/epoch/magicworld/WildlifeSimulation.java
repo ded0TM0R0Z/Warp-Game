@@ -44,6 +44,7 @@ final class WildlifeSimulation {
     float foodReserve(int index) { return animals[index].foodReserve; }
     float health(int index) { return animals[index].health; }
     boolean isAlive(int index) { return animals[index].alive; }
+    long id(int index) { return animals[index].id; }
     long motherId(int index) { return animals[index].motherId; }
 
     static boolean isSafePosition(float x, float z) {
@@ -148,6 +149,7 @@ final class WildlifeSimulation {
     private boolean overlapsExisting(float x, float z, float minimumDistance) {
         float minimumSquared = minimumDistance * minimumDistance;
         for (int i = 0; i < count; i++) {
+            if (!animals[i].alive) continue;
             float dx = x - animals[i].x;
             float dz = z - animals[i].z;
             if (dx * dx + dz * dz < minimumSquared) return true;
