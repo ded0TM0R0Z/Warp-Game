@@ -67,6 +67,42 @@ public class ResidentSimulationCoreTest {
         assertTrue("new family bonds should be written to world history", bondRecorded);
     }
 
+    @Test public void compatibleCoupleCanHaveAChildWithParentLineage() {
+        ResidentSimulationCore sim = new ResidentSimulationCore();
+        ResidentProfile mother = new ResidentProfile(1L, ResidentProfile.Sex.FEMALE,
+            25f * 365.25f, ResidentProfile.Profession.NONE, 0f, 0f, 3L);
+        ResidentProfile father = new ResidentProfile(2L, ResidentProfile.Sex.MALE,
+            26f * 365.25f, ResidentProfile.Profession.NONE, 1f, 0f, 4L);
+        mother.setNeeds(10f, 10f, 10f, 95f);
+        father.setNeeds(10f, 10f, 10f, 95f);
+        sim.addResident(mother);
+        sim.addResident(father);
+
+        for (int i = 0; i < 13; i++) sim.advance(8f);
+
+        assertEquals(father.id(), mother.partnerId());
+        assertEquals(mother.id(), father.partnerId());
+        ResidentProfile child = null;
+        for (ResidentProfile resident : sim.residents()) {
+            if (resident.hasParents()) {
+                child = resident;
+                break;
+            }
+        }
+        assertTrue("a stable compatible couple should eventually have a child", child != null);
+        assertEquals(mother.id(), child.motherId());
+        assertEquals(father.id(), child.fatherId());
+        assertTrue("a newborn should begin as a child", child.isChild());
+        boolean birthRecorded = false;
+        for (WorldHistoryLog.Event event : sim.history().snapshot()) {
+            if (event.type == WorldHistoryLog.Type.BIRTH
+                && event.subjectId == child.id() && event.relatedId == mother.id()) {
+                birthRecorded = true;
+            }
+        }
+        assertTrue("family birth should be recorded in world history", birthRecorded);
+    }
+
     @Test public void incompatiblePersonalitiesDevelopNegativeRelationships() {
         ResidentSimulationCore sim = new ResidentSimulationCore();
         ResidentProfile first = new ResidentProfile(1L, ResidentProfile.Sex.FEMALE,
