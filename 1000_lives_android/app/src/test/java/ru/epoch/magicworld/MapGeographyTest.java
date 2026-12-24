@@ -6,12 +6,12 @@ import static org.junit.Assert.assertTrue;
 
 public class MapGeographyTest {
     @Test
-    public void mapIsLargerAndKeepsACompactChunkGrid() {
+    public void mapIsSquareAndKeepsACompactChunkGrid() {
         assertEquals(576f, MapGeography.MAP_WIDTH, 0.001f);
-        assertEquals(324f, MapGeography.MAP_DEPTH, 0.001f);
+        assertEquals(MapGeography.MAP_WIDTH, MapGeography.MAP_DEPTH, 0.001f);
         assertEquals(8, MapGeography.CHUNKS_X);
-        assertEquals(6, MapGeography.CHUNKS_Z);
-        assertTrue(MapGeography.GRID_CELLS_X * MapGeography.GRID_CELLS_Z <= 21000);
+        assertEquals(8, MapGeography.CHUNKS_Z);
+        assertTrue(MapGeography.GRID_CELLS_X * MapGeography.GRID_CELLS_Z <= 40000);
     }
 
     @Test
@@ -34,17 +34,17 @@ public class MapGeographyTest {
     }
 
     @Test
-    public void twoRiverProfilesDescendAndJoinAtTheSameHeight() {
+    public void riverProfilesDescendAndJoinAtTheSameHeight() {
         float previous = MapGeography.riverSurfaceHeight(0, 0f);
         for (int i = 1; i <= 100; i++) {
             float next = MapGeography.riverSurfaceHeight(0, i / 100f);
-            assertTrue("main river must descend downstream", next < previous);
+            assertTrue(next < previous);
             previous = next;
         }
         previous = MapGeography.riverSurfaceHeight(1, 0f);
         for (int i = 1; i <= 100; i++) {
             float next = MapGeography.riverSurfaceHeight(1, i / 100f);
-            assertTrue("tributary must descend toward its mouth", next < previous);
+            assertTrue(next < previous);
             previous = next;
         }
         assertEquals(MapGeography.riverSurfaceHeight(0, 0.6875f),
@@ -62,6 +62,33 @@ public class MapGeographyTest {
     }
 
     @Test
+    public void everyLakeHasAFlatSurfaceAndAnUnderwaterBasin() {
+        float[][] lakes = MapGeography.lakes();
+        for (int i = 0; i < lakes.length; i++) {
+            float level = MapGeography.lakeSurfaceHeight(i);
+            assertEquals(level - MapGeography.LAKE_BED_DEPTH,
+                MapGeography.terrainHeight(lakes[i][0], lakes[i][1]), 0.03f);
+            assertTrue(MapGeography.lakeBedHeight(i) < level);
+        }
+    }
+
+    @Test
+    public void lakeShorelineRisesSmoothlyAboveTheWaterline() {
+        float[][] lakes = MapGeography.lakes();
+        for (int i = 0; i < lakes.length; i++) {
+            float level = MapGeography.lakeSurfaceHeight(i);
+            float rx = lakes[i][2] * 0.94f;
+            float rz = lakes[i][3] * 0.94f;
+            float edge = MapGeography.terrainHeight(lakes[i][0] + rx + 0.2f, lakes[i][1]);
+            float near = MapGeography.terrainHeight(lakes[i][0] + rx + 5f, lakes[i][1]);
+            float far = MapGeography.terrainHeight(lakes[i][0] + rx + 20f, lakes[i][1]);
+            assertTrue(edge > level + 0.3f);
+            assertTrue(near > level + 0.15f);
+            assertTrue(far > level - 0.5f);
+        }
+    }
+
+    @Test
     public void lakesStayClearOfTheRiverNetwork() {
         for (float[] lake : MapGeography.lakes()) {
             float[] center = {lake[0], lake[1]};
@@ -74,31 +101,31 @@ public class MapGeographyTest {
     public void terrainHasVisibleReliefWithoutUnboundedSpikes() {
         float min = Float.MAX_VALUE;
         float max = -Float.MAX_VALUE;
-        for (int z = 0; z <= 36; z++) {
-            for (int x = 0; x <= 64; x++) {
-                float wx = -MapGeography.MAP_WIDTH * 0.5f + MapGeography.MAP_WIDTH * x / 64f;
-                float wz = -MapGeography.MAP_DEPTH * 0.5f + MapGeography.MAP_DEPTH * z / 36f;
+        for (int z = 0; z <= 48; z++) {
+            for (int x = 0; x <= 48; x++) {
+                float wx = -MapGeography.MAP_WIDTH * 0.5f + MapGeography.MAP_WIDTH * x / 48f;
+                float wz = -MapGeography.MAP_DEPTH * 0.5f + MapGeography.MAP_DEPTH * z / 48f;
                 float h = MapGeography.terrainHeight(wx, wz);
                 min = Math.min(min, h);
                 max = Math.max(max, h);
             }
         }
         assertTrue(max - min > 18f);
-        assertTrue(max < 45f);
+        assertTrue(max < 52f);
         assertTrue(min > -9f);
     }
 
     @Test
-    public void worldContainsDenseForestsMeadowsWetlandsAndRockyGround() {
+    public void squareWorldHasDenseForestsAndNoDominantEmptyBiome() {
         int forests = 0;
         int plains = 0;
         int swamps = 0;
         int mountains = 0;
         int samples = 0;
-        for (int z = 0; z <= 36; z++) {
+        for (int z = 0; z <= 64; z++) {
             for (int x = 0; x <= 64; x++) {
                 float wx = -MapGeography.MAP_WIDTH * 0.5f + MapGeography.MAP_WIDTH * x / 64f;
-                float wz = -MapGeography.MAP_DEPTH * 0.5f + MapGeography.MAP_DEPTH * z / 36f;
+                float wz = -MapGeography.MAP_DEPTH * 0.5f + MapGeography.MAP_DEPTH * z / 64f;
                 BiomeMap.Biome biome = MapGeography.biomeAt(wx, wz);
                 if (biome == BiomeMap.Biome.FOREST) forests++;
                 if (biome == BiomeMap.Biome.PLAINS) plains++;
@@ -107,8 +134,8 @@ public class MapGeographyTest {
                 samples++;
             }
         }
-        assertTrue("forest coverage must be a substantial part of the map", forests > samples / 7);
-        assertTrue(plains > samples / 12);
+        assertTrue("forests must occupy a substantial share of the square map", forests > samples / 6);
+        assertTrue("there must still be open meadows", plains > samples / 14);
         assertTrue(swamps > 0);
         assertTrue(mountains > 0);
     }

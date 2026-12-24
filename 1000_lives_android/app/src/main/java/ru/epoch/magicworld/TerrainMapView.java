@@ -53,7 +53,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private float cameraZ = 0f;
     private float cameraYaw = 0f;
     private final float cameraPitch = 0.82f;
-    private float cameraDistance = 430f;
+    private float cameraDistance = 650f;
 
     private float downX;
     private float downY;
@@ -94,7 +94,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         width = Math.max(1, w);
         height = Math.max(1, h);
         GLES20.glViewport(0, 0, width, height);
-        Matrix.perspectiveM(projection, 0, 42f, (float)width / (float)height, 0.2f, 1400f);
+        Matrix.perspectiveM(projection, 0, 42f, (float)width / (float)height, 0.2f, 1900f);
     }
 
     @Override
@@ -253,7 +253,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             float snow = Math.min(0.20f, (height - 14f) * 0.018f);
             r += snow; g += snow; b += snow;
         }
-        return packColor(r * shade, g * shade, b * shade);
+        return packGroundColor(r * shade, g * shade, b * shade);
     }
 
     private void appendNaturalDecoration(FloatBuilder out, int chunkX, int chunkZ,
@@ -265,7 +265,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         Random random = new Random(MapGeography.SEED ^ (chunkX * 73856093) ^ (chunkZ * 19349663));
 
         int treeCount = 0;
-        for (int attempt = 0; attempt < 2400 && treeCount < 96; attempt++) {
+        for (int attempt = 0; attempt < 2500 && treeCount < 88; attempt++) {
             float x = minX + random.nextFloat() * (maxX - minX);
             float z = minZ + random.nextFloat() * (maxZ - minZ);
             if (MapGeography.biomeAt(x, z) != BiomeMap.Biome.FOREST || MapGeography.isWater(x, z)) continue;
@@ -275,20 +275,33 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             treeCount++;
         }
 
+        // A few isolated trees and groves break up large open meadow patches.
+        int meadowTreeCount = 0;
+        for (int attempt = 0; attempt < 700 && meadowTreeCount < 9; attempt++) {
+            float x = minX + random.nextFloat() * (maxX - minX);
+            float z = minZ + random.nextFloat() * (maxZ - minZ);
+            if (MapGeography.biomeAt(x, z) != BiomeMap.Biome.PLAINS || MapGeography.isWater(x, z)) continue;
+            if (MapGeography.distanceToWater(x, z) < 5f) continue;
+            float size = 0.48f + random.nextFloat() * 0.28f;
+            appendTree(out, x, MapGeography.terrainHeight(x, z), z, size, random);
+            meadowTreeCount++;
+        }
+
         int bushCount = 0;
-        for (int attempt = 0; attempt < 1100 && bushCount < 54; attempt++) {
+        for (int attempt = 0; attempt < 1400 && bushCount < 68; attempt++) {
             float x = minX + random.nextFloat() * (maxX - minX);
             float z = minZ + random.nextFloat() * (maxZ - minZ);
             BiomeMap.Biome biome = MapGeography.biomeAt(x, z);
             if (MapGeography.isWater(x, z)) continue;
-            if (biome != BiomeMap.Biome.FOREST && biome != BiomeMap.Biome.SWAMP) continue;
+            if (biome != BiomeMap.Biome.FOREST && biome != BiomeMap.Biome.SWAMP
+                && !(biome == BiomeMap.Biome.PLAINS && random.nextFloat() < 0.38f)) continue;
             appendBush(out, x, MapGeography.terrainHeight(x, z), z,
-                0.72f + random.nextFloat() * 0.72f, random);
+                0.62f + random.nextFloat() * 0.72f, random);
             bushCount++;
         }
 
         int rockCount = 0;
-        for (int attempt = 0; attempt < 620 && rockCount < 24; attempt++) {
+        for (int attempt = 0; attempt < 700 && rockCount < 22; attempt++) {
             float x = minX + random.nextFloat() * (maxX - minX);
             float z = minZ + random.nextFloat() * (maxZ - minZ);
             if (MapGeography.biomeAt(x, z) != BiomeMap.Biome.MOUNTAINS || MapGeography.isWater(x, z)) continue;
@@ -297,21 +310,23 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             rockCount++;
         }
 
+        // Quiet grass tufts form a soft ground cover without turning meadows neon.
         int flowerCount = 0;
         int grassCount = 0;
-        for (int attempt = 0; attempt < 560 && (flowerCount < 24 || grassCount < 42); attempt++) {
+        for (int attempt = 0; attempt < 1500 && (flowerCount < 18 || grassCount < 112); attempt++) {
             float x = minX + random.nextFloat() * (maxX - minX);
             float z = minZ + random.nextFloat() * (maxZ - minZ);
             BiomeMap.Biome biome = MapGeography.biomeAt(x, z);
             if (MapGeography.isWater(x, z) || biome == BiomeMap.Biome.MOUNTAINS) continue;
             float base = MapGeography.terrainHeight(x, z);
             if ((biome == BiomeMap.Biome.PLAINS || biome == BiomeMap.Biome.RIVERBANK)
-                && grassCount < 42 && MapGeography.distanceToWater(x, z) > 4f) {
+                && grassCount < 112 && MapGeography.distanceToWater(x, z) > 3.5f) {
                 appendGrassClump(out, x, base, z, random);
                 grassCount++;
             }
             if ((biome == BiomeMap.Biome.PLAINS || biome == BiomeMap.Biome.RIVERBANK
-                || biome == BiomeMap.Biome.SWAMP) && flowerCount < 24) {
+                || biome == BiomeMap.Biome.SWAMP) && flowerCount < 18
+                && random.nextFloat() < 0.6f) {
                 appendFlower(out, x, base, z, random);
                 flowerCount++;
             }
@@ -512,18 +527,19 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         for (int lakeIndex = 0; lakeIndex < lakes.length; lakeIndex++) {
             float[] lake = lakes[lakeIndex];
             float cx = lake[0], cz = lake[1], rx = lake[2] * 0.94f, rz = lake[3] * 0.94f;
-            int segments = 64;
+            float surface = MapGeography.lakeSurfaceHeight(lakeIndex);
+            int segments = 80;
+            int color = lakeIndex == 0 ? 0xff397fa0 : 0xff4289a7;
             for (int i = 0; i < segments; i++) {
                 double a0 = Math.PI * 2.0 * i / segments;
                 double a1 = Math.PI * 2.0 * (i + 1) / segments;
                 float c0 = (float)Math.cos(a0), s0 = (float)Math.sin(a0);
                 float c1 = (float)Math.cos(a1), s1 = (float)Math.sin(a1);
-                float in0x = cx + c0 * rx, in0z = cz + s0 * rz;
-                float in1x = cx + c1 * rx, in1z = cz + s1 * rz;
-                water.flatTriangle(cx, MapGeography.WATER_SURFACE_HEIGHT, cz,
-                    in0x, MapGeography.WATER_SURFACE_HEIGHT, in0z,
-                    in1x, MapGeography.WATER_SURFACE_HEIGHT, in1z,
-                    lakeIndex == 0 ? 0xff397fa0 : 0xff4289a7);
+                float edge0x = cx + c0 * rx, edge0z = cz + s0 * rz;
+                float edge1x = cx + c1 * rx, edge1z = cz + s1 * rz;
+                water.flatTriangle(cx, surface, cz,
+                    edge0x, surface, edge0z,
+                    edge1x, surface, edge1z, color);
             }
         }
     }
@@ -591,14 +607,24 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             "uniform vec3 uLightDirection;\n" +
             "varying vec4 vColor;\n" +
             "varying float vLight;\n" +
+            "varying vec3 vWorldPosition;\n" +
             "void main(){ gl_Position=uMvp*vec4(aPosition,1.0); " +
             "vec3 n=normalize(aNormal); float d=max(dot(n,normalize(uLightDirection)),0.0); " +
-            "vLight=0.62+0.38*d; vColor=aColor; }";
+            "vLight=0.62+0.38*d; vColor=aColor; vWorldPosition=aPosition; }";
         String fragment =
             "precision mediump float;\n" +
             "varying vec4 vColor;\n" +
             "varying float vLight;\n" +
-            "void main(){ gl_FragColor=vec4(vColor.rgb*vLight,vColor.a); }";
+            "varying vec3 vWorldPosition;\n" +
+            "void main(){ " +
+            "vec2 cell=floor(vWorldPosition.xz*2.2); " +
+            "float grain=fract(sin(dot(cell,vec2(12.9898,78.233)))*43758.5453); " +
+            "float waves=sin(vWorldPosition.x*1.85+sin(vWorldPosition.z*0.85))*" +
+            "cos(vWorldPosition.z*1.63+vWorldPosition.x*0.58); " +
+            "float texture=(grain-0.5)*0.045+waves*0.014; " +
+            "float groundMask=1.0-step(0.8,vColor.a); " +
+            "vec3 shaded=vColor.rgb*(1.0+texture*groundMask)*vLight; " +
+            "gl_FragColor=vec4(shaded,1.0); }";
         int vs = compileShader(GLES20.GL_VERTEX_SHADER, vertex);
         int fs = compileShader(GLES20.GL_FRAGMENT_SHADER, fragment);
         int result = GLES20.glCreateProgram();
@@ -644,6 +670,14 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         int gi = Math.max(0, Math.min(255, Math.round(g * 255f)));
         int bi = Math.max(0, Math.min(255, Math.round(b * 255f)));
         return 0xff000000 | (ri << 16) | (gi << 8) | bi;
+    }
+
+    // Alpha 0.5 marks terrain vertices so the shader can add a subtle grass-grain pattern.
+    private static int packGroundColor(float r, float g, float b) {
+        int ri = Math.max(0, Math.min(255, Math.round(r * 255f)));
+        int gi = Math.max(0, Math.min(255, Math.round(g * 255f)));
+        int bi = Math.max(0, Math.min(255, Math.round(b * 255f)));
+        return 0x80000000 | (ri << 16) | (gi << 8) | bi;
     }
 
     private static final class GpuMesh {
@@ -765,7 +799,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
                     float nextAngle = pointerAngle(event);
                     if (pinchDistance > 0f && nextDistance > 0f) {
                         cameraDistance *= pinchDistance / nextDistance;
-                        cameraDistance = Math.max(62f, Math.min(980f, cameraDistance));
+                        cameraDistance = Math.max(62f, Math.min(1450f, cameraDistance));
                     }
                     float delta = nextAngle - twoFingerAngle;
                     while (delta > Math.PI) delta -= (float)(Math.PI * 2.0);

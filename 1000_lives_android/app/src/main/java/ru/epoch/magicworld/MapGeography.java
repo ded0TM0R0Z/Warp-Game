@@ -2,18 +2,15 @@ package ru.epoch.magicworld;
 
 import java.util.Arrays;
 
-/**
- * Deterministic, simulation-free geography for the map-only prototype.
- * Coordinates are world units; X spans west/east and Z spans north/south.
- */
+/** Deterministic map geography with continuous terrain, river profiles and lake basins. */
 final class MapGeography {
     static final float MAP_WIDTH = 576f;
-    static final float MAP_DEPTH = 324f;
+    static final float MAP_DEPTH = 576f;
 
     static final int GRID_CELLS_X = 192;
-    static final int GRID_CELLS_Z = 108;
+    static final int GRID_CELLS_Z = 192;
     static final int CHUNK_CELLS_X = 24;
-    static final int CHUNK_CELLS_Z = 18;
+    static final int CHUNK_CELLS_Z = 24;
     static final int CHUNKS_X = GRID_CELLS_X / CHUNK_CELLS_X;
     static final int CHUNKS_Z = GRID_CELLS_Z / CHUNK_CELLS_Z;
 
@@ -23,7 +20,9 @@ final class MapGeography {
     static final float TRIBUTARY_HALF_WIDTH = 2.25f;
     static final float WATER_SURFACE_HEIGHT = -1.55f;
     static final float RIVER_BED_DEPTH = 1.65f;
+    static final float LAKE_BED_DEPTH = 2.0f;
     private static final float RIVER_VALLEY_RADIUS = 36f;
+    private static final float LAKE_SHORE_WIDTH = 24f;
 
     private static final float JOIN_T = 0.6875f;
     private static final float[][] MAIN_CONTROL = {
@@ -34,12 +33,13 @@ final class MapGeography {
     };
     private static final float[][] TRIBUTARY_CONTROL = new float[4][2];
 
+    // x, z, radius-x, radius-z, water height. Each lake has a level surface of its own.
     private static final float[][] LAKES = scaledFeatures(new float[][] {
-        {-130f, 52f, 18f, 12f},
-        {137f, 76f, 15f, 12f}
+        {-130f, 52f, 25f, 18f, 8.0f},
+        {137f, 76f, 22f, 17f, 5.5f}
     });
 
-    // Dense, irregular forest regions, distributed across the larger map.
+    // Overlapping irregular forest regions prevent empty bands across the square map.
     private static final float[][] FOREST_PATCHES = scaledFeatures(new float[][] {
         {-152f, -22f, 48f, 41f},
         {-100f, 65f, 46f, 34f},
@@ -52,13 +52,26 @@ final class MapGeography {
         {0f, -4f, 43f, 30f},
         {140f, -100f, 31f, 28f},
         {-118f, -100f, 31f, 24f},
-        {177f, 100f, 27f, 25f}
+        {177f, 100f, 27f, 25f},
+        {-180f, -180f, 42f, 38f},
+        {-70f, -185f, 42f, 34f},
+        {55f, -185f, 45f, 36f},
+        {175f, -175f, 42f, 36f},
+        {-205f, -60f, 38f, 34f},
+        {205f, -55f, 38f, 34f},
+        {-180f, 165f, 40f, 37f},
+        {-70f, 175f, 42f, 34f},
+        {60f, 180f, 46f, 37f},
+        {185f, 180f, 42f, 35f},
+        {-5f, 145f, 37f, 30f}
     });
 
     private static final float[][] SWAMP_PATCHES = scaledFeatures(new float[][] {
         {115f, -18f, 24f, 17f},
         {-165f, 25f, 20f, 15f},
-        {18f, -45f, 18f, 15f}
+        {18f, -45f, 18f, 15f},
+        {-120f, 170f, 22f, 17f},
+        {130f, -180f, 20f, 16f}
     });
 
     // x, z, radius-x, radius-z, peak height.
@@ -68,7 +81,11 @@ final class MapGeography {
         {30f, 88f, 31f, 20f, 18f},
         {-55f, -10f, 31f, 35f, 22f},
         {112f, 10f, 29f, 32f, 18f},
-        {175f, 100f, 27f, 26f, 16f}
+        {175f, 100f, 27f, 26f, 16f},
+        {-145f, -190f, 42f, 37f, 24f},
+        {45f, -205f, 36f, 32f, 20f},
+        {-40f, 190f, 43f, 35f, 25f},
+        {200f, 195f, 40f, 33f, 22f}
     });
 
     private static final float[][] MAIN_RIVER = buildCurve(MAIN_CONTROL, 160);
@@ -85,32 +102,26 @@ final class MapGeography {
 
     private MapGeography() { }
 
-    static float[][] mainRiverCenterline() {
-        return copy(MAIN_RIVER);
+    static float[][] mainRiverCenterline() { return copy(MAIN_RIVER); }
+    static float[][] tributaryCenterline() { return copy(TRIBUTARY_RIVER); }
+    static float[][] lakes() { return copy(LAKES); }
+    static int riverCount() { return 2; }
+
+    static float lakeSurfaceHeight(int lakeIndex) {
+        return LAKES[lakeIndex][4];
     }
 
-    static float[][] tributaryCenterline() {
-        return copy(TRIBUTARY_RIVER);
-    }
-
-    static float[][] lakes() {
-        return copy(LAKES);
-    }
-
-    static int riverCount() {
-        return 2;
+    static float lakeBedHeight(int lakeIndex) {
+        return lakeSurfaceHeight(lakeIndex) - LAKE_BED_DEPTH;
     }
 
     static float riverHalfWidth(int riverIndex) {
         return riverIndex == 0 ? MAIN_RIVER_HALF_WIDTH : TRIBUTARY_HALF_WIDTH;
     }
 
-    /** Longitudinal water profile: both branches descend and meet at the same elevation. */
     static float riverSurfaceHeight(int riverIndex, float t) {
         float progress = clamp(t, 0f, 1f);
-        if (riverIndex == 0) {
-            return 6.5f - 11.5f * progress;
-        }
+        if (riverIndex == 0) return 6.5f - 11.5f * progress;
         float mouthHeight = 6.5f - 11.5f * JOIN_T;
         return mouthHeight + 6.0f * (1f - progress);
     }
@@ -121,7 +132,7 @@ final class MapGeography {
         return Math.min(main[0], tributary[0]);
     }
 
-    /** Distance to the nearest actual water edge, not to the river centerline. */
+    /** Distance from the nearest water surface boundary; zero on the water. */
     static float distanceToWater(float x, float z) {
         float[] main = projectToPolyline(x, z, MAIN_RIVER);
         float[] tributary = projectToPolyline(x, z, TRIBUTARY_RIVER);
@@ -129,12 +140,9 @@ final class MapGeography {
             Math.max(0f, main[0] - MAIN_RIVER_HALF_WIDTH),
             Math.max(0f, tributary[0] - TRIBUTARY_HALF_WIDTH)
         );
-        for (float[] lake : LAKES) {
-            float nx = (x - lake[0]) / (lake[2] * 0.94f);
-            float nz = (z - lake[1]) / (lake[3] * 0.94f);
-            float normalized = (float)Math.sqrt(nx * nx + nz * nz);
-            float edge = Math.max(0f, normalized - 1f) * Math.min(lake[2], lake[3]);
-            best = Math.min(best, edge);
+        for (int i = 0; i < LAKES.length; i++) {
+            float edge = lakeEdgeDistance(x, z, i);
+            best = Math.min(best, Math.max(0f, edge));
         }
         return best;
     }
@@ -144,14 +152,8 @@ final class MapGeography {
         if (main[0] <= MAIN_RIVER_HALF_WIDTH) return true;
         float[] tributary = projectToPolyline(x, z, TRIBUTARY_RIVER);
         if (tributary[0] <= TRIBUTARY_HALF_WIDTH) return true;
-        return isLakeWater(x, z);
-    }
-
-    private static boolean isLakeWater(float x, float z) {
-        for (float[] lake : LAKES) {
-            float nx = (x - lake[0]) / (lake[2] * 0.94f);
-            float nz = (z - lake[1]) / (lake[3] * 0.94f);
-            if (nx * nx + nz * nz <= 1f) return true;
+        for (int i = 0; i < LAKES.length; i++) {
+            if (lakeEdgeDistance(x, z, i) <= 0f) return true;
         }
         return false;
     }
@@ -174,8 +176,8 @@ final class MapGeography {
     }
 
     /**
-     * Terrain is built around the river's longitudinal profile. Near the channel,
-     * high ground is cut into a broad valley and low ground is lifted to a dry bank.
+     * Riverbeds follow their longitudinal water profiles. Lakes have individual flat
+     * water levels and a smooth surrounding bowl and shoreline cut into the same terrain.
      */
     static float terrainHeight(float x, float z) {
         float[] main = projectToPolyline(x, z, MAIN_RIVER);
@@ -187,7 +189,10 @@ final class MapGeography {
         if (tributary[0] <= TRIBUTARY_HALF_WIDTH) {
             return riverSurfaceHeight(1, tributary[1]) - RIVER_BED_DEPTH;
         }
-        if (isLakeWater(x, z)) return WATER_SURFACE_HEIGHT - RIVER_BED_DEPTH;
+
+        for (int i = 0; i < LAKES.length; i++) {
+            if (lakeEdgeDistance(x, z, i) <= 0f) return lakeBedHeight(i);
+        }
 
         float height = baseTerrainHeight(x, z);
         float nearestDistance;
@@ -213,7 +218,29 @@ final class MapGeography {
             if (height > bankTarget) height = lerp(height, bankTarget, influence);
             if (height < minimumBank) height = lerp(height, minimumBank, influence);
         }
-        return clamp(height, -8.5f, 42f);
+
+        for (int i = 0; i < LAKES.length; i++) {
+            float edgeDistance = lakeEdgeDistance(x, z, i);
+            if (edgeDistance >= 0f && edgeDistance < LAKE_SHORE_WIDTH) {
+                float influence = 1f - smooth(edgeDistance / LAKE_SHORE_WIDTH);
+                float lakeLevel = lakeSurfaceHeight(i);
+                float shoreTarget = lakeLevel + 1.2f + edgeDistance * 0.26f;
+                height = lerp(height, shoreTarget, influence);
+                height = Math.max(height, lakeLevel + 0.35f * influence);
+            }
+        }
+        return clamp(height, -8.5f, 48f);
+    }
+
+    /** Signed distance to the waterline ellipse; negative values are underwater. */
+    private static float lakeEdgeDistance(float x, float z, int lakeIndex) {
+        float[] lake = LAKES[lakeIndex];
+        float rx = lake[2] * 0.94f;
+        float rz = lake[3] * 0.94f;
+        float nx = (x - lake[0]) / rx;
+        float nz = (z - lake[1]) / rz;
+        float normalized = (float)Math.sqrt(nx * nx + nz * nz);
+        return (normalized - 1f) * Math.min(rx, rz);
     }
 
     private static float baseTerrainHeight(float x, float z) {
@@ -234,7 +261,7 @@ final class MapGeography {
             float dx = (x - lake[0]) / lake[2];
             float dz = (z - lake[1]) / lake[3];
             lakeBasin = Math.max(lakeBasin,
-                2.8f * (float)Math.exp(-0.5f * (dx * dx + dz * dz)));
+                3.6f * (float)Math.exp(-0.5f * (dx * dx + dz * dz)));
         }
         return rolling + hills + mountainHeight(x, z) - lakeBasin;
     }
@@ -244,7 +271,8 @@ final class MapGeography {
         for (float[] peak : MOUNTAIN_PEAKS) {
             float dx = (x - peak[0]) / peak[2];
             float dz = (z - peak[1]) / peak[3];
-            result += peak[4] * (float)Math.exp(-0.5f * (dx * dx + dz * dz));
+            result = Math.max(result,
+                peak[4] * (float)Math.exp(-0.5f * (dx * dx + dz * dz)));
         }
         return result;
     }
@@ -256,9 +284,7 @@ final class MapGeography {
         float b = hash(x0 + 1, z0);
         float c = hash(x0, z0 + 1);
         float d = hash(x0 + 1, z0 + 1);
-        float top = lerp(a, b, tx);
-        float bottom = lerp(c, d, tx);
-        return lerp(top, bottom, tz);
+        return lerp(lerp(a, b, tx), lerp(c, d, tx), tz);
     }
 
     private static float hash(int x, int z) {
@@ -320,9 +346,9 @@ final class MapGeography {
     private static float[][] buildCurve(float[][] control, int segments) {
         float[][] result = new float[segments + 1][2];
         for (int i = 0; i <= segments; i++) {
-            float[] p = bezier(control, i / (float)segments);
-            result[i][0] = p[0];
-            result[i][1] = p[1];
+            float[] point = bezier(control, i / (float)segments);
+            result[i][0] = point[0];
+            result[i][1] = point[1];
         }
         return result;
     }
