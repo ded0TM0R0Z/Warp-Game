@@ -1229,7 +1229,6 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             GLES20.glUniform4f(tintUniform, tint[0], tint[1], tint[2], tint[3]);
             drawMesh(model);
         }
-        GLES20.glUniformMatrix4fv(normalRotationUniform, 1, false, viewProjection, 0);
         Matrix.setIdentityM(animalNormalRotation, 0);
         GLES20.glUniformMatrix4fv(normalRotationUniform, 1, false, animalNormalRotation, 0);
         GLES20.glUniform4f(tintUniform, 1f, 1f, 1f, 1f);
