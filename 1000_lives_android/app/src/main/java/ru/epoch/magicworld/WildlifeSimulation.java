@@ -56,6 +56,11 @@ final class WildlifeSimulation {
     float predatorZ(int index) { return predators.z(index); }
     float predatorRadius(int index) { return predators.radius(index); }
     long predatorId(int index) { return predators.id(index); }
+    int predatorPackId(int index) { return predators.packId(index); }
+    float predatorHunger(int index) { return predators.hunger(index); }
+    float predatorHealth(int index) { return predators.health(index); }
+    boolean predatorIsHunting(int index) { return predators.isHunting(index); }
+    long predatorTargetPreyId(int index) { return predators.targetPreyId(index); }
 
     /** Called by the autonomous predator simulation after a successful chase. */
     boolean killByPredator(long preyId, long predatorId) {
