@@ -15,6 +15,12 @@ public class StatusEffectSystemTest {
         assertEquals(2, first.get(0).ticksApplied);
         assertEquals(14, first.get(0).amountApplied);
         assertEquals(86, character.getCurrentHealth());
+        try {
+            first.clear();
+            fail("Tick result collection must be immutable");
+        } catch (UnsupportedOperationException expected) {
+            assertEquals(2, first.get(0).ticksApplied);
+        }
         effects.advance(3000);
         assertFalse(effects.has(character, StatusEffectSystem.Type.POISON));
         assertEquals(79, character.getCurrentHealth());
