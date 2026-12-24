@@ -264,29 +264,28 @@ public final class MainActivity extends Activity {
                 () -> runRpgAction(rpgSession.upgradeSkill(ru.epoch.magicworld.rpg.MagicSystem.Skill.CHAIN_LIGHTNING)),
                 () -> { rpgSession.save(); runRpgAction(rpgSession.lastMessage()); }
         };
-        for (int i = 0; i < labels.length; i += 2) {
+        for (int i = 0; i < labels.length; i += 3) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, dp(32));
-            rowParams.bottomMargin = dp(3);
+            rowParams.bottomMargin = dp(2);
             actions.addView(row, rowParams);
-            for (int column = 0; column < 2; column++) {
+            for (int column = 0; column < 3; column++) {
                 int index = i + column;
                 if (index >= labels.length) break;
                 final Runnable action = actionsRun[index];
                 TextView button = createMenuAction(labels[index]);
-                button.setTextSize(9f);
+                button.setTextSize(8f);
                 LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(
                         0, dp(32), 1f);
-                if (column == 0) buttonParams.rightMargin = dp(2);
-                else buttonParams.leftMargin = dp(2);
+                if (column < 2) buttonParams.rightMargin = dp(2);
                 row.addView(button, buttonParams);
                 button.setOnClickListener(v -> action.run());
             }
         }
         FrameLayout.LayoutParams actionParams = new FrameLayout.LayoutParams(
-                dp(190), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.END);
+                dp(218), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.END);
         actionParams.setMargins(dp(4), dp(4), dp(8), dp(10));
         firstPersonOverlay.addView(actions, actionParams);
 
