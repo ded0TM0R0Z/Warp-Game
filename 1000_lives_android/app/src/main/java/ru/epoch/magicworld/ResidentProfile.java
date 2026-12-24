@@ -1,0 +1,105 @@
+package ru.epoch.magicworld;
+
+/** Pure-Java resident state. Values are independent from rendering and Android lifecycle. */
+public final class ResidentProfile {
+    public enum Profession { NONE, GATHERER, FARMER, HUNTER, WOODCUTTER, CRAFTSMAN, BUILDER, GUARD, SCHOLAR }
+    public enum Sex { FEMALE, MALE }
+
+    private final long id;
+    private final Sex sex;
+    private final float sociability, diligence, curiosity, courage;
+    private Profession profession;
+    private float ageDays, health = 100f, hunger, thirst, fatigue, socialNeed = 35f;
+    private float x, z, food, water, wood, ore;
+    private long partnerId = -1L;
+    private boolean alive = true;
+
+    public ResidentProfile(long id, Sex sex, float ageDays, Profession profession,
+                           float x, float z, long personalitySeed) {
+        if (id < 0L) throw new IllegalArgumentException("id must be non-negative");
+        this.id = id;
+        this.sex = sex == null ? Sex.FEMALE : sex;
+        this.ageDays = Math.max(0f, finite(ageDays));
+        this.profession = profession == null ? Profession.NONE : profession;
+        this.x = finite(x);
+        this.z = finite(z);
+        long seed = mix64(personalitySeed ^ id);
+        sociability = unit(seed);
+        diligence = unit(mix64(seed + 0x9e3779b97f4a7c15L));
+        curiosity = unit(mix64(seed + 0x3c6ef372fe94f82aL));
+        courage = unit(mix64(seed + 0xdaa66d2c7ddef743L));
+    }
+
+    public long id() { return id; }
+    public Sex sex() { return sex; }
+    public Profession profession() { return profession; }
+    public float ageDays() { return ageDays; }
+    public float ageYears() { return ageDays / 365.25f; }
+    public float health() { return health; }
+    public float hunger() { return hunger; }
+    public float thirst() { return thirst; }
+    public float fatigue() { return fatigue; }
+    public float socialNeed() { return socialNeed; }
+    public float x() { return x; }
+    public float z() { return z; }
+    public float food() { return food; }
+    public float water() { return water; }
+    public float wood() { return wood; }
+    public float ore() { return ore; }
+    public float sociability() { return sociability; }
+    public float diligence() { return diligence; }
+    public float curiosity() { return curiosity; }
+    public float courage() { return courage; }
+    public long partnerId() { return partnerId; }
+    public boolean isAlive() { return alive; }
+    public boolean isAdult() { return ageDays >= 18f * 365.25f; }
+    public boolean isChild() { return ageDays < 14f * 365.25f; }
+
+    public void setProfession(Profession value) {
+        profession = value == null ? Profession.NONE : value;
+    }
+
+    public void setNeeds(float hunger, float thirst, float fatigue, float socialNeed) {
+        this.hunger = clamp(hunger);
+        this.thirst = clamp(thirst);
+        this.fatigue = clamp(fatigue);
+        this.socialNeed = clamp(socialNeed);
+    }
+
+    public void setHealth(float value) { health = clamp(value); }
+    public void setPartnerId(long value) { partnerId = value < 0L ? -1L : value; }
+    public void setPosition(float nextX, float nextZ) {
+        x = finite(nextX);
+        z = finite(nextZ);
+    }
+
+    public void addInventory(float food, float water, float wood, float ore) {
+        this.food = Math.max(0f, this.food + finite(food));
+        this.water = Math.max(0f, this.water + finite(water));
+        this.wood = Math.max(0f, this.wood + finite(wood));
+        this.ore = Math.max(0f, this.ore + finite(ore));
+    }
+
+    void consumeFood(float amount) { food = Math.max(0f, food - Math.max(0f, amount)); }
+    void consumeWater(float amount) { water = Math.max(0f, water - Math.max(0f, amount)); }
+    void changeNeeds(float hungerDelta, float thirstDelta, float fatigueDelta, float socialDelta) {
+        hunger = clamp(hunger + hungerDelta);
+        thirst = clamp(thirst + thirstDelta);
+        fatigue = clamp(fatigue + fatigueDelta);
+        socialNeed = clamp(socialNeed + socialDelta);
+    }
+    void changeHealth(float delta) { health = clamp(health + delta); if (health <= 0f) alive = false; }
+    void age(float seconds) { ageDays += Math.max(0f, seconds) / 86400f; }
+    void die() { alive = false; health = 0f; }
+
+    private static float finite(float value) {
+        return Float.isNaN(value) || Float.isInfinite(value) ? 0f : value;
+    }
+    private static float clamp(float value) { return Math.max(0f, Math.min(100f, finite(value))); }
+    private static float unit(long value) { return (float)((value >>> 40) & 0xffffffL) / 16777215f; }
+    private static long mix64(long z) {
+        z = (z ^ (z >>> 30)) * 0xbf58476d1ce4e5b9L;
+        z = (z ^ (z >>> 27)) * 0x94d049bb133111ebL;
+        return z ^ (z >>> 31);
+    }
+}

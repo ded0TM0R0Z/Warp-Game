@@ -1,0 +1,55 @@
+package ru.epoch.magicworld;
+
+/** Harvestable world resource. Reservation prevents several residents targeting one node. */
+public final class WorldResourceNode {
+    public enum Type { FOOD, WATER, WOOD, ORE }
+
+    private final long id;
+    private final Type type;
+    private final float x, z;
+    private float amount;
+    private long reservedBy = -1L;
+
+    public WorldResourceNode(long id, Type type, float x, float z, float amount) {
+        if (id < 0L) throw new IllegalArgumentException("id must be non-negative");
+        if (type == null) throw new IllegalArgumentException("type is required");
+        this.id = id;
+        this.type = type;
+        this.x = finite(x);
+        this.z = finite(z);
+        this.amount = Math.max(0f, finite(amount));
+    }
+
+    public long id() { return id; }
+    public Type type() { return type; }
+    public float x() { return x; }
+    public float z() { return z; }
+    public float amount() { return amount; }
+    public long reservedBy() { return reservedBy; }
+    public boolean isDepleted() { return amount <= 0.001f; }
+
+    public boolean reserve(long residentId) {
+        if (isDepleted() || (reservedBy != -1L && reservedBy != residentId)) return false;
+        reservedBy = residentId;
+        return true;
+    }
+
+    public void release(long residentId) {
+        if (reservedBy == residentId) reservedBy = -1L;
+    }
+
+    public float harvest(long residentId, float requested) {
+        if (reservedBy != residentId || requested <= 0f || isDepleted()) return 0f;
+        float taken = Math.min(amount, requested);
+        amount -= taken;
+        if (amount <= 0.001f) {
+            amount = 0f;
+            reservedBy = -1L;
+        }
+        return taken;
+    }
+
+    private static float finite(float value) {
+        return Float.isNaN(value) || Float.isInfinite(value) ? 0f : value;
+    }
+}
