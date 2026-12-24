@@ -54,6 +54,9 @@ final class WildlifeSimulation {
         for (WorldDangerZone existing : threats) {
             if (existing.id() == threat.id()) throw new IllegalArgumentException("duplicate threat zone id");
         }
+        if (threats.size() >= WorldDangerZone.MAX_ZONES_PER_SIMULATION) {
+            throw new IllegalStateException("wildlife threat capacity reached");
+        }
         threats.add(threat);
     }
     boolean removeThreatZone(long threatId) {
