@@ -12,7 +12,7 @@ public final class Item {
 
     public Item(String id, String name, Type type, double weight, int maxStack, int value,
                 int healthRestore, int manaRestore, int attackBonus, int defenseBonus) {
-        if (id == null || id.trim().isEmpty() || name == null || name.trim().isEmpty() || type == null)
+        if (id == null || id.trim().isEmpty() || id.length()>64 || name == null || name.trim().isEmpty() || name.length()>128 || type == null)
             throw new IllegalArgumentException("Item identity and type are required");
         if (!Double.isFinite(weight) || weight < 0 || maxStack < 1 || value < 0)
             throw new IllegalArgumentException("Invalid item limits");
