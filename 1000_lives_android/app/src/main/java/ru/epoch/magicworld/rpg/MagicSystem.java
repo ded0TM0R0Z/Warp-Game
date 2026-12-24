@@ -46,5 +46,5 @@ public final class MagicSystem {
         int damage=(spell.basePower+(rank-1)*spell.basePower/2+caster.spellPower())*targetsHit;
         return new CastResult(true,"Успешно",damage);
     }
-    public void restoreCooldowns(){readyAt.clear();}
+    public void restoreRank(Skill skill,int rank){\n        if(skill==null)return;\n        int safeRank=Math.max(0,Math.min(5,rank));\n        if(safeRank==0)ranks.remove(skill);else ranks.put(skill,safeRank);\n    }\n    public void restoreCooldowns(){readyAt.clear();}
 }
