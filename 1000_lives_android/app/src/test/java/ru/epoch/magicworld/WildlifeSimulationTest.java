@@ -3,6 +3,7 @@ package ru.epoch.magicworld;
 import org.junit.Test;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertEquals;
 
 public class WildlifeSimulationTest {
     @Test
@@ -132,6 +133,26 @@ public class WildlifeSimulationTest {
         }
         assertTrue("successful births should preserve parent links", offspring > 0);
         assertTrue("wildlife simulation time should advance", wildlife.worldTimeSeconds() > 400L);
+    }
+
+    @Test
+    public void wildlifeFleesFromNearbyThreatAndRecordsTheAlarm() {
+        WildlifeSimulation wildlife = new WildlifeSimulation(MapGeography.SEED);
+        float animalX = wildlife.x(0);
+        float animalZ = wildlife.z(0);
+        wildlife.addThreatZone(new WorldDangerZone(77L, animalX, animalZ, 4f));
+        wildlife.update(1_000L);
+        wildlife.update(1_180L);
+
+        assertEquals(WildlifeSimulation.ALERT, wildlife.state(0));
+        boolean alarmRecorded = false;
+        for (WorldHistoryLog.Event event : wildlife.history().snapshot()) {
+            if (event.type == WorldHistoryLog.Type.DANGER_AVOIDED
+                && event.subjectId == wildlife.id(0) && event.relatedId == 77L) {
+                alarmRecorded = true;
+            }
+        }
+        assertTrue("wildlife should record a detected predator threat", alarmRecorded);
     }
 
     @Test
