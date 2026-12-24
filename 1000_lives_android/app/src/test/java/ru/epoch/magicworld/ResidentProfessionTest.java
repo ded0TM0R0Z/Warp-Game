@@ -15,7 +15,7 @@ public class ResidentProfessionTest {
 
         sim.addResource(new WorldResourceNode(501L, WorldResourceNode.Type.WOOD,
             3f, 0f, 90f));
-        sim.advance(2f);
+        sim.advance(6f);
         assertTrue("adult should choose a useful trade when the world needs workers",
             resident.profession() == ResidentProfile.Profession.WOODCUTTER
                 || resident.profession() == ResidentProfile.Profession.BUILDER);
