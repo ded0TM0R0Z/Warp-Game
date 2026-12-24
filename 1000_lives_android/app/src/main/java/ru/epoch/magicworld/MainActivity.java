@@ -76,6 +76,7 @@ public final class MainActivity extends Activity {
 
         loadingStartedAt = SystemClock.elapsedRealtime();
         root = new FrameLayout(this);
+        root.setMotionEventSplittingEnabled(true);
         root.setBackgroundColor(Color.rgb(13, 23, 19));
         rpgSession = new RpgPlaySession(this);
 
@@ -200,6 +201,7 @@ public final class MainActivity extends Activity {
         enterWorldButton.setVisibility(View.INVISIBLE);
 
         firstPersonOverlay = new FrameLayout(this);
+        firstPersonOverlay.setMotionEventSplittingEnabled(true);
         firstPersonOverlay.setVisibility(View.GONE);
         root.addView(firstPersonOverlay, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
@@ -433,7 +435,7 @@ public final class MainActivity extends Activity {
                     ru.epoch.magicworld.rpg.MagicSystem.Skill other =
                             slot == 0 ? spellSlotTwo : spellSlotOne;
                     if (selected == other) {
-                        runRpgAction("Это заклинание уже стоит во второй ячейке.");
+                        runRpgAction("Это заклинание уже выбрано в другой ячейке.");
                         return;
                     }
                     if (slot == 0) spellSlotOne = selected;
@@ -484,6 +486,8 @@ public final class MainActivity extends Activity {
             uiHandler.post(rpgTick);
         } else {
             uiHandler.removeCallbacks(rpgTick);
+            if (utilityActions != null) utilityActions.setVisibility(View.GONE);
+            if (utilityToggle != null) utilityToggle.setText("ДЕЙСТВИЯ");
         }
     }
 
@@ -497,6 +501,7 @@ public final class MainActivity extends Activity {
         if (playerStats != null) playerStats.setText(rpgSession.hudText());
         if (combatLog != null && combatLog.getText().length() == 0)
             combatLog.setText(rpgSession.lastMessage());
+        updateSpellSlotButtons();
     }
 
     private LinearLayout createMenuPanel() {
