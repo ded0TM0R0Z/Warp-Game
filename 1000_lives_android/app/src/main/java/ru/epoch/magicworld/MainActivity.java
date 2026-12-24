@@ -52,7 +52,9 @@ public final class MainActivity extends Activity {
                 PlayerProgressionSystem.Update update = progressionSystem.advance(
                     playerProfile, zone, meditating, SystemClock.elapsedRealtime());
                 showProgressionMessage(update.message);
-                if (update.changed && playerInfoPanel != null) playerInfoPanel.refreshContent();
+                if (update.changed && playerInfoPanel != null
+                        && playerInfoPanel.getVisibility() == View.VISIBLE)
+                    playerInfoPanel.refreshContent();
                 if (update.died) showDeathScreen();
             } else {
                 progressionSystem.reset();
@@ -379,7 +381,9 @@ public final class MainActivity extends Activity {
             if (mapView != null && playerProfile != null) {
                 mapView.harvestNearestResource(playerProfile, (message, success) -> {
                     showProgressionMessage(message);
-                    if (success && playerInfoPanel != null) playerInfoPanel.refreshContent();
+                    if (success && playerInfoPanel != null
+                            && playerInfoPanel.getVisibility() == View.VISIBLE)
+                        playerInfoPanel.refreshContent();
                     if (success) savePlayerProfile();
                 });
             }
@@ -508,6 +512,7 @@ public final class MainActivity extends Activity {
                     playerInfoPanel.setScaleY(1f);
                 }).start();
         } else {
+            playerInfoPanel.refreshContent();
             playerInfoPanel.setAlpha(0f);
             playerInfoPanel.setScaleX(0.94f);
             playerInfoPanel.setScaleY(0.94f);
@@ -549,8 +554,9 @@ public final class MainActivity extends Activity {
             if (skill == null) {
                 spellSlotViews[i].setText("+");
             } else {
-                MagicSystem.Spell spell = MagicSystem.getSpell(skill);
-                spellSlotViews[i].setText(spell.name + "\\n" + playerProfile.getMagic().getRank(skill));
+                String shortName = skill == MagicSystem.Skill.WIND_SPIRIT ? "ВЕТЕР"
+                    : skill == MagicSystem.Skill.EARTHEN_RIFT ? "РАЗЛОМ" : "МОЛНИЯ";
+                spellSlotViews[i].setText(shortName + "\n" + playerProfile.getMagic().getRank(skill));
                 spellSlotViews[i].setTextSize(8f);
             }
         }
@@ -593,7 +599,8 @@ public final class MainActivity extends Activity {
             ? spell.name + ": магический импульс · сила " + result.damage
             : result.reason);
         if (result.success) {
-            if (playerInfoPanel != null) playerInfoPanel.refreshContent();
+            if (playerInfoPanel != null && playerInfoPanel.getVisibility() == View.VISIBLE)
+                playerInfoPanel.refreshContent();
             savePlayerProfile();
         }
     }
@@ -675,7 +682,8 @@ public final class MainActivity extends Activity {
         if (playerProfileToggle != null) playerProfileToggle.setVisibility(View.VISIBLE);
         if (menuDock != null) menuDock.setVisibility(View.GONE);
         if (deathOverlay != null) deathOverlay.setVisibility(View.GONE);
-        if (playerInfoPanel != null) playerInfoPanel.refreshContent();
+        if (playerInfoPanel != null && playerInfoPanel.getVisibility() == View.VISIBLE)
+            playerInfoPanel.refreshContent();
         showProgressionMessage("Вы возродились в лесу.");
         uiHandler.postDelayed(this::savePlayerProfile, 250L);
     }
