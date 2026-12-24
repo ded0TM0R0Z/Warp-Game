@@ -40,6 +40,7 @@ final class WildlifeSimulation {
     private final WorldHistoryLog history = new WorldHistoryLog(1024);
     private final ArrayList<WorldDangerZone> threats = new ArrayList<>();
     private final Map<Long, Long> perceivedThreats = new HashMap<>();
+    private final Map<Long, WorldPathfinder.Route> navigationRoutes = new HashMap<>();
     private final WildlifePredatorSimulation predators;
     private int count;
     private double worldTimeSeconds;
@@ -338,6 +339,36 @@ final class WildlifeSimulation {
         float targetDx = animal.targetX - animal.x;
         float targetDz = animal.targetZ - animal.z;
         float targetDistance = (float)Math.sqrt(targetDx * targetDx + targetDz * targetDz);
+        if (!WorldPathfinder.hasDirectPath(animal.x, animal.z,
+            animal.targetX, animal.targetZ, true)) {
+            WorldPathfinder.Route route = navigationRoutes.get(animal.id);
+            if (route == null || !route.matches(animal.targetX, animal.targetZ, true)) {
+                route = WorldPathfinder.findRoute(animal.x, animal.z,
+                    animal.targetX, animal.targetZ, true);
+                if (route != null) navigationRoutes.put(animal.id, route);
+                else navigationRoutes.remove(animal.id);
+            }
+            if (route == null) {
+                animal.blockedSeconds += deltaSeconds;
+                animal.velocityX = 0f;
+                animal.velocityZ = 0f;
+                if (animal.blockedSeconds >= 0.75f) {
+                    chooseTarget(animal);
+                    animal.blockedSeconds = 0f;
+                }
+                return;
+            }
+            float[] waypoint = route.waypoint(animal.x, animal.z);
+            if (waypoint != null) {
+                targetDx = waypoint[0] - animal.x;
+                targetDz = waypoint[1] - animal.z;
+                targetDistance = (float)Math.sqrt(targetDx * targetDx + targetDz * targetDz);
+            } else {
+                navigationRoutes.remove(animal.id);
+            }
+        } else {
+            navigationRoutes.remove(animal.id);
+        }
         if (targetDistance < 1.8f || animal.stateTimer <= 0f) {
             settle(animal);
             return;
@@ -457,6 +488,7 @@ final class WildlifeSimulation {
     }
 
     private void settle(Animal animal) {
+        navigationRoutes.remove(animal.id);
         animal.velocityX = 0f;
         animal.velocityZ = 0f;
         if (animal.foodReserve < 58f || random.nextFloat() < 0.68f) {
@@ -481,8 +513,15 @@ final class WildlifeSimulation {
             float x = animal.x + (float)Math.cos(angle) * distance;
             float z = animal.z + (float)Math.sin(angle) * distance;
             if (isSafePosition(x, z)) {
+                WorldPathfinder.Route route = WorldPathfinder.hasDirectPath(
+                    animal.x, animal.z, x, z, true) ? null
+                    : WorldPathfinder.findRoute(animal.x, animal.z, x, z, true);
+                if (!WorldPathfinder.hasDirectPath(animal.x, animal.z, x, z, true)
+                    && route == null) continue;
                 animal.targetX = x;
                 animal.targetZ = z;
+                if (route == null) navigationRoutes.remove(animal.id);
+                else navigationRoutes.put(animal.id, route);
                 return;
             }
         }
@@ -495,13 +534,21 @@ final class WildlifeSimulation {
                 float x = animal.x + (float)Math.cos(angle) * distance;
                 float z = animal.z + (float)Math.sin(angle) * distance;
                 if (isSafePosition(x, z) && !overlapsExisting(x, z, 1.25f)) {
+                    WorldPathfinder.Route route = WorldPathfinder.hasDirectPath(
+                        animal.x, animal.z, x, z, true) ? null
+                        : WorldPathfinder.findRoute(animal.x, animal.z, x, z, true);
+                    if (!WorldPathfinder.hasDirectPath(animal.x, animal.z, x, z, true)
+                        && route == null) continue;
                     animal.targetX = x;
                     animal.targetZ = z;
+                    if (route == null) navigationRoutes.remove(animal.id);
+                    else navigationRoutes.put(animal.id, route);
                     animal.stateTimer = Math.max(animal.stateTimer, 3f);
                     return;
                 }
             }
         }
+        navigationRoutes.remove(animal.id);
         animal.targetX = animal.x;
         animal.targetZ = animal.z;
         animal.stateTimer = 0.5f;
@@ -618,7 +665,7 @@ final class WildlifeSimulation {
         int write = 0;
         for (int read = 0; read < count; read++) {
             Animal animal = animals[read];
-            if (!animal.alive) continue;
+            if (!animal.alive) { navigationRoutes.remove(animal.id); continue; }
             if (write != read) animals[write] = animal;
             write++;
         }
