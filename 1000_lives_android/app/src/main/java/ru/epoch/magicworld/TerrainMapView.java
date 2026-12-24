@@ -54,13 +54,10 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private final GpuMesh[] animalMeshes = new GpuMesh[ANIMAL_MODEL_COUNT];
     private GpuMesh predatorMesh;
     private WildlifeSimulation wildlife;
-    private WildlifePredatorSimulation wildlifePredators;
-    private final WorldHistoryLog wildlifeHistory = new WorldHistoryLog(1024);
     private float[] predatorLastX;
     private float[] predatorLastZ;
     private float[] predatorYaw;
     private int predatorPreviousCount;
-    private long predatorPreviousRenderMs = Long.MIN_VALUE;
     private float[] animalLastX;
     private float[] animalLastZ;
     private float[] animalYaw;
@@ -230,8 +227,8 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         }
         drawMesh(bankMesh);
         drawMesh(waterMesh);
-        drawWildlife(realtimeNowMs);
-        drawPredators(realtimeNowMs);
+        drawWildlife(worldTimeMs);
+        drawPredators(worldTimeMs);
 
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
         GLES20.glDisableVertexAttribArray(positionAttribute);
@@ -249,8 +246,6 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         reportLoadProgress(8, "Расчёт высот и биомов");
         buildHeightAndBiomeMaps();
         wildlife = new WildlifeSimulation(MapGeography.SEED);
-        wildlifePredators = new WildlifePredatorSimulation(
-            wildlife, MapGeography.SEED ^ 0x6a09e667f3bcc909L, wildlifeHistory);
         for (int i = 0; i < animalMeshes.length; i++) {
             animalMeshes[i] = upload(createAnimalMesh(i));
         }
@@ -1364,13 +1359,8 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     }
 
     private void drawPredators(long realtimeNowMs) {
-        if (wildlifePredators == null || predatorMesh == null) return;
-        float delta = predatorPreviousRenderMs == Long.MIN_VALUE ? 0.14f
-            : Math.max(0.001f, Math.min(0.25f,
-                (realtimeNowMs - predatorPreviousRenderMs) / 1000f));
-        predatorPreviousRenderMs = realtimeNowMs;
-        wildlifePredators.update(delta);
-        int count = wildlifePredators.count();
+        if (wildlife == null || predatorMesh == null) return;
+        int count = wildlife.predatorCount();
         if (predatorLastX == null || predatorLastX.length < count) {
             int capacity = Math.max(8, Math.max(count, predatorLastX == null ? 0 : predatorLastX.length * 2));
             predatorLastX = predatorLastX == null ? new float[capacity]
@@ -1380,19 +1370,19 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             predatorYaw = predatorYaw == null ? new float[capacity]
                 : java.util.Arrays.copyOf(predatorYaw, capacity);
             for (int i = predatorPreviousCount; i < count; i++) {
-                predatorLastX[i] = wildlifePredators.x(i);
-                predatorLastZ[i] = wildlifePredators.z(i);
+                predatorLastX[i] = wildlife.predatorX(i);
+                predatorLastZ[i] = wildlife.predatorZ(i);
             }
         }
         if (count < predatorPreviousCount) {
             for (int i = 0; i < count; i++) {
-                predatorLastX[i] = wildlifePredators.x(i);
-                predatorLastZ[i] = wildlifePredators.z(i);
+                predatorLastX[i] = wildlife.predatorX(i);
+                predatorLastZ[i] = wildlife.predatorZ(i);
             }
         }
         for (int i = 0; i < count; i++) {
-            float x = wildlifePredators.x(i);
-            float z = wildlifePredators.z(i);
+            float x = wildlife.predatorX(i);
+            float z = wildlife.predatorZ(i);
             float dx = x - predatorLastX[i];
             float dz = z - predatorLastZ[i];
             if (dx * dx + dz * dz > 0.0004f) {
@@ -1400,7 +1390,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             }
             predatorLastX[i] = x;
             predatorLastZ[i] = z;
-            float radius = wildlifePredators.radius(i) * 1.12f;
+            float radius = wildlife.predatorRadius(i) * 1.12f;
             float ground = renderedTerrainHeight(x, z);
             if (!isSphereVisible(x, ground + radius * 0.8f, z, radius * 2.2f)) continue;
 
@@ -1414,7 +1404,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             Matrix.multiplyMM(animalMvp, 0, viewProjection, 0, animalModel, 0);
             GLES20.glUniformMatrix4fv(matrixUniform, 1, false, animalMvp, 0);
 
-            if (wildlifePredators.isHunting(i)) {
+            if (wildlife.predatorIsHunting(i)) {
                 GLES20.glUniform4f(tintUniform, 0.48f, 0.34f, 0.29f, 1f);
             } else {
                 GLES20.glUniform4f(tintUniform, 0.34f, 0.36f, 0.34f, 1f);
