@@ -29,6 +29,16 @@ public class RpgSystemsTest {
         assertFalse(character.spendAttributePoint("unknown"));
     }
 
+    @Test public void healthAndManaRestorationCannotOverflow(){
+        RpgCharacter character=new RpgCharacter();
+        character.damage(50);
+        character.spendMana(20);
+        character.heal(Integer.MAX_VALUE);
+        character.restoreMana(Integer.MAX_VALUE);
+        assertEquals(character.maxHealth(),character.getCurrentHealth());
+        assertEquals(character.maxMana(),character.getCurrentMana());
+    }
+
     @Test public void inventoryEnforcesSlotsStacksAndWeight(){
         Inventory inventory=new Inventory(2,5);
         Item wood=item("wood",1,10);
@@ -100,6 +110,18 @@ public class RpgSystemsTest {
         assertEquals(2,magic.getRank(MagicSystem.Skill.WIND_SPIRIT));
     }
 
+    @Test public void defeatedCharacterCannotCastEvenWithMana(){
+        RpgCharacter caster=new RpgCharacter();
+        reachLevel(caster,2);
+        MagicSystem magic=new MagicSystem();
+        assertTrue(magic.learn(MagicSystem.Skill.WIND_SPIRIT,caster));
+        caster.damage(Integer.MAX_VALUE);
+        int manaBefore=caster.getCurrentMana();
+        MagicSystem.CastResult result=magic.cast(MagicSystem.Skill.WIND_SPIRIT,caster,1,1000);
+        assertFalse(result.success);
+        assertEquals(manaBefore,caster.getCurrentMana());
+    }
+
     @Test public void multiTargetSpellDamagesOnlyLivingTargetsWithinLimit(){
         RpgCharacter caster=new RpgCharacter();
         reachLevel(caster,2);
@@ -125,6 +147,16 @@ public class RpgSystemsTest {
         assertTrue(second.getCurrentHealth()<second.maxHealth());
         assertTrue(third.getCurrentHealth()<third.maxHealth());
         assertEquals(fourth.maxHealth(),fourth.getCurrentHealth());
+    }
+
+    @Test public void combatCannotDamageTheAttackerThroughSelfTargeting(){
+        RpgCharacter character=new RpgCharacter();
+        CombatSystem combat=new CombatSystem(new Random(1));
+        CombatSystem.Result result=combat.attack(
+            new CombatSystem.Fighter("self",character,100,100),
+            new CombatSystem.Fighter("same",character,0,0));
+        assertEquals(0,result.damage);
+        assertEquals(character.maxHealth(),character.getCurrentHealth());
     }
 
     @Test public void manaPotionRestoresManaAndIsNotConsumedAtFullMana(){
