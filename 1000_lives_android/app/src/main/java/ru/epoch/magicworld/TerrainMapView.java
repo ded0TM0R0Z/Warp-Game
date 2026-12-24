@@ -1498,6 +1498,11 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             residentYaw = residentYaw == null ? new float[capacity]
                 : java.util.Arrays.copyOf(residentYaw, capacity);
         }
+        for (int i = residentPreviousCount; i < count; i++) {
+            residentLastX[i] = residents.get(i).x();
+            residentLastZ[i] = residents.get(i).z();
+            residentYaw[i] = (float)(i * 2.3999632);
+        }
 
         int rendered = 0;
         for (int i = 0; i < count && rendered < MAX_RESIDENTS_RENDERED; i++) {
