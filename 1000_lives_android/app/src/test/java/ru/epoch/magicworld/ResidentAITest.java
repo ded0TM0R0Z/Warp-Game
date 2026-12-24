@@ -170,7 +170,10 @@ public class ResidentAITest {
         float current = 3.10f;
         float target = -3.10f;
         float next = ResidentAI.smoothAngle(current, target, 0.2f);
-        assertTrue(Math.abs(next - current) < 0.11f);
+        float delta = next - current;
+        if (delta > Math.PI) delta -= (float)(Math.PI * 2.0);
+        if (delta < -Math.PI) delta += (float)(Math.PI * 2.0);
+        assertTrue(Math.abs(delta) < 0.11f);
     }
 
     @Test
