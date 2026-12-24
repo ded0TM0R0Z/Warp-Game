@@ -91,7 +91,7 @@ public final class ResidentSimulationCore {
             if (resident.thirst() > 92f) resident.changeHealth(-(resident.thirst() - 92f) * 0.0025f * delta);
             if (!resident.isAlive()) {
                 releaseTarget(resident.id());
-                history.add(worldTimeSeconds, WorldHistoryLog.Type.DEATH, resident.id(), -1L,
+                history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.DEATH, resident.id(), -1L,
                     "Смерть от истощения");
                 continue;
             }
@@ -206,7 +206,7 @@ public final class ResidentSimulationCore {
                 }
             }
             if (target.isDepleted()) {
-                history.add(worldTimeSeconds, WorldHistoryLog.Type.RESOURCE_DEPLETED,
+                history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.RESOURCE_DEPLETED,
                     resident.id(), target.id(), target.type().name());
                 releaseTarget(resident.id());
             }
@@ -232,7 +232,7 @@ public final class ResidentSimulationCore {
                 && resident.isAdult() && partner.isAdult() && resident.sex() != partner.sex()) {
                 resident.setPartnerId(partner.id());
                 partner.setPartnerId(resident.id());
-                history.add(worldTimeSeconds, WorldHistoryLog.Type.SOCIAL_BOND,
+                history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.SOCIAL_BOND,
                     resident.id(), partner.id(), "Сформирована пара");
             }
         } else {
