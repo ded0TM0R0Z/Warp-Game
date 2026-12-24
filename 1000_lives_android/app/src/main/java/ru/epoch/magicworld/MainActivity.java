@@ -1,6 +1,7 @@
 package ru.epoch.magicworld;
 
 import android.app.Activity;
+import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
@@ -22,6 +23,8 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import ru.epoch.magicworld.rpg.RpgProfile;
+import ru.epoch.magicworld.rpg.WorldSaveData;
+import ru.epoch.magicworld.rpg.WorldSaveRepository;
 
 /** Map-only entry point with a real map-generation loading screen. */
 public final class MainActivity extends Activity {
@@ -36,6 +39,8 @@ public final class MainActivity extends Activity {
     private LinearLayout timePanel;
     private ResidentInfoPanel residentInfoPanel;
     private PlayerInfoPanel playerInfoPanel;
+    private RpgProfile playerProfile;
+    private WorldSaveRepository saveRepository;
     private LinearLayout firstPersonControls;
     private TextView firstPersonToggle;
     private TextView playerProfileToggle;
@@ -58,6 +63,7 @@ public final class MainActivity extends Activity {
         loadingStartedAt = SystemClock.elapsedRealtime();
         root = new FrameLayout(this);
         root.setBackgroundColor(Color.rgb(13, 23, 19));
+        initializePlayerProfile();
 
         mapView = new TerrainMapView(this, new TerrainMapView.LoadListener() {
             @Override
@@ -85,6 +91,13 @@ public final class MainActivity extends Activity {
         addMenuControls();
         addResidentInfoPanel();
         addPlayerControls();
+        if (playerProfile != null && saveRepository != null) {
+            WorldSaveRepository.LoadResult saved = saveRepository.load();
+            if (saved.isSuccess()) {
+                mapView.restoreSavedCamera(saved.data.cameraX, saved.data.cameraZ,
+                    saved.data.cameraYaw, saved.data.cameraDistance);
+            }
+        }
         setContentView(root);
     }
 
@@ -194,6 +207,52 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private void initializePlayerProfile() {
+        SharedPreferences preferences = getSharedPreferences("1000_lives_saves", MODE_PRIVATE);
+        saveRepository = new WorldSaveRepository(new WorldSaveRepository.Storage() {
+            @Override public String read(String key) {
+                return preferences.getString(key, null);
+            }
+
+            @Override public void writeAtomically(String key, String value) throws Exception {
+                if (!preferences.edit().putString(key, value).commit()) {
+                    throw new Exception("Android SharedPreferences commit failed");
+                }
+            }
+
+            @Override public void delete(String key) throws Exception {
+                if (!preferences.edit().remove(key).commit()) {
+                    throw new Exception("Android SharedPreferences delete failed");
+                }
+            }
+        });
+        WorldSaveRepository.LoadResult loaded = saveRepository.load();
+        if (loaded.isSuccess()) {
+            try {
+                playerProfile = RpgProfile.restore("player:local", loaded.data, 24, 120.0);
+            } catch (RuntimeException invalidProfile) {
+                playerProfile = new RpgProfile("player:local", 24, 120.0);
+            }
+        } else {
+            playerProfile = new RpgProfile("player:local", 24, 120.0);
+        }
+    }
+
+    private void savePlayerProfile() {
+        if (saveRepository == null || playerProfile == null) return;
+        try {
+            float x = mapView == null ? 0f : mapView.getSaveCameraX();
+            float z = mapView == null ? 0f : mapView.getSaveCameraZ();
+            float yaw = mapView == null ? 0f : mapView.getSaveCameraYaw();
+            float distance = mapView == null ? 650f : mapView.getSaveCameraDistance();
+            WorldSaveData data = playerProfile.toSaveData(
+                Math.max(0L, System.currentTimeMillis()), 0, x, z, yaw, distance);
+            saveRepository.save(data);
+        } catch (Exception ignored) {
+            // A failed save must not crash the activity; the previous committed slot remains intact.
+        }
+    }
+
     private void addPlayerControls() {
         LinearLayout topRow = new LinearLayout(this);
         topRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -287,7 +346,7 @@ public final class MainActivity extends Activity {
         turnPad.setVisibility(View.GONE);
         firstPersonControls.setTag(turnPad);
 
-        playerInfoPanel = new PlayerInfoPanel(this, new RpgProfile("player:local", 24, 120.0));
+        playerInfoPanel = new PlayerInfoPanel(this, playerProfile);
         playerInfoPanel.setVisibility(View.GONE);
         playerInfoPanel.setCloseListener(() -> playerInfoPanel.setVisibility(View.GONE));
         FrameLayout.LayoutParams panelParams = new FrameLayout.LayoutParams(
@@ -442,6 +501,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        savePlayerProfile();
         if (mapView != null) mapView.onPause();
         super.onPause();
     }
