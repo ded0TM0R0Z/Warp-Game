@@ -15,6 +15,7 @@ public final class ResidentSimulationCore {
     private static final int MAX_STEPS_PER_ADVANCE = 32;
     private static final float GRID_CELL_SIZE = 12f;
     private static final int MAX_POPULATION = 5000;
+    private static final int MAX_RESOURCE_NODES = 4096;
     private static final float PREGNANCY_SECONDS = 60f;
     private static final float BIRTH_COOLDOWN_SECONDS = 180f;
 
@@ -84,6 +85,9 @@ public final class ResidentSimulationCore {
 
     public void addResource(WorldResourceNode resource) {
         if (resource == null) throw new IllegalArgumentException("resource is required");
+        if (resources.size() >= MAX_RESOURCE_NODES) {
+            throw new IllegalStateException("resource node capacity reached");
+        }
         for (WorldResourceNode existing : resources) {
             if (existing.id() == resource.id()) throw new IllegalArgumentException("duplicate resource id");
         }
@@ -125,7 +129,14 @@ public final class ResidentSimulationCore {
 
     private void tick(float delta) {
         worldTimeExactSeconds += delta;
-        for (WorldResourceNode resource : resources) resource.regenerate(delta);
+        for (WorldResourceNode resource : resources) {
+            boolean depletedBeforeRecovery = resource.isDepleted();
+            float restored = resource.regenerate(delta);
+            if (depletedBeforeRecovery && restored > 0f) {
+                history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.RESOURCE_REGENERATED,
+                    -1L, resource.id(), "Восстановился ресурс: " + resource.type().name());
+            }
+        }
         rebuildSpatialGrid();
         for (ResidentProfile resident : residents) {
             if (!resident.isAlive()) {
