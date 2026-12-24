@@ -21,6 +21,7 @@ public final class ResidentSimulationCore {
     private static final float BIRTH_COOLDOWN_SECONDS = 180f;
 
     private final ArrayList<ResidentProfile> residents = new ArrayList<>();
+    private final List<ResidentProfile> residentView = java.util.Collections.unmodifiableList(residents);
     private final Map<Long, ResidentProfile> residentIndex = new HashMap<>();
     private final ArrayList<WorldResourceNode> resources = new ArrayList<>();
     private final ArrayList<WorldDangerZone> dangerZones = new ArrayList<>();
@@ -106,9 +107,8 @@ public final class ResidentSimulationCore {
         for (ResidentProfile resident : residents) if (resident.isAlive()) count++;
         return count;
     }
-    public List<ResidentProfile> residents() {
-        return java.util.Collections.unmodifiableList(new ArrayList<>(residents));
-    }
+    /** Stable read-only view avoids allocating a full population copy on every render frame. */
+    public List<ResidentProfile> residents() { return residentView; }
     public WorldHistoryLog history() { return history; }
     public ResidentDecisionEngine.Goal goalOf(long residentId) { return goals.get(residentId); }
     public float relationship(long firstId, long secondId) {
