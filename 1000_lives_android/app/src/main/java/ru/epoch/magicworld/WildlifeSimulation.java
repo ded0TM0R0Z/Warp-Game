@@ -221,6 +221,7 @@ final class WildlifeSimulation {
         }
         if (animal.health <= 0f) {
             animal.alive = false;
+            perceivedThreats.remove(animal.id);
             history.add((long)worldTimeSeconds, WorldHistoryLog.Type.WILDLIFE_DEATH,
                 animal.id, animal.motherId, "Животное погибло");
             return;
