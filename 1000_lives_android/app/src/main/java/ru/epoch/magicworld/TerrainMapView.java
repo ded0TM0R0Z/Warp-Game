@@ -287,6 +287,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         drawMesh(bankMesh);
         drawMesh(waterMesh);
         drawWildlife(realtimeNowMs);
+        if (firstPersonMode) drawTrainingTarget();
 
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
         GLES20.glDisableVertexAttribArray(positionAttribute);
@@ -1254,6 +1255,25 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             GLES20.glUniform4f(tintUniform, tint[0], tint[1], tint[2], tint[3]);
             drawMesh(animalSphereMesh);
         }
+        GLES20.glUniform4f(tintUniform, 1f, 1f, 1f, 1f);
+    }
+
+
+    /** Visible practice target placed a short distance in front of the player. */
+    private void drawTrainingTarget() {
+        if (animalSphereMesh == null) return;
+        float x = playerX + (float)Math.sin(playerYaw) * 6.0f;
+        float z = playerZ - (float)Math.cos(playerYaw) * 6.0f;
+        if (Math.abs(x) > HALF_WIDTH - 4f || Math.abs(z) > HALF_DEPTH - 4f
+                || MapGeography.isWater(x, z)) return;
+        float y = renderedTerrainHeight(x, z) + 0.92f;
+        Matrix.setIdentityM(animalModel, 0);
+        Matrix.translateM(animalModel, 0, x, y, z);
+        Matrix.scaleM(animalModel, 0, 0.78f, 0.92f, 0.78f);
+        Matrix.multiplyMM(animalMvp, 0, viewProjection, 0, animalModel, 0);
+        GLES20.glUniformMatrix4fv(matrixUniform, 1, false, animalMvp, 0);
+        GLES20.glUniform4f(tintUniform, 0.92f, 0.22f, 0.14f, 1f);
+        drawMesh(animalSphereMesh);
         GLES20.glUniform4f(tintUniform, 1f, 1f, 1f, 1f);
     }
 

@@ -9,8 +9,8 @@ android {
         applicationId 'ru.epoch.magicworld.preview.v07'
         minSdk 23
         targetSdk 35
-        versionCode 79
-        versionName '0.7.9-wildlife-biome-blending'
+        versionCode 80
+        versionName '0.8.0-first-person-rpg-preview'
     }
 
     compileOptions {
