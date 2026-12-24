@@ -208,9 +208,9 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
     public float getTimeSpeed() { return worldClock.getSpeed(); }
 
-    public float getSaveCameraX() { return firstPersonEnabled ? playerX : cameraX; }
-    public float getSaveCameraZ() { return firstPersonEnabled ? playerZ : cameraZ; }
-    public float getSaveCameraYaw() { return firstPersonEnabled ? playerYaw : cameraYaw; }
+    public float getSaveCameraX() { return playerX; }
+    public float getSaveCameraZ() { return playerZ; }
+    public float getSaveCameraYaw() { return playerYaw; }
     public float getSaveCameraDistance() {
         return firstPersonEnabled ? Math.max(90f, savedMapDistance) : Math.max(90f, cameraDistance);
     }
@@ -239,10 +239,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         lastPlayerFrameMs = Long.MIN_VALUE;
         if (enabled) {
             savedMapDistance = cameraDistance;
-            playerX = cameraX;
-            playerZ = cameraZ;
             playerSpawnNeedsResolve = true;
-            playerYaw = cameraYaw;
             playerPitch = 0f;
         } else {
             playerVerticalOffset = 0f;
@@ -527,13 +524,15 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
                 cameraTransitionActive = false;
             }
             float blend = cameraModeBlend * cameraModeBlend * (3f - 2f * cameraModeBlend);
-            float groundY = MapGeography.walkingHeight(playerX, playerZ);
+            float mapCenterX = firstPersonEnabled ? cameraX : playerX;
+            float mapCenterZ = firstPersonEnabled ? cameraZ : playerZ;
+            float mapGroundY = MapGeography.walkingHeight(mapCenterX, mapCenterZ);
             float mapDistance = Math.max(90f, Math.min(1450f,
                 firstPersonEnabled ? savedMapDistance : cameraDistance));
             float mapHorizontal = mapDistance * (float)Math.cos(cameraPitch);
-            float mapEyeX = playerX + (float)Math.sin(cameraYaw) * mapHorizontal;
-            float mapEyeY = groundY + (float)Math.sin(cameraPitch) * mapDistance;
-            float mapEyeZ = playerZ + (float)Math.cos(cameraYaw) * mapHorizontal;
+            float mapEyeX = mapCenterX + (float)Math.sin(cameraYaw) * mapHorizontal;
+            float mapEyeY = mapGroundY + (float)Math.sin(cameraPitch) * mapDistance;
+            float mapEyeZ = mapCenterZ + (float)Math.cos(cameraYaw) * mapHorizontal;
             float firstEyeX = playerX;
             float firstEyeY = groundY + 1.72f + playerVerticalOffset;
             float firstEyeZ = playerZ;
@@ -544,10 +543,10 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             float eyeX = mapEyeX + (firstEyeX - mapEyeX) * blend;
             float eyeY = mapEyeY + (firstEyeY - mapEyeY) * blend;
             float eyeZ = mapEyeZ + (firstEyeZ - mapEyeZ) * blend;
-            float mapTargetY = groundY + 0.1f;
-            float targetX = playerX + (firstTargetX - playerX) * blend;
+            float mapTargetY = mapGroundY + 0.1f;
+            float targetX = mapCenterX + (firstTargetX - mapCenterX) * blend;
             float targetY = mapTargetY + (firstTargetY - mapTargetY) * blend;
-            float targetZ = playerZ + (firstTargetZ - playerZ) * blend;
+            float targetZ = mapCenterZ + (firstTargetZ - mapCenterZ) * blend;
             Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ,
                 targetX, targetY, targetZ, 0f, 1f, 0f);
         } else {
@@ -585,6 +584,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         drawWildlife(worldTimeMs);
         drawPredators(worldTimeMs);
         drawResidents(worldTimeMs);
+        if (!firstPersonEnabled || cameraTransitionActive) drawPlayerAvatar(worldTimeMs);
 
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
         boundArrayBuffer = 0;
@@ -2067,6 +2067,27 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             drawMesh(residentMesh);
             rendered++;
         }
+        Matrix.setIdentityM(animalNormalRotation, 0);
+        GLES20.glUniformMatrix4fv(normalRotationUniform, 1, false, animalNormalRotation, 0);
+        GLES20.glUniform4f(tintUniform, 1f, 1f, 1f, 1f);
+    }
+
+    /** Renders the player's body while the camera is away from first-person eye level. */
+    private void drawPlayerAvatar(long worldTimeMs) {
+        if (residentMesh == null) return;
+        float ground = renderedTerrainHeight(playerX, playerZ);
+        float scale = 1.12f;
+        if (!isSphereVisible(playerX, ground + scale * 0.75f, playerZ, scale * 1.8f)) return;
+        Matrix.setIdentityM(animalModel, 0);
+        Matrix.translateM(animalModel, 0, playerX, ground, playerZ);
+        Matrix.rotateM(animalModel, 0, (float)Math.toDegrees(playerYaw), 0f, 1f, 0f);
+        Matrix.setRotateM(animalNormalRotation, 0, (float)Math.toDegrees(playerYaw), 0f, 1f, 0f);
+        GLES20.glUniformMatrix4fv(normalRotationUniform, 1, false, animalNormalRotation, 0);
+        Matrix.scaleM(animalModel, 0, scale, scale, scale);
+        Matrix.multiplyMM(animalMvp, 0, viewProjection, 0, animalModel, 0);
+        GLES20.glUniformMatrix4fv(matrixUniform, 1, false, animalMvp, 0);
+        GLES20.glUniform4f(tintUniform, 0.82f, 0.78f, 0.68f, 1f);
+        drawMesh(residentMesh);
         Matrix.setIdentityM(animalNormalRotation, 0);
         GLES20.glUniformMatrix4fv(normalRotationUniform, 1, false, animalNormalRotation, 0);
         GLES20.glUniform4f(tintUniform, 1f, 1f, 1f, 1f);
