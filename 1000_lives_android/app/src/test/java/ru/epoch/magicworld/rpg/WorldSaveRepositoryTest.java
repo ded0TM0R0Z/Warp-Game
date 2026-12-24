@@ -166,6 +166,24 @@ public class WorldSaveRepositoryTest {
         }
     }
 
+    @Test public void oversizedItemStackInCurrentSaveFallsBackToLegacy() {
+        Map<String, String> values = new HashMap<>();
+        String invalid = VALID_LEGACY.replace("\"version\":1", "\"version\":2")
+                .replace("\"inventory\":[]}",
+                        "\"inventory\":[{\"item_id\":\"berries\",\"quantity\":21}],"
+                                + "\"skills\":{\"wind_spirit\":0,\"earthen_rift\":0,"
+                                + "\"chain_lightning\":0}}");
+        values.put("1000_lives_world_v2", invalid);
+        values.put("1000_lives_world_v1", VALID_LEGACY);
+
+        WorldSaveRepository.LoadResult result =
+                new WorldSaveRepository(memoryStorage(values)).load();
+
+        assertTrue(result.isSuccess());
+        assertNotNull(result.warning);
+        assertTrue(result.warning.contains("повреждено"));
+    }
+
     private WorldSaveRepository.Storage memoryStorage(final Map<String, String> values) {
         return new WorldSaveRepository.Storage() {
             @Override public String read(String key) { return values.get(key); }
