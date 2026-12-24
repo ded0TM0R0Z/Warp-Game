@@ -6,7 +6,7 @@ package ru.epoch.magicworld;
  */
 final class ResidentAI {
     enum Goal {
-        DRINK, EAT, FIND_FOOD, REST, SOCIALIZE, MINE, STUDY, PATROL, CHILD_PLAY, EXPLORE
+        DRINK, EAT, FIND_FOOD, REST, SOCIALIZE, MINE, STUDY, PATROL, CHILD_PLAY, WOODCUT, EXPLORE
     }
 
     private ResidentAI() { }
@@ -27,6 +27,30 @@ final class ResidentAI {
         boolean foodAvailable,
         boolean oreAvailable,
         boolean socialPartnerAvailable
+    ) {
+        return chooseGoal(age, hunger, thirst, fatigue, socialNeed, carriedFood, carriedOre,
+            job, curiosity, sociability, diligence, courage, foodAvailable, oreAvailable,
+            socialPartnerAvailable, false, 0f);
+    }
+
+    static Goal chooseGoal(
+        int age,
+        float hunger,
+        float thirst,
+        float fatigue,
+        float socialNeed,
+        float carriedFood,
+        float carriedOre,
+        String job,
+        float curiosity,
+        float sociability,
+        float diligence,
+        float courage,
+        boolean foodAvailable,
+        boolean oreAvailable,
+        boolean socialPartnerAvailable,
+        boolean treeAvailable,
+        float carriedWood
     ) {
         Goal bestGoal = Goal.EXPLORE;
         float bestScore = 12f + clamp01(curiosity) * 14f;
@@ -79,6 +103,17 @@ final class ResidentAI {
                 }
             }
             return bestGoal;
+        }
+
+        boolean lumberjack = "Лесоруб".equals(job);
+        if (lumberjack && treeAvailable && carriedWood < 16f &&
+            hunger < 66f && thirst < 66f && fatigue < 76f) {
+            float score = 48f + (16f - Math.max(0f, carriedWood)) * 0.9f
+                + clamp01(diligence) * 12f;
+            if (score > bestScore) {
+                bestScore = score;
+                bestGoal = Goal.WOODCUT;
+            }
         }
 
         boolean gatherer = "Собиратель".equals(job);
