@@ -9,7 +9,10 @@ public final class RpgCharacter {
     private int strengthTrainingExperience, enduranceTrainingExperience, wisdomTrainingExperience;
 
     public RpgCharacter() {
-        level = 1; currentHealth = maxHealth(); currentMana = maxMana();
+        level = 1;
+        // A new character can always begin the basic wisdom meditation route.
+        wisdom = 1;
+        currentHealth = maxHealth(); currentMana = maxMana();
     }
 
     public int getLevel() { return level; }
@@ -78,6 +81,9 @@ public final class RpgCharacter {
     /** Training XP is separate from character level XP and free-point allocation. */
     public int addTrainingExperience(String attribute, int amount) {
         if (amount <= 0) return 0;
+        if ("strength".equals(attribute) && strength >= 9999
+                || "endurance".equals(attribute) && endurance >= 9999
+                || "wisdom".equals(attribute) && wisdom >= 9999) return 0;
         int gained = 0;
         switch (attribute) {
             case "strength": {
