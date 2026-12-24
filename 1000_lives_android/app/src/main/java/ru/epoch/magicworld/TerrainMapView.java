@@ -107,7 +107,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private static final float PLAYER_SPEED = 8.0f;
     private static final float PLAYER_JUMP_SPEED = 7.2f;
     private static final float PLAYER_GRAVITY = 19.5f;
-    private static final float MAX_WALKABLE_GRADE = 0.82f;
+    private static final float MAX_WALKABLE_GRADE = 0.58f; // About 30 degrees; steeper uphill faces are blocked.
     private static final float MAX_STEP_HEIGHT = 0.42f;
 
     private float downX;
