@@ -50,11 +50,16 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private GpuMesh bankMesh;
     private GpuMesh waterMesh;
     private static final int ANIMAL_MODEL_COUNT = 4;
+    private static final int ANIMAL_RENDER_CAPACITY = 128;
     private final GpuMesh[] animalMeshes = new GpuMesh[ANIMAL_MODEL_COUNT];
     private WildlifeSimulation wildlife;
     private float[] animalLastX;
     private float[] animalLastZ;
     private float[] animalYaw;
+    private boolean[] animalYawValid;
+    private float[] animalAnimationPhase;
+    private int animalPreviousCount;
+    private long animalPreviousRenderMs = Long.MIN_VALUE;
     private final float[] animalModel = new float[16];
     private final float[] animalMvp = new float[16];
 
@@ -1168,30 +1173,42 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         if (wildlife == null) return;
         wildlife.update(realtimeNowMs);
         int count = wildlife.count();
-        if (animalLastX == null || animalLastX.length != count) {
-            animalLastX = new float[count];
-            animalLastZ = new float[count];
-            animalYaw = new float[count];
-            for (int i = 0; i < count; i++) {
-                animalLastX[i] = wildlife.x(i);
-                animalLastZ[i] = wildlife.z(i);
-                animalYaw[i] = (float)(i * 2.3999632);
-            }
-        }
+        ensureAnimalRenderBuffers(count);
+        float frameSeconds = animalPreviousRenderMs == Long.MIN_VALUE ? 0.14f
+            : Math.max(0.001f, Math.min(0.25f, (realtimeNowMs - animalPreviousRenderMs) / 1000f));
+        animalPreviousRenderMs = realtimeNowMs;
+        float turnBlend = 1f - (float)Math.exp(-9f * frameSeconds);
+
         for (int i = 0; i < count; i++) {
             float x = wildlife.x(i);
             float z = wildlife.z(i);
             float radius = wildlife.radius(i);
             float dx = x - animalLastX[i];
             float dz = z - animalLastZ[i];
-            if (dx * dx + dz * dz > 0.0004f) animalYaw[i] = (float)Math.atan2(dz, dx);
+            if (dx * dx + dz * dz > 0.0004f) {
+                float targetYaw = (float)Math.atan2(dz, dx);
+                if (!animalYawValid[i]) {
+                    animalYaw[i] = targetYaw;
+                    animalYawValid[i] = true;
+                } else {
+                    float angleDelta = targetYaw - animalYaw[i];
+                    while (angleDelta > Math.PI) angleDelta -= (float)(Math.PI * 2.0);
+                    while (angleDelta < -Math.PI) angleDelta += (float)(Math.PI * 2.0);
+                    animalYaw[i] += angleDelta * turnBlend;
+                }
+            }
             animalLastX[i] = x;
             animalLastZ[i] = z;
             float ground = renderedTerrainHeight(x, z);
             if (!isSphereVisible(x, ground + radius * 0.85f, z, radius * 2.0f)) continue;
 
+            boolean walking = wildlife.state(i) == WildlifeSimulation.WANDERING
+                || wildlife.state(i) == WildlifeSimulation.ALERT;
+            float bob = walking
+                ? 0.022f * (float)Math.sin(realtimeNowMs * 0.012f + animalAnimationPhase[i])
+                : 0.006f * (float)Math.sin(realtimeNowMs * 0.003f + animalAnimationPhase[i]);
             Matrix.setIdentityM(animalModel, 0);
-            Matrix.translateM(animalModel, 0, x, ground, z);
+            Matrix.translateM(animalModel, 0, x, ground + bob, z);
             Matrix.rotateM(animalModel, 0, (float)-Math.toDegrees(animalYaw[i]), 0f, 1f, 0f);
             Matrix.scaleM(animalModel, 0, radius, radius, radius);
             Matrix.multiplyMM(animalMvp, 0, viewProjection, 0, animalModel, 0);
@@ -1207,6 +1224,44 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         GLES20.glUniform4f(tintUniform, 1f, 1f, 1f, 1f);
     }
 
+    /**
+     * Allocate render state in chunks instead of reallocating on every birth/death.
+     * The simulation currently caps wildlife below this renderer capacity.
+     */
+    private void ensureAnimalRenderBuffers(int count) {
+        if (animalLastX == null) {
+            int capacity = Math.max(ANIMAL_RENDER_CAPACITY, count);
+            animalLastX = new float[capacity];
+            animalLastZ = new float[capacity];
+            animalYaw = new float[capacity];
+            animalYawValid = new boolean[capacity];
+            animalAnimationPhase = new float[capacity];
+            for (int i = 0; i < capacity; i++) {
+                animalYaw[i] = (float)(i * 2.3999632);
+                animalAnimationPhase[i] = (float)(i * 2.3999632);
+            }
+            animalPreviousCount = count;
+        } else if (count > animalLastX.length) {
+            int capacity = Math.max(count, animalLastX.length * 2);
+            animalLastX = java.util.Arrays.copyOf(animalLastX, capacity);
+            animalLastZ = java.util.Arrays.copyOf(animalLastZ, capacity);
+            animalYaw = java.util.Arrays.copyOf(animalYaw, capacity);
+            animalYawValid = java.util.Arrays.copyOf(animalYawValid, capacity);
+            animalAnimationPhase = java.util.Arrays.copyOf(animalAnimationPhase, capacity);
+            for (int i = animalPreviousCount; i < capacity; i++) {
+                animalYaw[i] = (float)(i * 2.3999632);
+                animalAnimationPhase[i] = (float)(i * 2.3999632);
+                animalYawValid[i] = false;
+            }
+        }
+        if (count < animalPreviousCount) {
+            // Dead entries are compacted by the simulation; invalidate headings after index shifts.
+            java.util.Arrays.fill(animalYawValid, 0, count, false);
+        } else if (count > animalPreviousCount) {
+            for (int i = animalPreviousCount; i < count; i++) animalYawValid[i] = false;
+        }
+        animalPreviousCount = count;
+    }
     /** Four shared low-poly silhouettes; every animal remains one draw call. */
     private FloatBuilder createAnimalMesh(int species) {
         FloatBuilder mesh = new FloatBuilder(12000);
