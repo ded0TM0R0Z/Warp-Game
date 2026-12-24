@@ -2034,6 +2034,37 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         }
     }
 
+    public void requestResidentProfile(int residentId, ResidentProfileCallback callback) {
+        if (callback == null) return;
+        queueEvent(() -> {
+            Agent a = null;
+            for (Agent candidate : agents) if (candidate.id == residentId) { a = candidate; break; }
+            if (a == null) return;
+            String heading = "ЖИТЕЛЬ #" + (a.id + 1) + " • " + RACES[a.race] + " • " + a.age + " лет";
+            String[] characteristics = {
+                "Сила: " + (int)a.strength,
+                "Разум: " + (int)a.intelligence,
+                "Магия: " + (int)a.magic,
+                "Мудрость: " + (int)a.wisdom,
+                "Ловкость: " + (int)a.dexterity,
+                "Выносливость: " + (int)a.endurance,
+                "Харизма: " + (int)a.charisma,
+                "Здоровье: " + (int)a.health + "%",
+                "Профессия: " + a.job,
+                "Любознательность: " + (int)(a.curiosity * 100f) + "%"
+            };
+            String[] inventorySlots = {
+                "ПИЩА\n" + (int)a.food,
+                "РУДА\n" + (int)a.ore,
+                "ДРЕВЕСИНА\n" + (int)a.wood,
+                "КРИСТАЛЛЫ\n0",
+                "ИНСТРУМЕНТЫ\n—",
+                "АРТЕФАКТЫ\n—"
+            };
+            post(() -> callback.onProfileReady(heading, characteristics, inventorySlots));
+        });
+    }
+
     public void requestInventoryData(InventoryCallback callback) {
         if (callback == null) return;
         queueEvent(() -> {
@@ -2041,6 +2072,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             int[] ids = new int[agents.size()];
             float carriedFood = 0f;
             float carriedOre = 0f;
+            float carriedWood = 0f;
             for (int i = 0; i < agents.size(); i++) {
                 Agent a = agents.get(i);
                 ids[i] = a.id;
@@ -2048,14 +2080,26 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                     " — " + a.job + " — " + a.state + " — здоровье " + (int)a.health + "%";
                 carriedFood += a.food;
                 carriedOre += a.ore;
+                carriedWood += a.wood;
             }
             float naturalFood = 0f;
             float naturalOre = 0f;
+            float naturalWood = 0f;
             for (ResourceNode node : foodNodes) if (node != null) naturalFood += node.amount;
             for (ResourceNode node : oreNodes) if (node != null) naturalOre += node.amount;
-            String summary = "У жителей:\nПища: " + (int)carriedFood + "\nРуда: " + (int)carriedOre +
-                "\n\nВ природе:\nДоступная пища: " + (int)naturalFood +
-                "\nДоступная руда: " + (int)naturalOre;
+            int forestTrees = 0;
+            int mountainOutcrops = 0;
+            for (float[] tree : treeData) {
+                naturalWood += tree[4];
+                if (tree[4] >= 0.8f) forestTrees++;
+            }
+            for (ResourceNode node : oreNodes) if (node != null && node.amount >= 0.8f) mountainOutcrops++;
+            String summary = "У жителей:\nПища: " + (int)carriedFood +
+                "\nРуда: " + (int)carriedOre + "\nДревесина: " + (int)carriedWood +
+                "\n\nВ природе:\nЯгоды: " + (int)naturalFood +
+                "\nРуда: " + (int)naturalOre + "\nДревесина: " + (int)naturalWood +
+                "\n\nБиомы:\nЛеса: " + forestTrees + " деревьев" +
+                "\nГорные жилы: " + mountainOutcrops;
             post(() -> callback.onInventoryReady(labels, ids, summary));
         });
     }
