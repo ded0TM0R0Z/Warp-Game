@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/1000-lives-native-3d
+      - feature/1000-lives-v0.3-wild-world
     paths:
       - "1000_lives_android/**"
       - ".github/workflows/1000-lives-android.yml"
