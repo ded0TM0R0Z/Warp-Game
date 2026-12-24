@@ -45,6 +45,17 @@ public class RpgSystemsTest {
         assertEquals(2,inventory.add(item("ore",1,99),7));
     }
 
+    @Test public void inventoryCreatesAdditionalStacksForLargePickups(){
+        Inventory inventory=new Inventory(3,30);
+        Item arrows=item("arrows",0.1,5);
+        assertEquals(12,inventory.add(arrows,12));
+        assertEquals(12,inventory.count("arrows"));
+        assertEquals(3,inventory.getUsedSlots());
+        assertTrue(inventory.remove("arrows",7));
+        assertEquals(5,inventory.count("arrows"));
+        assertEquals(1,inventory.getUsedSlots());
+    }
+
     @Test public void inventoryReplacementIsAtomic(){
         Inventory current=new Inventory(4,20);
         assertEquals(2,current.add(ItemCatalog.get("stone"),2));
@@ -116,6 +127,20 @@ public class RpgSystemsTest {
         assertEquals(fourth.maxHealth(),fourth.getCurrentHealth());
     }
 
+    @Test public void manaPotionRestoresManaAndIsNotConsumedAtFullMana(){
+        Inventory inventory=new Inventory(4,20);
+        inventory.add(ItemCatalog.get("mana_potion"),1);
+        RpgCharacter character=new RpgCharacter();
+        ItemUseService service=new ItemUseService();
+        assertFalse(service.use("mana_potion",inventory,character).used);
+        assertEquals(1,inventory.count("mana_potion"));
+        character.spendMana(20);
+        ItemUseService.UseResult result=service.use("mana_potion",inventory,character);
+        assertTrue(result.used);
+        assertEquals(20,result.manaRestored);
+        assertEquals(0,inventory.count("mana_potion"));
+    }
+
     @Test public void equipmentAndConsumablesUpdateInventoryAndStats(){
         Inventory inventory=new Inventory(8,30);
         assertEquals(1,inventory.add(ItemCatalog.get("iron_sword"),1));
@@ -175,6 +200,22 @@ public class RpgSystemsTest {
         assertEquals(WorldSaveData.CURRENT_VERSION,2);
     }
 
+    @Test public void saveRepositoryHandlesSaveLoadMissingAndDelete(){
+        final java.util.Map<String,String> values=new java.util.HashMap<>();
+        WorldSaveRepository.Storage storage=new WorldSaveRepository.Storage(){
+            @Override public String read(String key){return values.get(key);}
+            @Override public void writeAtomically(String key,String value){values.put(key,value);}
+            @Override public void delete(String key){values.remove(key);}
+        };
+        WorldSaveRepository repository=new WorldSaveRepository(storage);
+        assertFalse(repository.load().isSuccess());
+        WorldSaveData data=new WorldSaveData(123,2,0,0,0,8,new RpgCharacter(),new Inventory(2,10));
+        try{repository.save(data);}catch(Exception e){fail(e.getMessage());}
+        assertTrue(repository.load().isSuccess());
+        try{repository.delete();}catch(Exception e){fail(e.getMessage());}
+        assertFalse(repository.load().isSuccess());
+    }
+
     @Test public void failedInventoryRestoreDoesNotEraseCurrentItems(){
         Inventory savedItems=new Inventory(4,20);
         Item removedItem=new Item("removed_item","Removed",Item.Type.RESOURCE,1,10,1,0,0,0,0);
@@ -186,6 +227,20 @@ public class RpgSystemsTest {
         assertFalse(restored);
         assertEquals(2,current.count("stone"));
         assertEquals(0,current.count("removed_item"));
+    }
+
+    @Test public void defeatedTargetAwardsExperienceOnlyOncePerConfirmedResult(){
+        RpgCharacter victorCharacter=new RpgCharacter();
+        RpgCharacter targetCharacter=new RpgCharacter();
+        targetCharacter.damage(1000);
+        CombatSystem combat=new CombatSystem(new Random(1));
+        CombatSystem.Fighter victor=new CombatSystem.Fighter("victor",victorCharacter,0,0);
+        CombatSystem.Fighter target=new CombatSystem.Fighter("target",targetCharacter,0,0);
+        CombatSystem.Result result=combat.attack(victor,target);
+        assertTrue(result.defeated);
+        assertEquals(1,combat.awardExperienceForDefeat(victor,result,RpgCharacter.experienceRequired(1)));
+        assertEquals(2,victorCharacter.getLevel());
+        assertEquals(0,combat.awardExperienceForDefeat(victor,null,500));
     }
 
     @Test public void saveRejectsInvalidCameraDistance(){
