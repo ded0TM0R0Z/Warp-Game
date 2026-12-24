@@ -46,6 +46,7 @@ final class WildlifePredatorSimulation {
     long id(int index) { return predators[index].id; }
 
     private void createPacks() {
+        if (prey.count() == 0) return;
         for (int pack = 0; pack < PACK_COUNT; pack++) {
             int anchor = pack % Math.max(1, prey.count());
             float anchorX = prey.x(anchor);
