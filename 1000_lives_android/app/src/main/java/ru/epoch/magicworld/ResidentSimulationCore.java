@@ -65,6 +65,9 @@ public final class ResidentSimulationCore {
         for (WorldDangerZone existing : dangerZones) {
             if (existing.id() == danger.id()) throw new IllegalArgumentException("duplicate danger zone id");
         }
+        if (dangerZones.size() >= WorldDangerZone.MAX_ZONES_PER_SIMULATION) {
+            throw new IllegalStateException("danger zone capacity reached");
+        }
         dangerZones.add(danger);
     }
 
