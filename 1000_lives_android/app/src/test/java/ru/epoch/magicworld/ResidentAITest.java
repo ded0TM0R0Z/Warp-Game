@@ -173,4 +173,22 @@ public class ResidentAITest {
         assertTrue(Math.abs(next - current) < 0.11f);
     }
 
+    @Test
+    public void lumberjackChoosesWoodWhenNeedsAreStable() {
+        assertEquals(ResidentAI.Goal.WOODCUT, ResidentAI.chooseGoal(
+            30, 12f, 12f, 20f, 20f, 0f, 0f,
+            "Лесоруб", 0.5f, 0.5f, 0.9f, 0.4f,
+            true, true, false, true, 0f
+        ));
+    }
+
+    @Test
+    public void criticalThirstOutranksWoodcutting() {
+        assertEquals(ResidentAI.Goal.DRINK, ResidentAI.chooseGoal(
+            30, 12f, 96f, 20f, 20f, 0f, 0f,
+            "Лесоруб", 0.5f, 0.5f, 0.9f, 0.4f,
+            true, true, false, true, 0f
+        ));
+    }
+
 }
