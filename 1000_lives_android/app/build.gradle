@@ -5,31 +5,12 @@ android {
     compileSdk 35
 
     defaultConfig {
-        applicationId 'ru.epoch.magicworld'
+        // Separate preview package avoids signature conflicts with v0.3 installations.
+        applicationId 'ru.epoch.magicworld.preview'
         minSdk 23
         targetSdk 35
-        versionCode 4
-        versionName '0.4.0' // Expanded world and needs-based simulation
-    }
-
-    signingConfigs {
-        release {
-            def storePath = System.getenv('ANDROID_KEYSTORE_PATH')
-            if (storePath != null && !storePath.isEmpty()) {
-                storeFile file(storePath)
-                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
-                keyAlias System.getenv('ANDROID_KEY_ALIAS')
-                keyPassword System.getenv('ANDROID_KEY_PASSWORD')
-            }
-        }
-    }
-
-    buildTypes {
-        release {
-            minifyEnabled false
-            def hasSigningKey = System.getenv('ANDROID_KEYSTORE_PATH') != null
-            if (hasSigningKey) signingConfig signingConfigs.release
-        }
+        versionCode 40
+        versionName '0.4.0-preview'
     }
 
     compileOptions {
