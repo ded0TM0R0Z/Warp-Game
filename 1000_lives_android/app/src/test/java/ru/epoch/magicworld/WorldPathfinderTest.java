@@ -49,6 +49,8 @@ public class WorldPathfinderTest {
 
         float x = startX;
         float z = startZ;
+        float previousX = startX;
+        float previousZ = startZ;
         int visited = 0;
         float[] waypoint;
         while ((waypoint = route.waypoint(x, z)) != null && visited++ < 256) {
@@ -57,7 +59,9 @@ public class WorldPathfinderTest {
             assertTrue("every route waypoint must remain on traversable ground",
                 WorldPathfinder.isWalkable(x, z, true));
             assertTrue("smoothed route segments must have clear line of sight",
-                WorldPathfinder.hasDirectPath(startX, startZ, x, z, true));
+                WorldPathfinder.hasDirectPath(previousX, previousZ, x, z, true));
+            previousX = x;
+            previousZ = z;
         }
         assertTrue("the route must terminate", visited < 256);
     }
