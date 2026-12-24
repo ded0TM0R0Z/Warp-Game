@@ -12,7 +12,7 @@ public final class ResidentProfile {
     private Profession profession;
     private float ageDays, health = 100f, hunger, thirst, fatigue, socialNeed = 35f;
     private float x, z, previousX, previousZ, food, water, wood, ore;
-    private float headingRadians;
+    private float headingRadians, previousHeadingRadians;
     private long partnerId = -1L;
     private boolean alive = true;
     private boolean deathRecorded;
@@ -62,6 +62,13 @@ public final class ResidentProfile {
     /** Interpolated render position between the previous and current 30 Hz simulation steps. */
     public float renderX(float alpha) { float t = Math.max(0f, Math.min(1f, finite(alpha))); return previousX + (x - previousX) * t; }
     public float renderZ(float alpha) { float t = Math.max(0f, Math.min(1f, finite(alpha))); return previousZ + (z - previousZ) * t; }
+    /** Smooth shortest-arc facing interpolation; renderers should rotate the model by this angle. */
+    public float renderHeadingRadians(float alpha) {
+        float t = Math.max(0f, Math.min(1f, finite(alpha)));
+        float delta = (float)Math.atan2(Math.sin(headingRadians - previousHeadingRadians),
+            Math.cos(headingRadians - previousHeadingRadians));
+        return previousHeadingRadians + delta * t;
+    }
     public float food() { return food; }
     public float water() { return water; }
     public float wood() { return wood; }
@@ -100,6 +107,7 @@ public final class ResidentProfile {
         float dz = safeZ - z;
         previousX = x;
         previousZ = z;
+        previousHeadingRadians = headingRadians;
         if (dx * dx + dz * dz > 0.000001f) headingRadians = (float)Math.atan2(dz, dx);
         x = safeX;
         z = safeZ;
