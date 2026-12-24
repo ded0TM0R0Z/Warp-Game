@@ -121,7 +121,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private final Runnable clockTick = new Runnable() {
         @Override public void run() {
             requestRender();
-            clockHandler.postDelayed(this, 140L);
+            clockHandler.postDelayed(this, firstPersonEnabled ? 16L : 140L);
         }
     };
 
@@ -312,7 +312,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         if (firstPersonEnabled) {
             updatePlayerMovement(realtimeNowMs);
             float eyeX = playerX;
-            float eyeY = MapGeography.terrainHeight(playerX, playerZ) + 1.72f;
+            float eyeY = MapGeography.walkingHeight(playerX, playerZ) + 1.72f;
             float pitchCos = (float)Math.cos(playerPitch);
             float targetX = eyeX + (float)Math.sin(playerYaw) * pitchCos;
             float targetY = eyeY + (float)Math.sin(playerPitch);
