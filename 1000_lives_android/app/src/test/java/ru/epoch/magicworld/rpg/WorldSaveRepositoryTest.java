@@ -28,6 +28,21 @@ public class WorldSaveRepositoryTest {
         assertEquals(VALID_LEGACY, values.get("1000_lives_world_v1"));
     }
 
+    @Test public void nonFiniteCurrentSaveFallsBackToValidLegacySave() {
+        Map<String, String> values = new HashMap<>();
+        String invalidCurrent = VALID_LEGACY.replace("\\\"version\\\":1", "\\\"version\\\":2")
+                .replace("\\\"camera_distance\\\":8", "\\\"camera_distance\\\":NaN");
+        values.put("1000_lives_world_v2", invalidCurrent);
+        values.put("1000_lives_world_v1", VALID_LEGACY);
+
+        WorldSaveRepository.LoadResult result =
+                new WorldSaveRepository(memoryStorage(values)).load();
+
+        assertTrue(result.isSuccess());
+        assertEquals(1, result.data.level);
+        assertNotNull(result.warning);
+        assertTrue(result.warning.contains("повреждено"));
+    }
     @Test public void corruptedCurrentSlotWithoutLegacyReturnsFailure() {
         Map<String, String> values = new HashMap<>();
         values.put("1000_lives_world_v2", "{not-json");
