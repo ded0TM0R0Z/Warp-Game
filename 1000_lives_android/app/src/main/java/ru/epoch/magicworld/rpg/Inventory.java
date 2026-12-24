@@ -53,5 +53,20 @@ public final class Inventory {
         return true;
     }
     public boolean contains(String itemId,int quantity){return quantity>0 && count(itemId)>=quantity;}
+    /** Replaces all contents only when the complete source inventory fits. */
+    public boolean replaceContents(Inventory source){
+        if(source==null||source.stacks.size()>slotLimit||source.getCurrentWeight()>weightLimit+1e-9)return false;
+        Map<String,Stack> replacement=new LinkedHashMap<>();
+        for(Map.Entry<String,Stack> entry:source.stacks.entrySet()){
+            Stack value=entry.getValue();
+            if(value==null||value.item==null||value.quantity<1||value.quantity>value.item.getMaxStack()
+                    ||!entry.getKey().equals(value.item.getId()))return false;
+            replacement.put(entry.getKey(),new Stack(value.item,value.quantity));
+        }
+        stacks.clear();
+        stacks.putAll(replacement);
+        return true;
+    }
+
     public void clear(){stacks.clear();}
 }
