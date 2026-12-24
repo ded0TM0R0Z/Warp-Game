@@ -48,9 +48,24 @@ final class ResidentAI {
         }
 
         if (age < 12) {
-            float score = 31f + clamp01(sociability) * 7f;
-            if (score > bestScore) {
-                bestScore = score;
+            if (fatigue >= 80f) {
+                float restScore = 28f + (fatigue - 80f) * 1.8f;
+                if (restScore > bestScore) {
+                    bestScore = restScore;
+                    bestGoal = Goal.REST;
+                }
+            }
+
+            float hungerThreshold = age < 6 ? 82f : 54f;
+            if (foodAvailable && hunger >= hungerThreshold) {
+                float forageScore = 35f + (hunger - hungerThreshold) * 1.6f;
+                if (forageScore > bestScore) {
+                    bestScore = forageScore;
+                    bestGoal = Goal.FIND_FOOD;
+                }
+            }
+
+            if (bestGoal == Goal.EXPLORE) {
                 bestGoal = Goal.CHILD_PLAY;
             }
             return bestGoal;
