@@ -107,4 +107,15 @@ public class StatusEffectSystemTest {
         effects.advance(Long.MAX_VALUE);
         assertEquals(character.maxHealth(), character.getCurrentHealth());
     }
+
+    @Test public void regenerationCannotReviveACharacterAfterDeath(){
+        RpgCharacter character=new RpgCharacter();
+        StatusEffectSystem effects=new StatusEffectSystem();
+        assertTrue(effects.apply(character,StatusEffectSystem.Type.REGENERATION,20,5000,1000,0));
+        character.damage(Integer.MAX_VALUE);
+        assertFalse(effects.apply(character,StatusEffectSystem.Type.REGENERATION,5,5000,1000,0));
+        assertTrue(effects.advance(3000).isEmpty());
+        assertFalse(character.isAlive());
+        assertFalse(effects.has(character,StatusEffectSystem.Type.REGENERATION));
+    }
 }

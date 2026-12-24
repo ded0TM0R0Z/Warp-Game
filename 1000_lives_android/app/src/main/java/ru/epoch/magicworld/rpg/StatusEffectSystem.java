@@ -69,7 +69,7 @@ public final class StatusEffectSystem {
      */
     public boolean apply(RpgCharacter character, Type type, int magnitude,
                          long durationMs, long intervalMs, long nowMs) {
-        if (character == null || type == null || magnitude <= 0
+        if (character == null || !character.isAlive() || type == null || magnitude <= 0
                 || durationMs <= 0 || intervalMs < 0 || nowMs < 0) return false;
         boolean periodic = isPeriodic(type);
         if (periodic != (intervalMs > 0)) return false;
@@ -100,6 +100,10 @@ public final class StatusEffectSystem {
         while (characters.hasNext()) {
             Map.Entry<RpgCharacter, Map<Type, ActiveEffect>> characterEntry = characters.next();
             RpgCharacter character = characterEntry.getKey();
+            if (!character.isAlive()) {
+                characters.remove();
+                continue;
+            }
             Iterator<ActiveEffect> effects = characterEntry.getValue().values().iterator();
             while (effects.hasNext()) {
                 ActiveEffect effect = effects.next();
