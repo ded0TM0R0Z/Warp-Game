@@ -88,6 +88,7 @@ public final class MainActivity extends Activity {
 
         loadingStartedAt = SystemClock.elapsedRealtime();
         root = new FrameLayout(this);
+        root.setMotionEventSplittingEnabled(true);
         root.setBackgroundColor(Color.rgb(13, 23, 19));
         initializePlayerProfile();
 
