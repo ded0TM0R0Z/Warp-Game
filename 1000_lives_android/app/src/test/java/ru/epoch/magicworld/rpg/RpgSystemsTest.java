@@ -356,4 +356,38 @@ public class RpgSystemsTest {
             assertTrue(expected.getMessage().contains("Camera distance"));
         }
     }
+
+    @Test public void multiTargetSpellCannotHitSameCharacterThroughDifferentFighterIds(){
+        RpgCharacter caster=new RpgCharacter();
+        reachLevel(caster,2);
+        MagicSystem magic=new MagicSystem();
+        assertTrue(magic.learn(MagicSystem.Skill.EARTHEN_RIFT,caster));
+        RpgCharacter shared=new RpgCharacter();
+        RpgCharacter other=new RpgCharacter();
+        CombatSystem.SpellCombatResult result=new CombatSystem(new Random(3)).castSpell(
+            magic,MagicSystem.Skill.EARTHEN_RIFT,
+            new CombatSystem.Fighter("caster",caster,0,0),
+            Arrays.asList(new CombatSystem.Fighter("alias-a",shared,0,0),
+                new CombatSystem.Fighter("alias-b",shared,0,0),
+                new CombatSystem.Fighter("other",other,0,0)),1000);
+        assertTrue(result.success);
+        assertEquals(2,result.targetResults.size());
+        assertEquals(shared.maxHealth()-result.targetResults.get(0).damage,shared.getCurrentHealth());
+    }
+
+    @Test public void defeatExperienceCanOnlyBeClaimedByTheActualAttacker(){
+        RpgCharacter firstCharacter=new RpgCharacter();
+        RpgCharacter unrelatedCharacter=new RpgCharacter();
+        RpgCharacter targetCharacter=new RpgCharacter();
+        targetCharacter.damage(99);
+        CombatSystem combat=new CombatSystem(new Random(2));
+        CombatSystem.Fighter first=new CombatSystem.Fighter("first",firstCharacter,0,0);
+        CombatSystem.Fighter unrelated=new CombatSystem.Fighter("unrelated",unrelatedCharacter,0,0);
+        CombatSystem.Result result=combat.attack(first,
+            new CombatSystem.Fighter("target",targetCharacter,0,0));
+        assertTrue(result.defeated);
+        assertEquals(0,combat.awardExperienceForDefeat(unrelated,result,500));
+        assertEquals(1,combat.awardExperienceForDefeat(first,result,500));
+        assertEquals(0,combat.awardExperienceForDefeat(first,result,500));
+    }
 }
