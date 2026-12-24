@@ -118,4 +118,17 @@ public class StatusEffectSystemTest {
         assertFalse(character.isAlive());
         assertFalse(effects.has(character,StatusEffectSystem.Type.REGENERATION));
     }
+
+    @Test public void regenerationCannotReviveAfterAnotherEffectKillsDuringSameAdvance(){
+        RpgCharacter character=new RpgCharacter();
+        character.damage(95);
+        StatusEffectSystem effects=new StatusEffectSystem();
+        assertTrue(effects.apply(character,StatusEffectSystem.Type.POISON,5,3000,1000,0));
+        assertTrue(effects.apply(character,StatusEffectSystem.Type.REGENERATION,20,3000,1000,0));
+        List<StatusEffectSystem.TickResult> results=effects.advance(1000);
+        assertEquals(1,results.size());
+        assertTrue(results.get(0).defeated);
+        assertFalse(character.isAlive());
+        assertFalse(effects.has(character,StatusEffectSystem.Type.REGENERATION));
+    }
 }

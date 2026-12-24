@@ -105,6 +105,7 @@ public final class StatusEffectSystem {
                 continue;
             }
             Iterator<ActiveEffect> effects = characterEntry.getValue().values().iterator();
+            boolean defeatedDuringAdvance = false;
             while (effects.hasNext()) {
                 ActiveEffect effect = effects.next();
                 if (isPeriodic(effect.type) && effect.nextTickAt <= nowMs
@@ -132,10 +133,14 @@ public final class StatusEffectSystem {
                     results.add(new TickResult(effect.type, ticks, amount, defeated));
                     effect.nextTickAt = saturatedAdd(effect.nextTickAt,
                             saturatedMultiply(effect.intervalMs, ticksLong));
+                    if (!character.isAlive()) {
+                        defeatedDuringAdvance = true;
+                        break;
+                    }
                 }
                 if (nowMs >= effect.expiresAt) effects.remove();
             }
-            if (characterEntry.getValue().isEmpty()) characters.remove();
+            if (defeatedDuringAdvance || characterEntry.getValue().isEmpty()) characters.remove();
         }
         return results == null ? Collections.<TickResult>emptyList()
                 : Collections.unmodifiableList(results);
