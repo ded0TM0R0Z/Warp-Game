@@ -32,8 +32,19 @@ public final class MagicSystem {
     public static Spell getSpell(Skill skill){return SPELLS.get(skill);}
     public static Map<Skill,Spell> getAllSpells(){return SPELLS;}
     public int getRank(Skill skill){Integer rank=ranks.get(skill);return rank==null?0:rank;}
-    public boolean learn(Skill skill){if(skill==null)return false;if(getRank(skill)>0)return false;ranks.put(skill,1);return true;}
-    public boolean upgrade(Skill skill){int rank=getRank(skill);if(rank<1||rank>=5)return false;ranks.put(skill,rank+1);return true;}
+    public boolean learn(Skill skill,RpgCharacter character){
+        if(skill==null||character==null||getRank(skill)>0||character.getUnspentSkillPoints()<1)return false;
+        if(!character.spendSkillPoint())return false;
+        ranks.put(skill,1);
+        return true;
+    }
+    public boolean upgrade(Skill skill,RpgCharacter character){
+        int rank=getRank(skill);
+        if(character==null||rank<1||rank>=5||character.getUnspentSkillPoints()<1)return false;
+        if(!character.spendSkillPoint())return false;
+        ranks.put(skill,rank+1);
+        return true;
+    }
     public long getRemainingCooldown(Skill skill,long nowMs){return Math.max(0,(readyAt.containsKey(skill)?readyAt.get(skill):0L)-nowMs);}
     public CastResult cast(Skill skill,RpgCharacter caster,int targetsHit,long nowMs){
         Spell spell=SPELLS.get(skill);
@@ -44,7 +55,8 @@ public final class MagicSystem {
         if(getRemainingCooldown(skill,nowMs)>0)return new CastResult(false,"Навык перезаряжается",0,0);
         if(targetsHit<1||targetsHit>spell.targets)return new CastResult(false,"Недопустимое число целей",0,0);
         if(!caster.spendMana(spell.manaCost))return new CastResult(false,"Недостаточно маны",0,0);
-        readyAt.put(skill,nowMs+spell.cooldownMs);
+        long cooldownEnd=nowMs>Long.MAX_VALUE-spell.cooldownMs?Long.MAX_VALUE:nowMs+spell.cooldownMs;
+        readyAt.put(skill,cooldownEnd);
         int damage=spell.basePower+(rank-1)*spell.basePower/2+caster.spellPower();
         return new CastResult(true,"Успешно",damage,targetsHit);
     }
