@@ -57,7 +57,7 @@ public final class WorldSaveData {
         if(json==null||json.length()>262144)throw new JSONException("Save is empty or too large");
         return new WorldSaveData(new JSONObject(json));
     }
-    public int getInventoryEntryCount(){return inventory.length();}
+    public RpgCharacter restoreCharacter(){\n        RpgCharacter character=new RpgCharacter();\n        character.restoreProgress(level,experience,unspentPoints,strength,intelligence,magic,wisdom,dexterity,endurance,charisma,health,mana);\n        return character;\n    }\n    public int getInventoryEntryCount(){return inventory.length();}
     public String getInventoryItemId(int index){return inventory.optJSONObject(index)==null?null:inventory.optJSONObject(index).optString("item_id",null);}
     public int getInventoryQuantity(int index){return inventory.optJSONObject(index)==null?0:Math.max(0,inventory.optJSONObject(index).optInt("quantity",0));}
     private static int nonnegative(JSONObject o,String k)throws JSONException{return Math.max(0,o.getInt(k));}
