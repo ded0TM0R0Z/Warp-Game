@@ -133,8 +133,8 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private int width = 1;
     private int height = 1;
 
-    private float cameraX = 0f;
-    private float cameraZ = 0f;
+    private float cameraX = PlayerSpawnPoint.X;
+    private float cameraZ = PlayerSpawnPoint.Z;
     private float cameraYaw = 0f;
     private final float cameraPitch = 0.82f;
     private float cameraDistance = 650f;
@@ -154,8 +154,8 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private volatile float playerForwardInput;
     private volatile float playerStrafeInput;
     private volatile float playerTurnInput;
-    private volatile float playerX;
-    private volatile float playerZ;
+    private volatile float playerX = PlayerSpawnPoint.X;
+    private volatile float playerZ = PlayerSpawnPoint.Z;
     private float playerYaw;
     private float playerPitch;
     private long lastPlayerFrameMs = Long.MIN_VALUE;
@@ -249,6 +249,28 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     public boolean isFirstPersonEnabled() { return firstPersonEnabled; }
     public float getPlayerX() { return playerX; }
     public float getPlayerZ() { return playerZ; }
+
+    /** Places the player at the shared forest spawn and restores first-person control. */
+    public void respawnAtForest() {
+        queueEvent(() -> {
+            playerX = PlayerSpawnPoint.X;
+            playerZ = PlayerSpawnPoint.Z;
+            playerYaw = 0f;
+            playerPitch = 0f;
+            cameraX = playerX;
+            cameraZ = playerZ;
+            cameraYaw = playerYaw;
+            playerForwardInput = 0f;
+            playerStrafeInput = 0f;
+            playerTurnInput = 0f;
+            playerSpawnNeedsResolve = true;
+            firstPersonEnabled = true;
+            cameraModeBlend = 1f;
+            cameraTransitionActive = false;
+            lastPlayerFrameMs = Long.MIN_VALUE;
+            requestRender();
+        });
+    }
 
     /** Harvests the closest visible tree, rock or ore vein from the player's position. */
     public void harvestNearestResource(RpgProfile profile, PlayerHarvestListener listener) {
