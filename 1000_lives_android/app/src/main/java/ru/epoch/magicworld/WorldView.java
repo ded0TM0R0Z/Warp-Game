@@ -310,7 +310,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private void createEnvironment() {
         Random r = new Random(44221L);
         for (int i = 0; i < treeData.length; i++) {
-            float x, z;
+            float x = 0f, z = 0f;
             int attempts = 0;
             boolean crowded;
             do {
@@ -320,46 +320,59 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 for (int j = 0; j < i; j++) {
                     float dx = treeData[j][0] - x;
                     float dz = treeData[j][1] - z;
-                    if (dx * dx + dz * dz < 23f) { crowded = true; break; }
+                    if (dx * dx + dz * dz < 25f) { crowded = true; break; }
                 }
                 attempts++;
-            } while ((Math.abs(z - riverCenterZ(x)) < 7f || crowded) && attempts < 140);
+            } while ((!BiomeMap.supports(biomeAt(x, z), BiomeMap.Resource.WOOD) ||
+                Math.abs(z - riverCenterZ(x)) < 8f || crowded) && attempts < 1200);
             treeData[i][0] = x;
             treeData[i][1] = z;
             treeData[i][2] = 0.72f + r.nextFloat() * 0.95f;
+            treeData[i][3] = 8f + r.nextFloat() * 10f;
+            treeData[i][4] = treeData[i][3];
+        }
+
+        String savedTrees = prefs.getString("treeAmounts", "");
+        if (!savedTrees.isEmpty()) {
+            String[] amounts = savedTrees.split(",");
+            for (int i = 0; i < treeData.length && i < amounts.length; i++) {
+                try { treeData[i][4] = Math.max(0f, Math.min(treeData[i][3], Float.parseFloat(amounts[i]))); }
+                catch (NumberFormatException ignored) { }
+            }
         }
 
         for (int i = 0; i < rockData.length; i++) {
-            float x, z;
+            float x = 0f, z = 0f;
             int attempts = 0;
             boolean blocked;
             do {
                 x = -MAP_HALF_X + 3f + r.nextFloat() * (MAP_HALF_X * 2f - 6f);
                 z = -MAP_HALF_Z + 3f + r.nextFloat() * (MAP_HALF_Z * 2f - 6f);
-                blocked = nearTree(x, z, 2.8f);
+                blocked = !BiomeMap.supports(biomeAt(x, z), BiomeMap.Resource.ORE)
+                    || nearTree(x, z, 2.8f);
                 for (int j = 0; j < i && !blocked; j++) {
                     float dx = rockData[j][0] - x;
                     float dz = rockData[j][1] - z;
                     if (dx * dx + dz * dz < 8f) blocked = true;
                 }
                 attempts++;
-            } while ((Math.abs(z - riverCenterZ(x)) < 4.5f || blocked) && attempts < 100);
+            } while ((Math.abs(z - riverCenterZ(x)) < 8f || blocked) && attempts < 900);
             rockData[i][0] = x;
             rockData[i][1] = z;
             rockData[i][2] = 0.35f + r.nextFloat() * 0.90f;
         }
 
         for (int i = 0; i < hillData.length; i++) {
-            float x, z;
+            float x = 0f, z = 0f;
             int attempts = 0;
             do {
                 x = -MAP_HALF_X + 16f + r.nextFloat() * (MAP_HALF_X * 2f - 32f);
                 z = -MAP_HALF_Z + 12f + r.nextFloat() * (MAP_HALF_Z * 2f - 24f);
                 attempts++;
-            } while (Math.abs(z - riverCenterZ(x)) < 17f && attempts < 80);
+            } while (!BiomeMap.supports(biomeAt(x, z), BiomeMap.Resource.ORE) && attempts < 400);
             hillData[i][0] = x;
             hillData[i][1] = z;
-            hillData[i][2] = 7.5f + r.nextFloat() * 8.5f;
+            hillData[i][2] = 10f + r.nextFloat() * 16f;
         }
 
         for (int i = 0; i < groundPatchData.length; i++) {
@@ -431,16 +444,18 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         String savedFood = prefs.getString("foodNodes", "");
         String[] foodAmounts = savedFood.isEmpty() ? new String[0] : savedFood.split(",");
         for (int i = 0; i < foodNodes.length; i++) {
-            float x, z;
+            float x = 0f, z = 0f;
             int attempts = 0;
             boolean blocked;
             do {
                 x = -MAP_HALF_X + 7f + r.nextFloat() * (MAP_HALF_X * 2f - 14f);
                 z = -MAP_HALF_Z + 7f + r.nextFloat() * (MAP_HALF_Z * 2f - 14f);
-                blocked = nearTree(x, z, 3.2f) || nearRock(x, z, rockData.length, 2.3f)
+                BiomeMap.Biome biome = biomeAt(x, z);
+                blocked = !BiomeMap.supports(biome, BiomeMap.Resource.BERRIES)
+                    || nearTree(x, z, 3.2f) || nearRock(x, z, rockData.length, 2.3f)
                     || nearFood(x, z, i, 4.0f);
                 attempts++;
-            } while ((Math.abs(z - riverCenterZ(x)) < 7f || blocked) && attempts < 100);
+            } while (blocked && attempts < 600);
             ResourceNode node = new ResourceNode(x, z, 12f + r.nextFloat() * 9f, 0.18f);
             if (i < foodAmounts.length) {
                 try { node.amount = Math.max(0f, Math.min(node.maxAmount, Float.parseFloat(foodAmounts[i]))); }
@@ -452,16 +467,17 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         String savedOre = prefs.getString("oreNodes", "");
         String[] oreAmounts = savedOre.isEmpty() ? new String[0] : savedOre.split(",");
         for (int i = 0; i < oreNodes.length; i++) {
-            float x, z;
+            float x = 0f, z = 0f;
             int attempts = 0;
             boolean blocked;
             do {
                 x = -MAP_HALF_X + 8f + r.nextFloat() * (MAP_HALF_X * 2f - 16f);
                 z = -MAP_HALF_Z + 8f + r.nextFloat() * (MAP_HALF_Z * 2f - 16f);
-                blocked = nearTree(x, z, 2.8f) || nearRock(x, z, rockData.length, 2.0f)
+                blocked = !BiomeMap.supports(biomeAt(x, z), BiomeMap.Resource.ORE)
+                    || nearTree(x, z, 2.8f) || nearRock(x, z, rockData.length, 2.0f)
                     || nearOre(x, z, i, 4.5f);
                 attempts++;
-            } while (blocked && attempts < 90);
+            } while (blocked && attempts < 500);
             ResourceNode node = new ResourceNode(x, z, 18f + r.nextFloat() * 18f, 0.02f);
             if (i < oreAmounts.length) {
                 try { node.amount = Math.max(0f, Math.min(node.maxAmount, Float.parseFloat(oreAmounts[i]))); }
@@ -473,6 +489,14 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
 
     private float riverCenterZ(float x) {
         return 0.17f * x + 5.1f * (float)Math.sin(x * 0.034f) + 2.2f * (float)Math.sin(x * 0.091f + 0.7f);
+    }
+
+    private BiomeMap.Biome biomeAt(float x, float z) {
+        float mountainNoise = valueNoise(x * 0.0038f + 32f, z * 0.0038f - 19f);
+        float vegetationNoise = valueNoise(x * 0.0060f - 13f, z * 0.0060f + 44f);
+        float moistureNoise = valueNoise(x * 0.0055f + 81f, z * 0.0055f + 11f);
+        return BiomeMap.classify(mountainNoise, vegetationNoise, moistureNoise,
+            Math.abs(z - riverCenterZ(x)));
     }
 
     private float latticeNoise(int x, int z) {
@@ -502,6 +526,10 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         float broad = valueNoise(x * 0.026f + 12f, z * 0.026f - 7f) * 2.4f;
         float middle = valueNoise(x * 0.071f - 4f, z * 0.071f + 19f) * 1.15f;
         float detail = valueNoise(x * 0.19f + 31f, z * 0.19f - 13f) * 0.34f;
+        float mountainNoise = valueNoise(x * 0.0038f + 32f, z * 0.0038f - 19f);
+        float mountainStrength = BiomeMap.mountainStrength(mountainNoise);
+        float ridgedNoise = 1f - Math.abs(valueNoise(x * 0.021f + 7f, z * 0.021f - 53f));
+        float mountainRelief = mountainStrength * (2.5f + (float)Math.pow(ridgedNoise, 2.8f) * 13f);
         float ridges = 0f;
         for (float[] hill : hillData) {
             float dx = x - hill[0];
@@ -516,7 +544,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             + 0.36f * (float)Math.cos(z * 0.052f - x * 0.021f);
         float riverDistance = Math.abs(z - riverCenterZ(x));
         float bankFade = Math.max(0.10f, Math.min(1f, riverDistance / 14f));
-        float land = (broad + middle + detail + ridges + rolling) * bankFade;
+        float land = (broad + middle + detail + ridges + rolling + mountainRelief) * bankFade;
         // A shallow carved channel keeps the water ribbon above the terrain without z-fighting.
         float channel = 1.70f * (float)Math.exp(-(riverDistance * riverDistance) / 14f);
         return land - channel;
@@ -525,14 +553,27 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private float[] terrainColor(float x, float z, float height, float riverDistance) {
         float variation = valueNoise(x * 0.12f, z * 0.12f) * 0.035f;
         float r, g, b;
-        if (riverDistance < 5f) {
-            r = 0.43f; g = 0.39f; b = 0.27f;
-        } else if (height > 9f) {
-            r = 0.37f; g = 0.39f; b = 0.35f;
-        } else if (height > 5f) {
-            r = 0.34f; g = 0.43f; b = 0.31f;
-        } else {
-            r = 0.25f; g = 0.39f; b = 0.24f;
+        BiomeMap.Biome biome = biomeAt(x, z);
+        switch (biome) {
+            case MOUNTAINS:
+                r = 0.43f; g = 0.45f; b = 0.43f;
+                break;
+            case FOREST:
+                r = 0.20f; g = 0.34f; b = 0.20f;
+                break;
+            case SWAMP:
+                r = 0.30f; g = 0.37f; b = 0.26f;
+                break;
+            case RIVERBANK:
+                r = 0.43f; g = 0.39f; b = 0.27f;
+                break;
+            case PLAINS:
+            default:
+                r = 0.32f; g = 0.46f; b = 0.27f;
+                break;
+        }
+        if (height > 18f && biome == BiomeMap.Biome.MOUNTAINS) {
+            r = 0.55f; g = 0.56f; b = 0.54f;
         }
         float shade = Math.max(0.72f, Math.min(1.13f, 0.94f + variation - height * 0.004f));
         return new float[] {
