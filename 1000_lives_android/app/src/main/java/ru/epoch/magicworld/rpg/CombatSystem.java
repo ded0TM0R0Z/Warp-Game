@@ -82,8 +82,19 @@ public final class CombatSystem {
     /** Casts once, then applies the returned per-target damage to living targets in list order. */
     public SpellCombatResult castSpell(MagicSystem magicSystem,MagicSystem.Skill skill,Fighter attacker,
                                        List<Fighter> targets,long nowMs){
+        return castSpell(magicSystem,skill,attacker,targets,nowMs,null);
+    }
+
+    public SpellCombatResult castSpell(MagicSystem magicSystem,MagicSystem.Skill skill,Fighter attacker,
+                                       List<Fighter> targets,long nowMs,StatusEffectSystem effects){
         if(magicSystem==null||attacker==null||targets==null)
             return new SpellCombatResult(false,"Некорректные данные",0,Collections.<Result>emptyList());
+        if(effects!=null){
+            if(nowMs<0)return new SpellCombatResult(false,"Некорректное время",0,Collections.<Result>emptyList());
+            effects.advance(nowMs);
+            if(!attacker.character.isAlive())
+                return new SpellCombatResult(false,"Персонаж не может колдовать",0,Collections.<Result>emptyList());
+        }
         MagicSystem.Spell spell=MagicSystem.getSpell(skill);
         if(spell==null)return new SpellCombatResult(false,"Некорректное заклинание",0,Collections.<Result>emptyList());
         List<Fighter> validTargets=new ArrayList<>();
@@ -101,7 +112,7 @@ public final class CombatSystem {
         List<Result> results=new ArrayList<>();
         int total=0;
         for(Fighter target:validTargets){
-            Result result=castDamage(attacker,target,cast.damage,0);
+            Result result=castDamage(attacker,target,cast.damage,0,effects);
             results.add(result);
             total+=result.damage;
         }
@@ -109,12 +120,25 @@ public final class CombatSystem {
     }
 
     public Result castDamage(Fighter attacker,Fighter defender,int spellPower,int defensePierce){
-        if(attacker==null||defender==null||!attacker.character.isAlive()||!defender.character.isAlive())
+        return castDamage(attacker,defender,spellPower,defensePierce,null);
+    }
+
+    public Result castDamage(Fighter attacker,Fighter defender,int spellPower,int defensePierce,
+                             StatusEffectSystem effects){
+        if(attacker==null||defender==null||attacker.character==defender.character
+                ||!attacker.character.isAlive()||!defender.character.isAlive())
             return new Result(0,false,false,defender!=null&&!defender.character.isAlive());
-        long mitigation=Math.max(0L,(long)defender.character.armor()+defender.bonusDefense-Math.max(0,defensePierce));
-        int damage=(int)Math.max(1L,(long)spellPower-mitigation);
-        defender.character.damage(damage);
-        return new Result(damage,false,false,!defender.character.isAlive());
+        int attackModifier=effects==null?0:effects.getAttackModifier(attacker.character);
+        int defenseModifier=effects==null?0:effects.getDefenseModifier(defender.character);
+        int vulnerability=effects==null?0:effects.getDamageTakenPercent(defender.character);
+        long mitigation=Math.max(0L,(long)defender.character.armor()+defender.bonusDefense
+                +defenseModifier-Math.max(0,defensePierce));
+        long raw=Math.max(1L,(long)spellPower+attackModifier);
+        long damage=Math.max(1L,raw-mitigation);
+        damage=Math.min(Integer.MAX_VALUE,damage*(100L+vulnerability)/100L);
+        int applied=(int)damage;
+        defender.character.damage(applied);
+        return new Result(applied,false,false,!defender.character.isAlive());
     }
 
     /** Awards caller-defined encounter XP only when the supplied attack actually defeated its target. */
