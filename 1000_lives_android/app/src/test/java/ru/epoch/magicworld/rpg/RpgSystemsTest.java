@@ -261,6 +261,21 @@ public class RpgSystemsTest {
         assertEquals(0,current.count("removed_item"));
     }
 
+    @Test public void lootRollsAreDeterministicAndUncollectedItemsArePreserved(){
+        LootTable table=new LootTable(Arrays.asList(
+            new LootTable.DropRule("wood",5,5,100),
+            new LootTable.DropRule("iron_ore",1,2,0)));
+        java.util.List<LootTable.Drop> drops=table.roll(new Random(5));
+        assertEquals(1,drops.size());
+        assertEquals(5,drops.get(0).quantity);
+        Inventory inventory=new Inventory(1,2);
+        LootTable.GrantResult grant=LootTable.grant(drops,inventory);
+        assertEquals(2,grant.acceptedQuantity);
+        assertEquals(1,grant.remainder.size());
+        assertEquals(3,grant.remainder.get(0).quantity);
+        assertEquals(2,inventory.count("wood"));
+    }
+
     @Test public void defeatedTargetAwardsExperienceOnlyOncePerConfirmedResult(){
         RpgCharacter victorCharacter=new RpgCharacter();
         RpgCharacter targetCharacter=new RpgCharacter();
