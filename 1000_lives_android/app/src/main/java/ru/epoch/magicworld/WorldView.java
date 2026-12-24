@@ -760,6 +760,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     }
 
     private void chooseAgentGoal(Agent a) {
+        a.hungerFallbackActive = false;
         releaseSocialReservation(a);
         a.waterSpot = -1;
         int foodIndex = bestFoodNode(a);
@@ -864,7 +865,14 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             case EXPLORE:
             default:
                 chooseTarget(a);
+                if (a.hunger >= 70f) a.state = "Ищет пищу";
         }
+    }
+
+    private void chooseAndLockGoal(Agent a) {
+        chooseAgentGoal(a);
+        a.hungerFallbackActive = a.hunger >= 78f
+            && !isFoodState(a.state) && !isWaterState(a.state);
     }
 
     private void assignChildPlayTarget(Agent a) {
@@ -903,19 +911,22 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         a.thirst = Math.min(100f, a.thirst + dt * 0.24f);
         a.socialNeed = Math.min(100f, a.socialNeed + dt * 0.13f);
         a.aiTimer -= dt;
+        if (a.hunger < 68f) a.hungerFallbackActive = false;
 
-        // Critical needs interrupt routines immediately; active searches are not restarted every frame.
+        // Critical thirst interrupts immediately. Hunger is reconsidered once per goal, not every frame.
         if (a.thirst >= 88f && !isWaterState(a.state)) {
             assignWaterTarget(a);
-        } else if (a.hunger >= 94f && !isFoodState(a.state) && !isWaterState(a.state)) {
-            chooseAgentGoal(a);
+        } else if (ResidentAI.shouldReprioritizeForHunger(
+            a.hunger, 94f, isFoodState(a.state), isWaterState(a.state), a.hungerFallbackActive)) {
+            chooseAndLockGoal(a);
         } else if (!isActionState(a.state)) {
             if (a.thirst > 64f && !isWaterState(a.state)) {
                 assignWaterTarget(a);
-            } else if (a.hunger > 78f && !isFoodState(a.state) && !isWaterState(a.state)) {
-                chooseAgentGoal(a);
+            } else if (ResidentAI.shouldReprioritizeForHunger(
+                a.hunger, 78f, isFoodState(a.state), isWaterState(a.state), a.hungerFallbackActive)) {
+                chooseAndLockGoal(a);
             } else if (ResidentAI.shouldReplan(a.aiTimer, false)) {
-                chooseAgentGoal(a);
+                chooseAndLockGoal(a);
             }
         }
 
@@ -925,9 +936,9 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
 
             if ("Пьёт".equals(a.state)) {
                 a.thirst = Math.max(0f, a.thirst - dt * 52f);
-                if (a.actionTimer <= 0f) chooseAgentGoal(a);
+                if (a.actionTimer <= 0f) chooseAndLockGoal(a);
             } else if ("Ест".equals(a.state)) {
-                if (a.actionTimer <= 0f) chooseAgentGoal(a);
+                if (a.actionTimer <= 0f) chooseAndLockGoal(a);
             } else if ("Собирает".equals(a.state)) {
                 if (a.actionTimer <= 0f) {
                     if (a.targetNode >= 0 && a.targetNode < foodNodes.length &&
@@ -940,8 +951,8 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                             a.hunger = Math.max(0f, a.hunger - 43f);
                             a.state = "Ест";
                             a.actionTimer = 1.8f;
-                        } else chooseAgentGoal(a);
-                    } else chooseAgentGoal(a);
+                        } else chooseAndLockGoal(a);
+                    } else chooseAndLockGoal(a);
                 }
             } else if ("Добывает руду".equals(a.state)) {
                 if (a.actionTimer <= 0f) {
@@ -951,22 +962,22 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                         node.amount = Math.max(0f, node.amount - 1.3f);
                         a.ore += 1.3f;
                     }
-                    chooseAgentGoal(a);
+                    chooseAndLockGoal(a);
                 }
             } else if ("Отдыхает".equals(a.state)) {
                 a.fatigue = Math.max(0f, a.fatigue - dt * 10f);
-                if (a.fatigue < 26f || a.actionTimer <= 0f) chooseAgentGoal(a);
+                if (a.fatigue < 26f || a.actionTimer <= 0f) chooseAndLockGoal(a);
             } else if ("Общается".equals(a.state)) {
                 a.socialNeed = Math.max(0f, a.socialNeed - dt * 14f);
-                if (a.actionTimer <= 0f) chooseAgentGoal(a);
+                if (a.actionTimer <= 0f) chooseAndLockGoal(a);
             } else if ("Ждёт общения".equals(a.state)) {
-                if (a.actionTimer <= 0f) chooseAgentGoal(a);
+                if (a.actionTimer <= 0f) chooseAndLockGoal(a);
             } else if ("Играет".equals(a.state)) {
                 a.fatigue = Math.min(100f, a.fatigue + dt * 0.09f);
-                if (a.actionTimer <= 0f) chooseAgentGoal(a);
+                if (a.actionTimer <= 0f) chooseAndLockGoal(a);
             } else if ("Медитирует".equals(a.state)) {
                 a.fatigue = Math.max(0f, a.fatigue - dt * 2.2f);
-                if (a.actionTimer <= 0f) chooseAgentGoal(a);
+                if (a.actionTimer <= 0f) chooseAndLockGoal(a);
             }
         } else {
             float dx = a.targetX - a.x;
@@ -1060,13 +1071,13 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                         foodNodes[a.targetNode] != null && foodNodes[a.targetNode].amount > 0.4f) {
                         a.state = "Собирает";
                         a.actionTimer = 2.6f;
-                    } else chooseAgentGoal(a);
+                    } else chooseAndLockGoal(a);
                 } else if ("Идёт к руде".equals(a.state)) {
                     if (a.targetNode >= 0 && a.targetNode < oreNodes.length &&
                         oreNodes[a.targetNode] != null && oreNodes[a.targetNode].amount > 0.8f) {
                         a.state = "Добывает руду";
                         a.actionTimer = 3.6f;
-                    } else chooseAgentGoal(a);
+                    } else chooseAndLockGoal(a);
                 } else if ("Идёт к кристаллам".equals(a.state)) {
                     a.state = "Медитирует";
                     a.actionTimer = 4.2f;
@@ -1088,11 +1099,11 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                             partner.facing = (float)Math.atan2(px, pz);
                         } else {
                             releaseSocialReservation(a);
-                            chooseAgentGoal(a);
+                            chooseAndLockGoal(a);
                         }
                     } else {
                         releaseSocialReservation(a);
-                        chooseAgentGoal(a);
+                        chooseAndLockGoal(a);
                     }
                 } else if ("Идёт играть".equals(a.state)) {
                     a.state = "Играет";
@@ -1100,9 +1111,9 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 } else if ("Путешествует".equals(a.state) || "Патрулирует".equals(a.state) ||
                     "Ищет заросли".equals(a.state) || "Ищет материалы".equals(a.state) ||
                     "Обходит местность".equals(a.state) || "Изучает магию".equals(a.state)) {
-                    chooseAgentGoal(a);
+                    chooseAndLockGoal(a);
                 } else {
-                    chooseAgentGoal(a);
+                    chooseAndLockGoal(a);
                 }
             }
         }
@@ -2066,6 +2077,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         int targetNode = -1;
         int waterSpot = -1;
         int socialPartnerId = -1;
+        boolean hungerFallbackActive;
         int failedNode = -1;
         float failedNodeTimer;
         float failedTargetX;
