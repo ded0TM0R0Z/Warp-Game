@@ -9,8 +9,8 @@ android {
         applicationId 'ru.epoch.magicworld.preview.v07'
         minSdk 23
         targetSdk 35
-        versionCode 71
-        versionName '0.7.1-map-loading'
+        versionCode 72
+        versionName '0.7.2-grounding-zoom'
     }
 
     compileOptions {

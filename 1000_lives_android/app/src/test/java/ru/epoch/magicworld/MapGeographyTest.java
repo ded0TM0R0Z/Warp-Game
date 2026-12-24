@@ -6,6 +6,22 @@ import static org.junit.Assert.assertTrue;
 
 public class MapGeographyTest {
     @Test
+    public void gridHeightInterpolationMatchesBothTerrainTriangles() {
+        assertEquals(7.5f,
+            MapGeography.interpolateGridCellHeight(0f, 10f, 20f, 30f, 0.25f, 0.25f),
+            0.0001f);
+        assertEquals(22.5f,
+            MapGeography.interpolateGridCellHeight(0f, 10f, 20f, 30f, 0.75f, 0.75f),
+            0.0001f);
+        assertEquals(10f,
+            MapGeography.interpolateGridCellHeight(0f, 10f, 20f, 30f, 1f, 0f),
+            0.0001f);
+        assertEquals(30f,
+            MapGeography.interpolateGridCellHeight(0f, 10f, 20f, 30f, 1f, 1f),
+            0.0001f);
+    }
+
+    @Test
     public void mapIsSquareAndKeepsACompactChunkGrid() {
         assertEquals(576f, MapGeography.MAP_WIDTH, 0.001f);
         assertEquals(MapGeography.MAP_WIDTH, MapGeography.MAP_DEPTH, 0.001f);

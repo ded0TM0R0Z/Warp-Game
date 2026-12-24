@@ -26,6 +26,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
     private final LoadListener loadListener;
     private boolean loadCompleted;
+    private static final float MIN_CAMERA_DISTANCE = 24f;
     private static final float HALF_WIDTH = MapGeography.MAP_WIDTH * 0.5f;
     private static final float HALF_DEPTH = MapGeography.MAP_DEPTH * 0.5f;
     private static final int FLOATS_PER_VERTEX = 10;
@@ -292,6 +293,28 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         return packGroundColor(r * shade, g * shade, b * shade);
     }
 
+    /**
+     * Samples the exact piecewise-planar triangle used by the visible terrain mesh.
+     * Props placed from MapGeography.terrainHeight() can float above or sink into a
+     * grid cell because the rendered ground is interpolated between its grid vertices.
+     */
+    private float renderedTerrainHeight(float x, float z) {
+        float gridX = (x + HALF_WIDTH) / MapGeography.MAP_WIDTH * MapGeography.GRID_CELLS_X;
+        float gridZ = (z + HALF_DEPTH) / MapGeography.MAP_DEPTH * MapGeography.GRID_CELLS_Z;
+        int cellX = Math.max(0, Math.min(MapGeography.GRID_CELLS_X - 1, (int)Math.floor(gridX)));
+        int cellZ = Math.max(0, Math.min(MapGeography.GRID_CELLS_Z - 1, (int)Math.floor(gridZ)));
+        float tx = Math.max(0f, Math.min(1f, gridX - cellX));
+        float tz = Math.max(0f, Math.min(1f, gridZ - cellZ));
+
+        return MapGeography.interpolateGridCellHeight(
+            heightMap[cellZ][cellX],
+            heightMap[cellZ][cellX + 1],
+            heightMap[cellZ + 1][cellX],
+            heightMap[cellZ + 1][cellX + 1],
+            tx, tz
+        ) - 0.015f;
+    }
+
     private void appendNaturalDecoration(FloatBuilder out, int chunkX, int chunkZ,
                                           int cellX0, int cellZ0) {
         float minX = worldX(cellX0);
@@ -307,7 +330,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             if (MapGeography.biomeAt(x, z) != BiomeMap.Biome.FOREST || MapGeography.isWater(x, z)) continue;
             if (MapGeography.distanceToWater(x, z) < 4.5f) continue;
             float size = 0.86f + random.nextFloat() * 0.72f;
-            appendTree(out, x, MapGeography.terrainHeight(x, z), z, size, random);
+            appendTree(out, x, renderedTerrainHeight(x, z), z, size, random);
             treeCount++;
         }
 
@@ -319,7 +342,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             if (MapGeography.biomeAt(x, z) != BiomeMap.Biome.PLAINS || MapGeography.isWater(x, z)) continue;
             if (MapGeography.distanceToWater(x, z) < 5f) continue;
             float size = 0.48f + random.nextFloat() * 0.28f;
-            appendTree(out, x, MapGeography.terrainHeight(x, z), z, size, random);
+            appendTree(out, x, renderedTerrainHeight(x, z), z, size, random);
             meadowTreeCount++;
         }
 
@@ -331,7 +354,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             if (MapGeography.isWater(x, z)) continue;
             if (biome != BiomeMap.Biome.FOREST && biome != BiomeMap.Biome.SWAMP
                 && !(biome == BiomeMap.Biome.PLAINS && random.nextFloat() < 0.38f)) continue;
-            appendBush(out, x, MapGeography.terrainHeight(x, z), z,
+            appendBush(out, x, renderedTerrainHeight(x, z), z,
                 0.62f + random.nextFloat() * 0.72f, random);
             bushCount++;
         }
@@ -341,7 +364,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             float x = minX + random.nextFloat() * (maxX - minX);
             float z = minZ + random.nextFloat() * (maxZ - minZ);
             if (MapGeography.biomeAt(x, z) != BiomeMap.Biome.MOUNTAINS || MapGeography.isWater(x, z)) continue;
-            appendRock(out, x, MapGeography.terrainHeight(x, z), z,
+            appendRock(out, x, renderedTerrainHeight(x, z), z,
                 0.55f + random.nextFloat() * 1.30f, random);
             rockCount++;
         }
@@ -354,7 +377,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             float z = minZ + random.nextFloat() * (maxZ - minZ);
             BiomeMap.Biome biome = MapGeography.biomeAt(x, z);
             if (MapGeography.isWater(x, z) || biome == BiomeMap.Biome.MOUNTAINS) continue;
-            float base = MapGeography.terrainHeight(x, z);
+            float base = renderedTerrainHeight(x, z);
             if ((biome == BiomeMap.Biome.PLAINS || biome == BiomeMap.Biome.RIVERBANK)
                 && grassCount < 112 && MapGeography.distanceToWater(x, z) > 3.5f) {
                 appendGrassClump(out, x, base, z, random);
@@ -835,7 +858,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
                     float nextAngle = pointerAngle(event);
                     if (pinchDistance > 0f && nextDistance > 0f) {
                         cameraDistance *= pinchDistance / nextDistance;
-                        cameraDistance = Math.max(62f, Math.min(1450f, cameraDistance));
+                        cameraDistance = Math.max(MIN_CAMERA_DISTANCE, Math.min(1450f, cameraDistance));
                     }
                     float delta = nextAngle - twoFingerAngle;
                     while (delta > Math.PI) delta -= (float)(Math.PI * 2.0);

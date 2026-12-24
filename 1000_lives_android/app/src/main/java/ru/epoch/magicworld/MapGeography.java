@@ -343,6 +343,20 @@ final class MapGeography {
         return false;
     }
 
+    /**
+     * Height interpolation matching TerrainMapView's two triangles per grid cell.
+     * h00=(x0,z0), h10=(x1,z0), h01=(x0,z1), h11=(x1,z1).
+     */
+    static float interpolateGridCellHeight(float h00, float h10, float h01, float h11,
+                                           float tx, float tz) {
+        tx = Math.max(0f, Math.min(1f, tx));
+        tz = Math.max(0f, Math.min(1f, tz));
+        if (tx + tz <= 1f) {
+            return h00 * (1f - tx - tz) + h10 * tx + h01 * tz;
+        }
+        return h10 * (1f - tz) + h01 * (1f - tx) + h11 * (tx + tz - 1f);
+    }
+
     private static float[][] buildCurve(float[][] control, int segments) {
         float[][] result = new float[segments + 1][2];
         for (int i = 0; i <= segments; i++) {
