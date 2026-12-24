@@ -27,16 +27,29 @@ final class MapGeography {
         {-88f, -96f, 86f, 66f}
     });
 
-    // A broad, tapered fissure with a stable ore-bearing floor.
+    // A shorter, narrower fissure with a broken lightning-like centerline.
     private static final float RIFT_CENTER_X = -92f * WORLD_SCALE;
     private static final float RIFT_CENTER_Z = 132f * WORLD_SCALE;
-    private static final float RIFT_HALF_LENGTH = 85f * WORLD_SCALE;
-    private static final float RIFT_HALF_WIDTH = 15f * WORLD_SCALE;
-    private static final float RIFT_FLOOR_HALF_WIDTH = 7.5f * WORLD_SCALE;
-    private static final float RIFT_DEPTH = 23f;
-    private static final float RIFT_END_FADE = 12f * WORLD_SCALE;
+    private static final float RIFT_HALF_LENGTH = 60f * WORLD_SCALE;
+    private static final float RIFT_HALF_WIDTH = 9.2f * WORLD_SCALE;
+    private static final float RIFT_FLOOR_HALF_WIDTH = 4.2f * WORLD_SCALE;
+    private static final float RIFT_DEPTH = 17.5f;
+    private static final float RIFT_END_FADE = 9f * WORLD_SCALE;
     private static final float RIFT_COS = 0.913f;
     private static final float RIFT_SIN = -0.408f;
+
+    // Local (along, sideways) points form a series of sharp bends rather than a straight trench.
+    private static final float[][] RIFT_CENTERLINE = scaledFeatures(new float[][] {
+        {-60f, -0.5f},
+        {-46f, 4.1f},
+        {-32f, -4.5f},
+        {-18f, 4.8f},
+        {-4f, -5.0f},
+        {10f, 4.4f},
+        {25f, -4.2f},
+        {41f, 3.5f},
+        {60f, -0.8f}
+    });
 
     private static final float JOIN_T = 0.6875f;
     private static final float[][] MAIN_CONTROL = {
@@ -187,28 +200,85 @@ final class MapGeography {
         float dz = z - RIFT_CENTER_Z;
         float along = dx * RIFT_COS + dz * RIFT_SIN;
         float across = -dx * RIFT_SIN + dz * RIFT_COS;
-        float alongAbs = Math.abs(along);
-        if (alongAbs >= RIFT_HALF_LENGTH) return 0f;
 
+        float bestSquared = Float.MAX_VALUE;
+        float bestAlong = 0f;
+        for (int i = 0; i < RIFT_CENTERLINE.length - 1; i++) {
+            float[] a = RIFT_CENTERLINE[i];
+            float[] b = RIFT_CENTERLINE[i + 1];
+            float sx = b[0] - a[0];
+            float sz = b[1] - a[1];
+            float lengthSquared = sx * sx + sz * sz;
+            float t = lengthSquared <= 0.0001f ? 0f : clamp(
+                ((along - a[0]) * sx + (across - a[1]) * sz) / lengthSquared, 0f, 1f);
+            float px = a[0] + sx * t;
+            float pz = a[1] + sz * t;
+            float ex = along - px;
+            float ez = across - pz;
+            float squared = ex * ex + ez * ez;
+            if (squared < bestSquared) {
+                bestSquared = squared;
+                bestAlong = lerp(a[0], b[0], t);
+            }
+        }
+
+        float alongStart = RIFT_CENTERLINE[0][0];
+        float alongEnd = RIFT_CENTERLINE[RIFT_CENTERLINE.length - 1][0];
+        float startFade = smooth(clamp(
+            (bestAlong - alongStart) / RIFT_END_FADE, 0f, 1f));
         float endFade = smooth(clamp(
-            (RIFT_HALF_LENGTH - alongAbs) / RIFT_END_FADE, 0f, 1f));
-        float wobble = 0.90f * WORLD_SCALE
-            * (float)Math.sin(along / (18f * WORLD_SCALE));
-        float outerWidth = RIFT_HALF_WIDTH
-            * (1f + 0.055f * (float)Math.sin(along / (23f * WORLD_SCALE) + 0.6f));
+            (alongEnd - bestAlong) / RIFT_END_FADE, 0f, 1f));
+        float endFadeCombined = Math.min(startFade, endFade);
+
+        float widthVariation = 0.94f
+            + 0.045f * (float)Math.sin(bestAlong / (17f * WORLD_SCALE));
+        float outerWidth = RIFT_HALF_WIDTH * widthVariation;
         float floorWidth = RIFT_FLOOR_HALF_WIDTH
-            * (1f + 0.07f * (float)Math.cos(along / (17f * WORLD_SCALE)));
-        float lateral = Math.abs(across - wobble);
+            * (0.92f + 0.06f * (float)Math.cos(bestAlong / (13f * WORLD_SCALE)));
+        float distance = (float)Math.sqrt(bestSquared);
         float slopeT = clamp(
-            (lateral - floorWidth) / Math.max(1f, outerWidth - floorWidth), 0f, 1f);
+            (distance - floorWidth) / Math.max(1f, outerWidth - floorWidth), 0f, 1f);
         float crossSection = 1f - smooth(slopeT);
-        return RIFT_DEPTH * crossSection * endFade;
+        return RIFT_DEPTH * crossSection * endFadeCombined;
+    }
+
+    static float riftOffsetAt(float along) {
+        for (int i = 0; i < RIFT_CENTERLINE.length - 1; i++) {
+            float[] a = RIFT_CENTERLINE[i];
+            float[] b = RIFT_CENTERLINE[i + 1];
+            if (along <= b[0]) {
+                float t = clamp((along - a[0]) / Math.max(0.001f, b[0] - a[0]), 0f, 1f);
+                return lerp(a[1], b[1], t);
+            }
+        }
+        return RIFT_CENTERLINE[RIFT_CENTERLINE.length - 1][1];
     }
 
     static float[] riftPointAt(float along, float across) {
+        float[] a = RIFT_CENTERLINE[0];
+        float[] b = RIFT_CENTERLINE[RIFT_CENTERLINE.length - 1];
+        int segment = RIFT_CENTERLINE.length - 2;
+        for (int i = 0; i < RIFT_CENTERLINE.length - 1; i++) {
+            if (along <= RIFT_CENTERLINE[i + 1][0]) {
+                segment = i;
+                break;
+            }
+        }
+        a = RIFT_CENTERLINE[segment];
+        b = RIFT_CENTERLINE[segment + 1];
+        float t = clamp((along - a[0]) / Math.max(0.001f, b[0] - a[0]), 0f, 1f);
+        float localZ = lerp(a[1], b[1], t);
+        float sx = b[0] - a[0];
+        float sz = b[1] - a[1];
+        float length = Math.max(0.001f, (float)Math.sqrt(sx * sx + sz * sz));
+        float normalX = -sz / length;
+        float normalZ = sx / length;
+        float localX = along + normalX * across;
+        localZ += normalZ * across;
+
         return new float[] {
-            RIFT_CENTER_X + along * RIFT_COS - across * RIFT_SIN,
-            RIFT_CENTER_Z + along * RIFT_SIN + across * RIFT_COS
+            RIFT_CENTER_X + localX * RIFT_COS - localZ * RIFT_SIN,
+            RIFT_CENTER_Z + localX * RIFT_SIN + localZ * RIFT_COS
         };
     }
 
@@ -229,8 +299,8 @@ final class MapGeography {
                 Math.max(0f, lakeEdgeDistance(x, z, i)));
         }
         if (waterDistance < 8.5f) return BiomeMap.Biome.RIVERBANK;
-        if (mountainHeight(x, z) > 10.0f) return BiomeMap.Biome.MOUNTAINS;
         if (riftDepthAt(x, z) > 0.75f) return BiomeMap.Biome.CANYON;
+        if (mountainHeight(x, z) > 10.0f) return BiomeMap.Biome.MOUNTAINS;
         if (isDesert(x, z)) return BiomeMap.Biome.DESERT;
         if (isSwamp(x, z)) return BiomeMap.Biome.SWAMP;
         if (isForest(x, z)) return BiomeMap.Biome.FOREST;

@@ -9,8 +9,8 @@ android {
         applicationId 'ru.epoch.magicworld.preview.v07'
         minSdk 23
         targetSdk 35
-        versionCode 74
-        versionName '0.7.4-detailed-natural-regions'
+        versionCode 75
+        versionName '0.7.5-lightning-rift-day-night'
     }
 
     compileOptions {

@@ -150,16 +150,29 @@ public class MapGeographyTest {
         float floorDepth = MapGeography.riftDepthAt(floor[0], floor[1]);
         float floorHeight = MapGeography.terrainHeight(floor[0], floor[1]);
         float lipHeight = MapGeography.terrainHeight(lip[0], lip[1]);
-        assertTrue("the fissure should be substantially deeper than the old crack",
-            floorDepth > 20f);
-        assertTrue("the fissure should be visibly wide",
-            MapGeography.riftHalfWidth() > 24f);
+        assertTrue("the fissure should retain a strong, visible depression",
+            floorDepth > 15f);
+        assertTrue("the fissure should be narrower than the previous trench",
+            MapGeography.riftHalfWidth() > 13f
+                && MapGeography.riftHalfWidth() < 20f);
         assertTrue("the fissure floor should sit far below its rim",
             floorHeight < lipHeight - 12f);
-        assertTrue("the fissure should have enough length for multiple ore deposits",
-            MapGeography.riftHalfLength() > 140f);
+        assertTrue("the fissure should remain long enough for several ore clusters",
+            MapGeography.riftHalfLength() > 90f
+                && MapGeography.riftHalfLength() < 120f);
         float[] beyond = MapGeography.riftPointAt(MapGeography.riftHalfLength() + 8f, 0f);
         assertEquals(0f, MapGeography.riftDepthAt(beyond[0], beyond[1]), 0.001f);
+    }
+
+    @Test
+    public void lightningFissureHasSeveralSharpBends() {
+        float a = MapGeography.riftOffsetAt(-0.72f * MapGeography.riftHalfLength());
+        float b = MapGeography.riftOffsetAt(-0.46f * MapGeography.riftHalfLength());
+        float c = MapGeography.riftOffsetAt(-0.20f * MapGeography.riftHalfLength());
+        float d = MapGeography.riftOffsetAt(0.06f * MapGeography.riftHalfLength());
+        assertTrue(Math.abs(a - b) > 5f);
+        assertTrue(Math.abs(b - c) > 5f);
+        assertTrue(Math.abs(c - d) > 5f);
     }
 
     @Test

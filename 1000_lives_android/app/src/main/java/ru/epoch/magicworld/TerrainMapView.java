@@ -1,6 +1,9 @@
 package ru.epoch.magicworld;
 
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.opengl.GLES20;
 import android.opengl.GLSurfaceView;
 import android.opengl.Matrix;
@@ -53,6 +56,21 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private int colorAttribute;
     private int matrixUniform;
     private int lightUniform;
+    private int ambientUniform;
+    private int sunIntensityUniform;
+
+    private final Handler clockHandler = new Handler(Looper.getMainLooper());
+    private final long worldClockStartMs = SystemClock.elapsedRealtime()
+        - (long)(WorldLighting.CYCLE_DURATION_MS * WorldLighting.INITIAL_PHASE);
+    private final float[] skyColor = new float[3];
+    private final float[] sunDirection = new float[3];
+    private final float[] lightLevels = new float[2];
+    private final Runnable clockTick = new Runnable() {
+        @Override public void run() {
+            requestRender();
+            clockHandler.postDelayed(this, 140L);
+        }
+    };
 
     private int width = 1;
     private int height = 1;
@@ -85,6 +103,19 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         setRenderMode(GLSurfaceView.RENDERMODE_WHEN_DIRTY);
     }
 
+    @Override
+    public void onResume() {
+        super.onResume();
+        clockHandler.removeCallbacks(clockTick);
+        clockHandler.post(clockTick);
+    }
+
+    @Override
+    public void onPause() {
+        clockHandler.removeCallbacks(clockTick);
+        super.onPause();
+    }
+
     private void reportLoadProgress(int percentage, String stage) {
         if (loadListener != null) {
             loadListener.onProgress(Math.max(0, Math.min(100, percentage)), stage);
@@ -95,7 +126,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     public void onSurfaceCreated(GL10 unused, EGLConfig config) {
         loadCompleted = false;
         reportLoadProgress(2, "Подготовка графики");
-        GLES20.glClearColor(0.56f, 0.70f, 0.79f, 1f);
+        GLES20.glClearColor(0.025f, 0.035f, 0.075f, 1f);
         GLES20.glEnable(GLES20.GL_DEPTH_TEST);
         GLES20.glDepthFunc(GLES20.GL_LEQUAL);
         GLES20.glDisable(GLES20.GL_BLEND);
@@ -107,6 +138,8 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         colorAttribute = GLES20.glGetAttribLocation(program, "aColor");
         matrixUniform = GLES20.glGetUniformLocation(program, "uMvp");
         lightUniform = GLES20.glGetUniformLocation(program, "uLightDirection");
+        ambientUniform = GLES20.glGetUniformLocation(program, "uAmbientLight");
+        sunIntensityUniform = GLES20.glGetUniformLocation(program, "uSunIntensity");
 
         buildWorldGeometry();
     }
@@ -121,6 +154,9 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
     @Override
     public void onDrawFrame(GL10 unused) {
+        WorldLighting.update(SystemClock.elapsedRealtime() - worldClockStartMs,
+            skyColor, sunDirection, lightLevels);
+        GLES20.glClearColor(skyColor[0], skyColor[1], skyColor[2], 1f);
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
 
         float horizontal = cameraDistance * (float)Math.cos(cameraPitch);
@@ -135,7 +171,10 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
         GLES20.glUseProgram(program);
         GLES20.glUniformMatrix4fv(matrixUniform, 1, false, viewProjection, 0);
-        GLES20.glUniform3f(lightUniform, -0.42f, 0.84f, 0.34f);
+        GLES20.glUniform3f(lightUniform,
+            sunDirection[0], sunDirection[1], sunDirection[2]);
+        GLES20.glUniform1f(ambientUniform, lightLevels[0]);
+        GLES20.glUniform1f(sunIntensityUniform, lightLevels[1]);
         GLES20.glEnableVertexAttribArray(positionAttribute);
         GLES20.glEnableVertexAttribArray(normalAttribute);
         GLES20.glEnableVertexAttribArray(colorAttribute);
@@ -288,7 +327,19 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
                 g = 0.55f + 0.014f * (float)Math.cos(z * 0.08f);
                 b = 0.37f;
                 break;
-            case CANYON: r = 0.30f; g = 0.25f; b = 0.19f; break;
+            case CANYON: {
+                float depth = Math.min(1f,
+                    MapGeography.riftDepthAt(x, z) / Math.max(1f, MapGeography.riftDepth()));
+                float strata = 0.5f + 0.5f
+                    * (float)Math.sin(x * 0.16f + z * 0.11f)
+                    * (float)Math.cos(z * 0.13f - x * 0.07f);
+                float stoneMix = Math.max(0f, Math.min(1f,
+                    0.22f + depth * 0.42f + strata * 0.30f));
+                r = 0.43f * (1f - stoneMix) + 0.34f * stoneMix;
+                g = 0.31f * (1f - stoneMix) + 0.35f * stoneMix;
+                b = 0.22f * (1f - stoneMix) + 0.31f * stoneMix;
+                break;
+            }
             default: r = 0.39f; g = 0.52f; b = 0.30f; break;
         }
         float broadVariation = 0.985f
@@ -449,25 +500,43 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             oreCount++;
         }
 
-        appendRiftOreForChunk(out, minX, minZ, maxX, maxZ, random);
+        appendRiftOreForChunk(out, minX, minZ, maxX, maxZ);
     }
 
     private void appendRiftOreForChunk(FloatBuilder out, float minX, float minZ,
-                                       float maxX, float maxZ, Random random) {
+                                       float maxX, float maxZ) {
+        // Fixed seed means cluster positions line up across chunk boundaries.
+        Random deposits = new Random(MapGeography.SEED ^ 0x71f0a123);
         float halfLength = MapGeography.riftHalfLength();
-        int deposits = 22;
-        float step = halfLength * 2f / deposits;
-        for (int i = 0; i < deposits; i++) {
-            float along = -halfLength + (i + 0.5f) * step
-                + (random.nextFloat() - 0.5f) * step * 0.28f;
-            float across = (random.nextFloat() - 0.5f)
-                * MapGeography.riftFloorHalfWidth() * 1.20f;
-            float[] point = MapGeography.riftPointAt(along, across);
-            float x = point[0], z = point[1];
-            if (x < minX || x >= maxX || z < minZ || z >= maxZ) continue;
-            if (MapGeography.riftDepthAt(x, z) < MapGeography.riftDepth() * 0.94f) continue;
-            appendOreVein(out, x, renderedTerrainHeight(x, z), z,
-                1.18f + random.nextFloat() * 0.68f, random);
+        float acrossLimit = MapGeography.riftFloorHalfWidth() * 0.62f;
+        int clusterCount = 7;
+
+        for (int cluster = 0; cluster < clusterCount; cluster++) {
+            float centerAlong = (deposits.nextFloat() * 1.56f - 0.78f) * halfLength;
+            float centerAcross = (deposits.nextFloat() * 2f - 1f) * acrossLimit;
+            float radiusAlong = (3.4f + deposits.nextFloat() * 3.4f)
+                * MapGeography.WORLD_SCALE;
+            float radiusAcross = (2.1f + deposits.nextFloat() * 2.8f)
+                * MapGeography.WORLD_SCALE;
+            int depositCount = 7 + deposits.nextInt(5);
+
+            for (int i = 0; i < depositCount; i++) {
+                float angle = deposits.nextFloat() * (float)(Math.PI * 2.0);
+                float radius = (float)Math.sqrt(deposits.nextFloat());
+                float along = centerAlong + (float)Math.cos(angle) * radius * radiusAlong;
+                float across = centerAcross + (float)Math.sin(angle) * radius * radiusAcross;
+                float[] point = MapGeography.riftPointAt(along, across);
+                float x = point[0], z = point[1];
+
+                if (x < minX - 2.5f || x >= maxX + 2.5f
+                    || z < minZ - 2.5f || z >= maxZ + 2.5f) continue;
+                float depth = MapGeography.riftDepthAt(x, z);
+                if (depth < MapGeography.riftDepth() * 0.42f) continue;
+
+                float ground = renderedTerrainHeight(x, z);
+                appendOreVein(out, x, ground, z,
+                    1.05f + deposits.nextFloat() * 0.76f, deposits);
+            }
         }
     }
 
@@ -678,7 +747,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         appendFacetedBoulder(out, x, base, z,
             0.56f * size, 0.30f * size, 0.50f * size, host, random);
         int[] minerals = {0xff67838a, 0xffa07b55, 0xff71818d, 0xff7c8b72};
-        int count = 2 + random.nextInt(3);
+        int count = 4 + random.nextInt(3);
         for (int i = 0; i < count; i++) {
             float ox = (random.nextFloat() - 0.5f) * 0.62f * size;
             float oz = (random.nextFloat() - 0.5f) * 0.58f * size;
@@ -966,12 +1035,14 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             "attribute vec4 aColor;\n" +
             "uniform mat4 uMvp;\n" +
             "uniform vec3 uLightDirection;\n" +
+            "uniform float uAmbientLight;\n" +
+            "uniform float uSunIntensity;\n" +
             "varying vec4 vColor;\n" +
             "varying float vLight;\n" +
             "varying vec3 vWorldPosition;\n" +
             "void main(){ gl_Position=uMvp*vec4(aPosition,1.0); " +
             "vec3 n=normalize(aNormal); float d=max(dot(n,normalize(uLightDirection)),0.0); " +
-            "vLight=0.62+0.38*d; vColor=aColor; vWorldPosition=aPosition; }";
+            "vLight=uAmbientLight+uSunIntensity*d; vColor=aColor; vWorldPosition=aPosition; }";
         String fragment =
             "precision mediump float;\n" +
             "varying vec4 vColor;\n" +
