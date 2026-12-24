@@ -180,6 +180,9 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
                 lastPlayerUpdateNs = System.nanoTime();
                 setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
             } else {
+                playerVerticalOffset = 0f;
+                playerVerticalVelocity = 0f;
+                jumpRequested = false;
                 cameraX = playerX;
                 cameraZ = playerZ;
                 cameraYaw = -playerYaw;
