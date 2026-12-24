@@ -9,12 +9,17 @@ public class WildlifePredatorSimulationTest {
     @Test public void predatorPacksSpawnOnSafeTerrainAndRemainFinite() {
         WildlifeSimulation wildlife = new WildlifeSimulation(MapGeography.SEED);
         assertEquals(8, wildlife.predatorCount());
+        int[] packSizes = new int[4];
         for (int i = 0; i < wildlife.predatorCount(); i++) {
             assertTrue(WildlifeSimulation.isSafePosition(
                 wildlife.predatorX(i), wildlife.predatorZ(i)));
             assertTrue(wildlife.predatorRadius(i) >= 0.82f);
             assertTrue(wildlife.predatorRadius(i) <= 0.98f);
+            assertTrue(wildlife.predatorHunger(i) >= 0f);
+            assertTrue(wildlife.predatorHunger(i) <= 100f);
+            packSizes[wildlife.predatorPackId(i)]++;
         }
+        for (int size : packSizes) assertEquals(2, size);
 
         wildlife.update(1_000L);
         for (long time = 1_180L; time <= 61_000L; time += 180L) {
