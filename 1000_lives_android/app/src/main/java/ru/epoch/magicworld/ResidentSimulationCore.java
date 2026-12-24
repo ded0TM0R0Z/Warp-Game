@@ -227,8 +227,15 @@ public final class ResidentSimulationCore {
             resident.changeNeeds(0f, 0f, -0.01f * delta, -1.4f * delta);
             partner.changeNeeds(0f, 0f, 0f, -0.8f * delta);
             long key = pairKey(resident.id(), partner.id());
-            float bond = Math.min(100f, relationships.getOrDefault(key, 0f) + 0.08f * delta);
+            float previousBond = relationships.getOrDefault(key, 0f);
+            float compatibility = socialCompatibility(resident, partner);
+            float change = (compatibility < 0.22f ? -0.09f : 0.08f) * delta;
+            float bond = Math.max(-100f, Math.min(100f, previousBond + change));
             relationships.put(key, bond);
+            if (previousBond >= -35f && bond < -35f) {
+                history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.SOCIAL_CONFLICT,
+                    resident.id(), partner.id(), "Возникла устойчивая неприязнь");
+            }
             if (bond >= 65f && resident.partnerId() < 0L && partner.partnerId() < 0L
                 && resident.isAdult() && partner.isAdult() && resident.sex() != partner.sex()) {
                 resident.setPartnerId(partner.id());
@@ -325,13 +332,26 @@ public final class ResidentSimulationCore {
         return null;
     }
 
+    private float socialCompatibility(ResidentProfile first, ResidentProfile second) {
+        float sociability = (first.sociability() + second.sociability()) * 0.5f;
+        float curiositySimilarity = 1f - Math.abs(first.curiosity() - second.curiosity());
+        float temperamentDifference = Math.abs(first.courage() - second.courage());
+        float diligenceDifference = Math.abs(first.diligence() - second.diligence());
+        return sociability * 0.55f + curiositySimilarity * 0.25f
+            - temperamentDifference * 0.45f - diligenceDifference * 0.15f;
+    }
+
     private ResidentProfile findSocialPartner(ResidentProfile resident, float radius) {
         ResidentProfile best = null;
-        float bestDistance = radius;
+        float bestCost = Float.MAX_VALUE;
         for (ResidentProfile other : nearbyResidents(resident.x(), resident.z(), radius)) {
             if (other.id() == resident.id() || !other.isAlive()) continue;
+            float relation = relationship(resident.id(), other.id());
+            if (relation < -55f) continue;
             float d = distance(resident.x(), resident.z(), other.x(), other.z());
-            if (d < bestDistance) { bestDistance = d; best = other; }
+            float cost = d + Math.max(0f, -relation) * 0.045f
+                - Math.max(0f, relation) * 0.008f;
+            if (cost < bestCost) { bestCost = cost; best = other; }
         }
         return best;
     }
