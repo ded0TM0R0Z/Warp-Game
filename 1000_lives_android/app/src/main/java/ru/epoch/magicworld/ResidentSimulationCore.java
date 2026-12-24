@@ -623,6 +623,7 @@ public final class ResidentSimulationCore {
         if (distance <= 1.35f) {
             float gathered = target.harvest(resident.id(), 0.18f * delta);
             if (gathered > 0f) {
+                resident.rpgProfile().awardExperience(gathered);
                 switch (target.type()) {
                     case FOOD: resident.addInventory(gathered, 0f, 0f, 0f); break;
                     case WATER: resident.addInventory(0f, gathered, 0f, 0f); break;
