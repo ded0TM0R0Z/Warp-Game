@@ -8,8 +8,8 @@ final class TreeSpecies {
     static float heightFor(int species, float variation) {
         float t = Math.max(0f, Math.min(1f, variation));
         switch (species) {
-            // Spruce height and silhouette are kept at their previous proportions.
-            case SPRUCE: return 7.4f + 3.0f * t;
+            // Keep conifers proportionate to the smaller wildlife and deciduous trees.
+            case SPRUCE: return 5.5f + 1.5f * t;
             case OAK: return 4.1f + 0.9f * t;
             case BIRCH: return 4.0f + 0.9f * t;
             case WILLOW: return 3.9f + 0.8f * t;
