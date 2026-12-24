@@ -1,6 +1,7 @@
 package ru.epoch.magicworld;
 
 import java.util.ArrayList;
+import java.util.ArrayDeque;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
@@ -28,6 +29,7 @@ public final class ResidentSimulationCore {
     private final Map<Long, Long> targets = new HashMap<>();
     private final Map<Long, Float> decisionTimers = new HashMap<>();
     private final Map<Long, float[]> explorationTargets = new HashMap<>();
+    private final Map<Long, ArrayDeque<float[]>> explorationHistory = new HashMap<>();
     private final Map<Long, WorldPathfinder.Route> navigationRoutes = new HashMap<>();
     private final Map<Long, Map<Long, Double>> failedResourceRoutes = new HashMap<>();
     private final Map<Long, Float> relationships = new LinkedHashMap<Long, Float>(256, 0.75f, true) {
@@ -159,6 +161,7 @@ public final class ResidentSimulationCore {
                 goals.remove(resident.id());
                 decisionTimers.remove(resident.id());
                 explorationTargets.remove(resident.id());
+                explorationHistory.remove(resident.id());
                 navigationRoutes.remove(resident.id());
                 failedResourceRoutes.remove(resident.id());
                 perceivedDanger.remove(resident.id());
@@ -516,16 +519,74 @@ public final class ResidentSimulationCore {
         if (target == null || distance(resident.x(), resident.z(), target[0], target[1]) < 1.6f) {
             long seed = mix64(resident.id() * 0x9e3779b97f4a7c15L
                 ^ Double.doubleToLongBits(worldTimeExactSeconds));
-            float angle = (float)((seed >>> 11) * 0x1.0p-53 * Math.PI * 2.0);
-            float radius = 7f + (float)((mix64(seed) >>> 11) * 0x1.0p-53) * 11f;
+            ArrayDeque<float[]> history = explorationHistory.computeIfAbsent(
+                resident.id(), key -> new ArrayDeque<>());
+            float randomUnit = (float)((seed >>> 11) * 0x1.0p-53);
+            float baseHeading = history.isEmpty()
+                ? randomUnit * (float)(Math.PI * 2.0) : resident.headingRadians();
+            // Keep a forward bias between destinations. This prevents aimless 180-degree
+            // reversals and short back-and-forth pacing while preserving natural variation.
+            float preferredHeading = baseHeading + (randomUnit - 0.5f) * 0.9f;
             float halfWidth = Math.max(12f, MapGeography.MAP_WIDTH * 0.5f - 10f);
             float halfDepth = Math.max(12f, MapGeography.MAP_DEPTH * 0.5f - 10f);
-            float targetX = clamp(resident.x() + (float)Math.cos(angle) * radius,
-                -halfWidth, halfWidth);
-            float targetZ = clamp(resident.z() + (float)Math.sin(angle) * radius,
-                -halfDepth, halfDepth);
-            target = new float[] { targetX, targetZ };
+            float bestScore = -Float.MAX_VALUE;
+            float bestX = resident.x();
+            float bestZ = resident.z();
+
+            for (int attempt = 0; attempt < 11; attempt++) {
+                long candidateSeed = mix64(seed ^ ((long)attempt * 0x9e3779b97f4a7c15L));
+                float angleOffset = (attempt - 5) * 0.17f;
+                float angle = preferredHeading + angleOffset;
+                float radius = 16f + (float)((candidateSeed >>> 11) * 0x1.0p-53) * 14f;
+                float candidateX = clamp(resident.x() + (float)Math.cos(angle) * radius,
+                    -halfWidth, halfWidth);
+                float candidateZ = clamp(resident.z() + (float)Math.sin(angle) * radius,
+                    -halfDepth, halfDepth);
+                if (distance(resident.x(), resident.z(), candidateX, candidateZ) < 7f
+                    || !WorldPathfinder.isWalkable(candidateX, candidateZ, false)) continue;
+
+                float novelty = history.isEmpty() ? 30f : Float.MAX_VALUE;
+                for (float[] previous : history) {
+                    novelty = Math.min(novelty,
+                        distance(candidateX, candidateZ, previous[0], previous[1]));
+                }
+                if (novelty < 10f) continue;
+                float score = novelty + radius * 0.18f - Math.abs(angleOffset) * 4f;
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestX = candidateX;
+                    bestZ = candidateZ;
+                }
+            }
+
+            // At map edges or around awkward terrain, widen the search rather than standing
+            // still or repeatedly choosing the same blocked destination.
+            if (bestScore == -Float.MAX_VALUE) {
+                for (int attempt = 0; attempt < 16; attempt++) {
+                    float angle = preferredHeading + attempt * ((float)Math.PI / 8f);
+                    float radius = 10f + (attempt % 4) * 2f;
+                    float candidateX = clamp(resident.x() + (float)Math.cos(angle) * radius,
+                        -halfWidth, halfWidth);
+                    float candidateZ = clamp(resident.z() + (float)Math.sin(angle) * radius,
+                        -halfDepth, halfDepth);
+                    if (distance(resident.x(), resident.z(), candidateX, candidateZ) >= 5f
+                        && WorldPathfinder.isWalkable(candidateX, candidateZ, false)) {
+                        bestX = candidateX;
+                        bestZ = candidateZ;
+                        bestScore = 0f;
+                        break;
+                    }
+                }
+            }
+            if (bestScore == -Float.MAX_VALUE) {
+                explorationTargets.remove(resident.id());
+                return;
+            }
+
+            target = new float[] { bestX, bestZ };
             explorationTargets.put(resident.id(), target);
+            history.addLast(new float[] { bestX, bestZ });
+            while (history.size() > 4) history.removeFirst();
         }
         moveToward(resident, target[0], target[1], delta, scale);
     }
