@@ -138,6 +138,12 @@ final class ResidentAI {
         return decisionTimer <= 0f && !actionActive;
     }
 
+    static float travelDecisionTime(float distance, float speed) {
+        float safeDistance = Math.max(0f, distance);
+        float safeSpeed = Math.max(0.35f, speed);
+        return Math.min(600f, safeDistance / safeSpeed + 10f);
+    }
+
     static float steeringScore(float alignment, float turnPenalty, float safetyMargin) {
         float score = alignment * 10f - turnPenalty;
         if (safetyMargin < 0f) score += safetyMargin * 12f - 25f;
