@@ -570,8 +570,8 @@ public final class ResidentSimulationCore {
             return;
         }
         if (distance(resident.x(), resident.z(), partner.x(), partner.z()) <= 2.2f) {
-            resident.changeNeeds(0f, 0f, -0.01f * delta, -1.4f * delta);
-            partner.changeNeeds(0f, 0f, 0f, -0.8f * delta);
+            resident.changeNeeds(0f, 0f, -0.01f * delta, -0.55f * delta);
+            partner.changeNeeds(0f, 0f, 0f, -0.25f * delta);
             long key = pairKey(resident.id(), partner.id());
             float previousBond = relationships.getOrDefault(key, 0f);
             float compatibility = socialCompatibility(resident, partner);
