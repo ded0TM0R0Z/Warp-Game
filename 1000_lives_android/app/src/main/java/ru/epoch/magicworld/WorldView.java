@@ -780,6 +780,26 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 } else if ("Идёт общаться".equals(a.state)) {
                     a.state = "Общается";
                     a.actionTimer = 3.2f;
+                    Agent partner = null;
+                    float partnerDistance = 2.8f * 2.8f;
+                    for (Agent candidate : agents) {
+                        if (candidate == a || isActionState(candidate.state)) continue;
+                        float px = candidate.x - a.x;
+                        float pz = candidate.z - a.z;
+                        float pd = px * px + pz * pz;
+                        if (pd < partnerDistance) {
+                            partnerDistance = pd;
+                            partner = candidate;
+                        }
+                    }
+                    if (partner != null) {
+                        partner.state = "Общается";
+                        partner.actionTimer = Math.max(partner.actionTimer, 3.2f);
+                        partner.targetX = partner.x;
+                        partner.targetZ = partner.z;
+                        a.facing = (float)Math.atan2(partner.x - a.x, partner.z - a.z);
+                        partner.facing = (float)Math.atan2(a.x - partner.x, a.z - partner.z);
+                    }
                 } else if ("Путешествует".equals(a.state) || "Патрулирует".equals(a.state) ||
                     "Ищет заросли".equals(a.state) || "Ищет материалы".equals(a.state) ||
                     "Обходит местность".equals(a.state) || "Изучает магию".equals(a.state)) {
