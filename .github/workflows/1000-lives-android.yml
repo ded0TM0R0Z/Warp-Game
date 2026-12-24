@@ -21,6 +21,9 @@ on:
 permissions:
   contents: read
 
+env:
+  ANDROID_SIGNING_KEY_BASE64: ${{ secrets.ANDROID_SIGNING_KEY_BASE64 }}
+
 concurrency:
   group: 1000-lives-android-${{ github.ref }}
   cancel-in-progress: true
@@ -57,7 +60,7 @@ jobs:
         run: gradle --no-daemon --stacktrace -p 1000_lives_android assembleDebug
 
       - name: Prepare persistent Android signing key
-        if: ${{ secrets.ANDROID_SIGNING_KEY_BASE64 != '' }}
+        if: ${{ env.ANDROID_SIGNING_KEY_BASE64 != '' }}
         env:
           ANDROID_SIGNING_KEY_BASE64: ${{ secrets.ANDROID_SIGNING_KEY_BASE64 }}
         run: |
