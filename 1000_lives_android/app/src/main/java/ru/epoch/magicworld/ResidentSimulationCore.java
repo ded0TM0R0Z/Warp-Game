@@ -14,6 +14,9 @@ public final class ResidentSimulationCore {
     private static final float FIXED_STEP_SECONDS = 0.25f;
     private static final int MAX_STEPS_PER_ADVANCE = 32;
     private static final float GRID_CELL_SIZE = 12f;
+    private static final int MAX_POPULATION = 5000;
+    private static final float PREGNANCY_SECONDS = 60f;
+    private static final float BIRTH_COOLDOWN_SECONDS = 180f;
 
     private final ArrayList<ResidentProfile> residents = new ArrayList<>();
     private final ArrayList<WorldResourceNode> resources = new ArrayList<>();
@@ -27,6 +30,8 @@ public final class ResidentSimulationCore {
         }
     };
     private final Map<Long, Long> perceivedDanger = new HashMap<>();
+    private final Map<Long, Float> pregnancyTimers = new HashMap<>();
+    private final Map<Long, Float> reproductionCooldowns = new HashMap<>();
     private final WorldHistoryLog history = new WorldHistoryLog(2048);
     private final Map<Long, ArrayList<ResidentProfile>> spatialGrid = new HashMap<>();
 
@@ -42,7 +47,13 @@ public final class ResidentSimulationCore {
         nextResidentId = Math.max(nextResidentId, resident.id() + 1L);
         goals.put(resident.id(), ResidentDecisionEngine.Goal.EXPLORE);
         decisionTimers.put(resident.id(), 0f);
-        history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.BIRTH, resident.id(), -1L, "Новый житель");
+        if (resident.hasParents()) {
+            history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.BIRTH,
+                resident.id(), resident.motherId(), "Родился ребёнок; отец " + resident.fatherId());
+        } else {
+            history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.BIRTH,
+                resident.id(), -1L, "Новый житель");
+        }
     }
 
     public void addDangerZone(WorldDangerZone danger) {
@@ -113,6 +124,8 @@ public final class ResidentSimulationCore {
                 goals.remove(resident.id());
                 decisionTimers.remove(resident.id());
                 perceivedDanger.remove(resident.id());
+                pregnancyTimers.remove(resident.id());
+                reproductionCooldowns.remove(resident.id());
                 continue;
             }
             resident.age(delta);
@@ -126,6 +139,8 @@ public final class ResidentSimulationCore {
                 goals.remove(resident.id());
                 decisionTimers.remove(resident.id());
                 perceivedDanger.remove(resident.id());
+                pregnancyTimers.remove(resident.id());
+                reproductionCooldowns.remove(resident.id());
                 history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.DEATH, resident.id(), -1L,
                     "Смерть от истощения");
                 continue;
@@ -141,6 +156,58 @@ public final class ResidentSimulationCore {
                 decisionTimers.put(resident.id(), timer);
             }
             performGoal(resident, delta, active ? 1f : 0.35f);
+        }
+        updateFamilies(delta);
+    }
+
+    private void updateFamilies(float delta) {
+        if (population() >= MAX_POPULATION) return;
+        for (int i = 0; i < residents.size(); i++) {
+            ResidentProfile mother = residents.get(i);
+            if (!mother.isAlive() || mother.sex() != ResidentProfile.Sex.FEMALE
+                || !mother.isAdult()) continue;
+
+            float cooldown = reproductionCooldowns.getOrDefault(mother.id(), 0f) - delta;
+            if (cooldown > 0f) reproductionCooldowns.put(mother.id(), cooldown);
+            else reproductionCooldowns.remove(mother.id());
+
+            Float pregnancy = pregnancyTimers.get(mother.id());
+            if (pregnancy != null) {
+                float remaining = pregnancy - delta;
+                if (remaining > 0f) {
+                    pregnancyTimers.put(mother.id(), remaining);
+                    continue;
+                }
+                pregnancyTimers.remove(mother.id());
+                ResidentProfile father = findResident(mother.partnerId());
+                if (father != null && father.isAlive()
+                    && father.sex() == ResidentProfile.Sex.MALE
+                    && father.partnerId() == mother.id()
+                    && population() < MAX_POPULATION) {
+                    long childId = nextResidentId;
+                    ResidentProfile.Sex childSex = ((childId ^ mother.id() ^ father.id()) & 1L) == 0L
+                        ? ResidentProfile.Sex.FEMALE : ResidentProfile.Sex.MALE;
+                    ResidentProfile child = new ResidentProfile(childId, childSex, 0f,
+                        ResidentProfile.Profession.NONE,
+                        (mother.x() + father.x()) * 0.5f,
+                        (mother.z() + father.z()) * 0.5f,
+                        childId * 0x9e3779b97f4a7c15L, mother.id(), father.id());
+                    addResident(child);
+                }
+                reproductionCooldowns.put(mother.id(), BIRTH_COOLDOWN_SECONDS);
+                continue;
+            }
+
+            if (reproductionCooldowns.getOrDefault(mother.id(), 0f) > 0f
+                || mother.partnerId() < 0L || mother.health() < 70f
+                || mother.hunger() > 55f || mother.thirst() > 55f) continue;
+            ResidentProfile father = findResident(mother.partnerId());
+            if (father == null || !father.isAlive() || !father.isAdult()
+                || father.sex() != ResidentProfile.Sex.MALE
+                || father.partnerId() != mother.id() || father.health() < 70f
+                || father.hunger() > 55f || father.thirst() > 55f
+                || relationship(mother.id(), father.id()) < 65f) continue;
+            pregnancyTimers.put(mother.id(), PREGNANCY_SECONDS);
         }
     }
 
