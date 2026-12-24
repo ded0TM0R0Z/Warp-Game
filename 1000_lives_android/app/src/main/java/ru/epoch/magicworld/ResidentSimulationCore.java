@@ -34,6 +34,7 @@ public final class ResidentSimulationCore {
     private final Map<Long, Float> pregnancyTimers = new HashMap<>();
     private final Map<Long, Long> pregnancyFatherIds = new HashMap<>();
     private final Map<Long, Float> reproductionCooldowns = new HashMap<>();
+    private final Map<Long, Double> professionSearchAfter = new HashMap<>();
     private final WorldHistoryLog history = new WorldHistoryLog(2048);
     private final Map<Long, ArrayList<ResidentProfile>> spatialGrid = new HashMap<>();
 
@@ -144,6 +145,7 @@ public final class ResidentSimulationCore {
                 pregnancyTimers.remove(resident.id());
                 pregnancyFatherIds.remove(resident.id());
                 reproductionCooldowns.remove(resident.id());
+                professionSearchAfter.remove(resident.id());
                 continue;
             }
             resident.age(delta);
@@ -165,6 +167,7 @@ public final class ResidentSimulationCore {
                 pregnancyTimers.remove(resident.id());
                 pregnancyFatherIds.remove(resident.id());
                 reproductionCooldowns.remove(resident.id());
+                professionSearchAfter.remove(resident.id());
                 if (resident.markDeathRecorded()) {
                     history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.DEATH, resident.id(), -1L,
                         "Смерть от истощения");
@@ -285,8 +288,14 @@ public final class ResidentSimulationCore {
     }
 
     private void replan(ResidentProfile resident) {
-        if (resident.isAdult() && resident.profession() == ResidentProfile.Profession.NONE) {
+        if (resident.isAdult() && resident.profession() == ResidentProfile.Profession.NONE
+            && worldTimeExactSeconds >= professionSearchAfter.getOrDefault(resident.id(), 0d)) {
             assignProfessionIfNeeded(resident);
+            if (resident.profession() == ResidentProfile.Profession.NONE) {
+                professionSearchAfter.put(resident.id(), worldTimeExactSeconds + 5d);
+            } else {
+                professionSearchAfter.remove(resident.id());
+            }
         }
         ResidentDecisionEngine.Goal current = goals.get(resident.id());
         boolean foodAvailable = hasResource(WorldResourceNode.Type.FOOD);
