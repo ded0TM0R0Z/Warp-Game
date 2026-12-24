@@ -39,6 +39,16 @@ public class WorldResourceNodeTest {
         assertEquals(4f, node.amount(), 0.0001f);
     }
 
+    @Test public void failedInventoryPickupCanRestoreHarvestedResource() {
+        WorldResourceNode node = new WorldResourceNode(
+            5L, WorldResourceNode.Type.WOOD, 0f, 0f, 4f);
+        assertTrue(node.reserve(9L));
+        assertEquals(1f, node.harvest(9L, 1f), 0.0001f);
+        node.release(9L);
+        assertEquals(4f, node.restoreHarvested(1f), 0.0001f);
+        assertEquals(4f, node.amount(), 0.0001f);
+    }
+
     @Test public void invalidRegenerationInputCannotCreateResources() {
         WorldResourceNode node = new WorldResourceNode(
             3L, WorldResourceNode.Type.WATER, 0f, 0f, 5f, Float.POSITIVE_INFINITY);
