@@ -152,4 +152,11 @@ public class ResidentAITest {
         ));
     }
 
+    @Test
+    public void releasingTargetReservationDecrementsWithoutGoingNegative() {
+        assertEquals(2, ResidentAI.releaseReservation(3));
+        assertEquals(0, ResidentAI.releaseReservation(0));
+        assertEquals(0, ResidentAI.releaseReservation(-4));
+    }
+
 }
