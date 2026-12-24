@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - integration/1000-lives-complete-rpg
+      - 'feature/1000-lives-*'
     paths:
       - "1000_lives_android/**"
       - ".github/workflows/1000-lives-android.yml"
