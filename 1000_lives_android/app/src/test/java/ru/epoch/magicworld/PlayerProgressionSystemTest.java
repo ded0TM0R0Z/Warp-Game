@@ -80,6 +80,46 @@ public class PlayerProgressionSystemTest {
         assertTrue(character.getCurrentHealth() < health);
     }
 
+    @Test public void enduranceSiteRequiresRestAfterLeaving() {
+        RpgProfile profile = new RpgProfile("player:test-rest", 8, 40);
+        AttributeTrainingZones.Zone zone = zone(AttributeTrainingZones.Attribute.ENDURANCE);
+        RpgCharacter character = profile.getCharacter();
+        character.restoreProgress(1, 0, 0, 0, 0, 0, 0, 0, 0,
+            zone.requiredAttribute, 0, 100, 40);
+        PlayerProgressionSystem system = new PlayerProgressionSystem();
+        advanceTenSeconds(system, profile, zone, false);
+        int trainedEndurance = character.getEndurance();
+        system.advance(profile, null, false, 11_000L);
+        for (long time = 12_000L; time <= 22_000L; time += 1_000L) {
+            system.advance(profile, zone, false, time);
+        }
+        assertEquals(trainedEndurance, character.getEndurance());
+    }
+
+    @Test public void trainingVisitXpIsCapped() {
+        RpgProfile profile = new RpgProfile("player:test-xp-cap", 8, 40);
+        AttributeTrainingZones.Zone zone = null;
+        for (AttributeTrainingZones.Zone candidate : AttributeTrainingZones.all()) {
+            if ("endurance_lava".equals(candidate.id)) zone = candidate;
+        }
+        assertNotNull(zone);
+        RpgCharacter character = profile.getCharacter();
+        character.restoreProgress(1, 0, 0, 0, 0, 0, 0, 0, 0,
+            zone.requiredAttribute, 0, 100, 40);
+        PlayerProgressionSystem system = new PlayerProgressionSystem();
+        system.advance(profile, zone, false, 0L);
+        for (long time = 1_000L; time <= 80_000L; time += 1_000L) {
+            system.advance(profile, zone, false, time);
+        }
+        int levelAtCap = character.getLevel();
+        int xpAtCap = character.getExperience();
+        for (long time = 81_000L; time <= 90_000L; time += 1_000L) {
+            system.advance(profile, zone, false, time);
+        }
+        assertEquals(levelAtCap, character.getLevel());
+        assertEquals(xpAtCap, character.getExperience());
+    }
+
     @Test public void respawnRestoresHealthAndManaWithoutResettingAttributes() {
         RpgCharacter character = new RpgCharacter();
         character.trainStrength();
