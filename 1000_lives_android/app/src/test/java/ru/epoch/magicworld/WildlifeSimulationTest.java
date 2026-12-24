@@ -162,6 +162,22 @@ public class WildlifeSimulationTest {
     }
 
     @Test
+    public void inactivePredatorZoneDoesNotCreateWildlifeAlarm() {
+        WildlifeSimulation wildlife = new WildlifeSimulation(MapGeography.SEED);
+        WorldDangerZone threat = new WorldDangerZone(88L, wildlife.x(0), wildlife.z(0), 5f);
+        threat.setActive(false);
+        wildlife.addThreatZone(threat);
+        wildlife.update(1_000L);
+        wildlife.update(1_180L);
+
+        for (WorldHistoryLog.Event event : wildlife.history().snapshot()) {
+            assertTrue("inactive threats must not create alarm events",
+                event.type != WorldHistoryLog.Type.DANGER_AVOIDED
+                    || event.relatedId != 88L);
+        }
+    }
+
+    @Test
     public void animalHerdsUseStableSocialGroups() {
         WildlifeSimulation wildlife = new WildlifeSimulation(MapGeography.SEED);
         boolean[] groups = new boolean[8];
