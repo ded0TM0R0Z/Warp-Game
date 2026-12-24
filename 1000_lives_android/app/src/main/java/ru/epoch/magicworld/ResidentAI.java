@@ -169,6 +169,10 @@ final class ResidentAI {
         return decisionTimer <= 0f && !actionActive;
     }
 
+    static int releaseReservation(int count) {
+        return Math.max(0, count - 1);
+    }
+
     static float travelDecisionTime(float distance, float speed) {
         float safeDistance = Math.max(0f, distance);
         float safeSpeed = Math.max(0.35f, speed);
