@@ -8,6 +8,7 @@ public final class ItemUseService {
     }
     public UseResult use(String itemId,Inventory inventory,RpgCharacter character){
         if(inventory==null||character==null)return new UseResult(false,0,0,"Некорректные данные");
+        if(!character.isAlive())return new UseResult(false,0,0,"Персонаж не может использовать предмет");
         if(inventory.count(itemId)<1)return new UseResult(false,0,0,"Предмет отсутствует");
         Item item=ItemCatalog.get(itemId);
         if(item==null)return new UseResult(false,0,0,"Неизвестный предмет");
