@@ -208,29 +208,46 @@ public class MainActivity extends Activity implements WorldView.Listener {
     private void showInventoryMenu() {
         world.requestInventoryData((residentLabels, residentIds, resourceSummary) -> runOnUiThread(() -> {
             if (isFinishing()) return;
-            new AlertDialog.Builder(this)
+
+            LinearLayout menu = new LinearLayout(this);
+            menu.setOrientation(LinearLayout.VERTICAL);
+            menu.setPadding(dp(18), dp(10), dp(18), dp(6));
+
+            Button residentsButton = makeButton("Жители мира  (" + residentLabels.length + ")");
+            Button resourcesButton = makeButton("Запасы ресурсов");
+            menu.addView(residentsButton, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+            LinearLayout.LayoutParams resourcesParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+            resourcesParams.topMargin = dp(8);
+            menu.addView(resourcesButton, resourcesParams);
+
+            AlertDialog inventoryDialog = new AlertDialog.Builder(this)
                 .setTitle("Инвентарь")
-                .setItems(new String[] {
-                    "Жители мира (" + residentLabels.length + ")",
-                    "Запасы ресурсов"
-                }, (dialog, which) -> {
-                    if (which == 0) {
-                        new AlertDialog.Builder(this)
-                            .setTitle("Жители мира")
-                            .setItems(residentLabels, (residentDialog, index) ->
-                                world.selectResident(residentIds[index]))
-                            .setNegativeButton("Закрыть", null)
-                            .show();
-                    } else {
-                        new AlertDialog.Builder(this)
-                            .setTitle("Запасы мира")
-                            .setMessage(resourceSummary)
-                            .setPositiveButton("Закрыть", null)
-                            .show();
-                    }
-                })
+                .setView(menu)
                 .setNegativeButton("Закрыть", null)
-                .show();
+                .create();
+
+            residentsButton.setOnClickListener(v -> {
+                inventoryDialog.dismiss();
+                new AlertDialog.Builder(this)
+                    .setTitle("Жители мира")
+                    .setItems(residentLabels, (residentDialog, index) ->
+                        world.selectResident(residentIds[index]))
+                    .setNegativeButton("Закрыть", null)
+                    .show();
+            });
+
+            resourcesButton.setOnClickListener(v -> {
+                inventoryDialog.dismiss();
+                new AlertDialog.Builder(this)
+                    .setTitle("Запасы мира")
+                    .setMessage(resourceSummary)
+                    .setPositiveButton("Закрыть", null)
+                    .show();
+            });
+
+            inventoryDialog.show();
         }));
     }
 
