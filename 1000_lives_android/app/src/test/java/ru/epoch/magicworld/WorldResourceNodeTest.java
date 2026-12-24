@@ -21,6 +21,16 @@ public class WorldResourceNodeTest {
         assertEquals(0f, node.regenerate(10f), 0.0001f);
     }
 
+    @Test public void exhaustedNaturalNodeCanRecoverTowardItsCapacity() {
+        WorldResourceNode node = new WorldResourceNode(
+            4L, WorldResourceNode.Type.FOOD, 0f, 0f, 0f, 12f, 0.5f);
+        assertTrue(node.isDepleted());
+        assertEquals(2f, node.regenerate(4f), 0.0001f);
+        assertEquals(2f, node.amount(), 0.0001f);
+        assertEquals(10f, node.regenerate(30f), 0.0001f);
+        assertEquals(12f, node.amount(), 0.0001f);
+    }
+
     @Test public void legacyResourceNodesRemainNonRenewable() {
         WorldResourceNode node = new WorldResourceNode(
             2L, WorldResourceNode.Type.ORE, 0f, 0f, 4f);
