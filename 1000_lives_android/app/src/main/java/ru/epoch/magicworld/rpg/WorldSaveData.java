@@ -6,11 +6,12 @@ import org.json.JSONObject;
 
 /** Versioned, self-contained RPG save payload. World/renderer state is supplied by its owner. */
 public final class WorldSaveData {
-    public static final int CURRENT_VERSION=2;
+    public static final int CURRENT_VERSION=3;
     public final long savedAtEpochMs;
     public final int worldDay;
     public final float cameraX,cameraZ,cameraYaw,cameraDistance;
     public final int level,experience,unspentPoints,skillPoints,health,mana;
+    public final int strengthTrainingExperience,enduranceTrainingExperience,wisdomTrainingExperience;
     public final int strength,intelligence,magic,wisdom,dexterity,endurance,charisma;
     private final JSONArray inventory;
     public final String weaponId,armorId;
@@ -28,6 +29,9 @@ public final class WorldSaveData {
         if(this.cameraDistance<=0f)throw new IllegalArgumentException("Camera distance must be positive");
         level=character.getLevel();experience=character.getExperience();unspentPoints=character.getUnspentAttributePoints();
         skillPoints=character.getUnspentSkillPoints();
+        strengthTrainingExperience=character.getTrainingExperience("strength");
+        enduranceTrainingExperience=character.getTrainingExperience("endurance");
+        wisdomTrainingExperience=character.getTrainingExperience("wisdom");
         health=character.getCurrentHealth();mana=character.getCurrentMana();
         strength=character.getStrength();intelligence=character.getIntelligence();magic=character.getMagic();
         wisdom=character.getWisdom();dexterity=character.getDexterity();endurance=character.getEndurance();charisma=character.getCharisma();
@@ -59,6 +63,9 @@ public final class WorldSaveData {
             throw new JSONException("Experience exceeds current level threshold");
         unspentPoints=bounded(c.getInt("unspent_points"),0,100000);
         skillPoints=version>=2?bounded(c.optInt("skill_points",0),0,100000):0;
+        strengthTrainingExperience=version>=3?strictInteger(c,"strength_training_xp",0,5_000_000):0;
+        enduranceTrainingExperience=version>=3?strictInteger(c,"endurance_training_xp",0,5_000_000):0;
+        wisdomTrainingExperience=version>=3?strictInteger(c,"wisdom_training_xp",0,5_000_000):0;
         health=Math.max(0,c.getInt("health"));mana=Math.max(0,c.getInt("mana"));
         strength=nonnegative(c,"strength");intelligence=nonnegative(c,"intelligence");magic=nonnegative(c,"magic");
         wisdom=nonnegative(c,"wisdom");dexterity=nonnegative(c,"dexterity");endurance=nonnegative(c,"endurance");charisma=nonnegative(c,"charisma");
@@ -84,7 +91,9 @@ public final class WorldSaveData {
     public String toJson(){
         try{
             JSONObject c=new JSONObject().put("level",level).put("experience",experience).put("unspent_points",unspentPoints)
-                .put("skill_points",skillPoints).put("health",health).put("mana",mana).put("strength",strength).put("intelligence",intelligence)
+                .put("skill_points",skillPoints).put("strength_training_xp",strengthTrainingExperience)
+                .put("endurance_training_xp",enduranceTrainingExperience).put("wisdom_training_xp",wisdomTrainingExperience)
+                .put("health",health).put("mana",mana).put("strength",strength).put("intelligence",intelligence)
                 .put("magic",magic).put("wisdom",wisdom).put("dexterity",dexterity).put("endurance",endurance).put("charisma",charisma);
             return new JSONObject().put("version",CURRENT_VERSION).put("saved_at",savedAtEpochMs).put("world_day",worldDay)
                 .put("camera_x",cameraX).put("camera_z",cameraZ).put("camera_yaw",cameraYaw).put("camera_distance",cameraDistance)
