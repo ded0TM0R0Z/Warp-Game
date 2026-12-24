@@ -7,6 +7,12 @@ on:
     paths:
       - "1000_lives_android/**"
       - ".github/workflows/1000-lives-android.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "1000_lives_android/**"
+      - ".github/workflows/1000-lives-android.yml"
   workflow_dispatch:
 
 permissions:
