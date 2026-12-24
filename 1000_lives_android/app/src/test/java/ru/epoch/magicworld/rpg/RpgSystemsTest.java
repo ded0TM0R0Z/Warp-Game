@@ -275,9 +275,12 @@ public class RpgSystemsTest {
         CombatSystem.Result result=combat.attack(first,
             new CombatSystem.Fighter("target",targetCharacter,0,0));
         assertTrue(result.defeated);
-        assertEquals(0,combat.awardExperienceForDefeat(unrelated,result,500));
-        assertEquals(1,combat.awardExperienceForDefeat(first,result,500));
-        assertEquals(0,combat.awardExperienceForDefeat(first,result,500));
+        assertEquals(0,combat.awardExperienceForDefeat(unrelated,result,
+            RpgCharacter.experienceRequired(1)));
+        assertEquals(1,combat.awardExperienceForDefeat(first,result,
+            RpgCharacter.experienceRequired(1)));
+        assertEquals(0,combat.awardExperienceForDefeat(first,result,
+            RpgCharacter.experienceRequired(1)));
     }
 
     @Test public void fractionalItemWeightsDoNotLoseCapacityToFloatingPointRounding(){
