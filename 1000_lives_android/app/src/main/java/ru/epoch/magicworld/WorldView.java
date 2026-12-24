@@ -104,6 +104,8 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private final float[][] groundPatchData = new float[150][4];
     private final ResourceNode[] foodNodes = new ResourceNode[600];
     private final ResourceNode[] oreNodes = new ResourceNode[260];
+    private final int[] foodReservations = new int[600];
+    private final int[] oreReservations = new int[260];
 
     public WorldView(Context context) {
         super(context);
@@ -155,7 +157,10 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 .append(a.build).append(',').append(a.female ? 1 : 0).append(',')
                 .append(a.hunger).append(',').append(a.thirst).append(',').append(a.fatigue).append(',')
                 .append(a.health).append(',').append(a.food).append(',').append(a.ore).append(',').append(a.socialNeed)
-                .append(',').append(a.homeX).append(',').append(a.homeZ);
+                .append(',').append(a.homeX).append(',').append(a.homeZ).append(',')
+                .append(a.failedNode).append(',').append(a.failedNodeTimer).append(',')
+                .append(a.failedTargetX).append(',').append(a.failedTargetZ).append(',')
+                .append(a.failedTargetTimer);
         }
         StringBuilder foodData = new StringBuilder();
         for (ResourceNode node : foodNodes) if (node != null) {
@@ -167,7 +172,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             if (oreData.length() > 0) oreData.append(',');
             oreData.append(node.amount);
         }
-        prefs.edit().putInt("worldVersion", 5).putLong("day", day)
+        prefs.edit().putInt("worldVersion", 6).putLong("day", day)
             .putInt("population", agents.size()).putInt("nextAgentId", nextAgentId)
             .putString("agents", agentData.toString()).putString("foodNodes", foodData.toString())
             .putString("oreNodes", oreData.toString())
@@ -221,6 +226,11 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                     a.socialNeed = v.length > 17 ? Float.parseFloat(v[17]) : 35f;
                     a.homeX = v.length > 18 ? Float.parseFloat(v[18]) : a.x;
                     a.homeZ = v.length > 19 ? Float.parseFloat(v[19]) : a.z;
+                    a.failedNode = v.length > 20 ? Integer.parseInt(v[20]) : -1;
+                    a.failedNodeTimer = v.length > 21 ? Math.max(0f, Float.parseFloat(v[21])) : 0f;
+                    a.failedTargetX = v.length > 22 ? Float.parseFloat(v[22]) : a.x;
+                    a.failedTargetZ = v.length > 23 ? Float.parseFloat(v[23]) : a.z;
+                    a.failedTargetTimer = v.length > 24 ? Math.max(0f, Float.parseFloat(v[24])) : 0f;
                     chooseTarget(a);
                     agents.add(a);
                     nextAgentId = Math.max(nextAgentId, id + 1);
@@ -528,32 +538,98 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private void assignWaterTarget(Agent a) {
         float bestScore = Float.MAX_VALUE;
         float bestX = a.x;
-        float bestZ = riverCenterZ(a.x);
-        float side = (a.id % 2 == 0) ? -3.1f : 3.1f;
-        for (float x = -MAP_HALF_X + 8f; x <= MAP_HALF_X - 8f; x += 6f) {
-            float z = riverCenterZ(x) + side;
-            float dx = x - a.x;
-            float dz = z - a.z;
-            float score = dx * dx + dz * dz;
-            int crowd = 0;
-            for (Agent other : agents) {
-                if (other == a || !isWaterState(other.state)) continue;
-                float ox = other.targetX - x;
-                float oz = other.targetZ - z;
-                if (ox * ox + oz * oz < 25f) crowd++;
-            }
-            score += crowd * 42f;
-            if (score < bestScore) {
-                bestScore = score;
-                bestX = x;
-                bestZ = z;
+        float bestZ = riverCenterZ(a.x) + ((a.id & 1) == 0 ? -5.7f : 5.7f);
+        // Distributed river access points prevent the entire population from selecting one bank segment.
+        for (float x = -MAP_HALF_X + 10f; x <= MAP_HALF_X - 10f; x += 12f) {
+            float center = riverCenterZ(x);
+            for (int sideIndex = 0; sideIndex < 2; sideIndex++) {
+                float z = center + (sideIndex == 0 ? -5.7f : 5.7f);
+                if (!isWalkablePoint(x, z)) continue;
+                float dx = x - a.x;
+                float dz = z - a.z;
+                float score = dx * dx + dz * dz;
+                int crowd = 0;
+                for (Agent other : agents) {
+                    if (other == a || !isWaterState(other.state)) continue;
+                    float ox = other.targetX - x;
+                    float oz = other.targetZ - z;
+                    if (ox * ox + oz * oz < 100f) crowd++;
+                }
+                score += crowd * 1050f;
+                if (a.failedTargetTimer > 0f) {
+                    float fx = a.failedTargetX - x;
+                    float fz = a.failedTargetZ - z;
+                    if (fx * fx + fz * fz < 100f) score += 3200f;
+                }
+                if (score < bestScore) {
+                    bestScore = score;
+                    bestX = x;
+                    bestZ = z;
+                }
             }
         }
         a.targetX = bestX;
         a.targetZ = bestZ;
         a.targetNode = -1;
         a.state = "Идёт к воде";
-        a.aiTimer = 12f;
+        a.aiTimer = 18f;
+    }
+
+    private boolean isWalkablePoint(float x, float z) {
+        if (x < -MAP_HALF_X + 2.5f || x > MAP_HALF_X - 2.5f ||
+            z < -MAP_HALF_Z + 2.5f || z > MAP_HALF_Z - 2.5f) return false;
+        int cellX = gridX(x);
+        int cellZ = gridZ(z);
+        for (int gx = Math.max(0, cellX - 1); gx <= Math.min(obstacleGrid.length - 1, cellX + 1); gx++) {
+            for (int gz = Math.max(0, cellZ - 1); gz <= Math.min(obstacleGrid[0].length - 1, cellZ + 1); gz++) {
+                for (Obstacle obstacle : obstacleGrid[gx][gz]) {
+                    float dx = x - obstacle.x;
+                    float dz = z - obstacle.z;
+                    float clearance = obstacle.radius + 1.25f;
+                    if (dx * dx + dz * dz < clearance * clearance) return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private void chooseEscapeTarget(Agent a) {
+        float bestScore = Float.MAX_VALUE;
+        float bestX = a.x;
+        float bestZ = a.z;
+        boolean found = false;
+        for (int i = 0; i < 18; i++) {
+            float angle = (float)(Math.PI * 2.0) * (i / 18f) + random.nextFloat() * 0.18f;
+            float radius = 8f + random.nextFloat() * 12f;
+            float x = Math.max(-MAP_HALF_X + 4f, Math.min(MAP_HALF_X - 4f,
+                a.x + (float)Math.cos(angle) * radius));
+            float z = Math.max(-MAP_HALF_Z + 4f, Math.min(MAP_HALF_Z - 4f,
+                a.z + (float)Math.sin(angle) * radius));
+            if (!isWalkablePoint(x, z)) continue;
+            float dx = x - a.x;
+            float dz = z - a.z;
+            float score = dx * dx + dz * dz;
+            if (a.failedTargetTimer > 0f) {
+                float fx = x - a.failedTargetX;
+                float fz = z - a.failedTargetZ;
+                score += 30f / (1f + fx * fx + fz * fz);
+            }
+            if (score < bestScore) {
+                bestScore = score;
+                bestX = x;
+                bestZ = z;
+                found = true;
+            }
+        }
+        if (!found) {
+            chooseTarget(a);
+            return;
+        }
+        a.targetX = bestX;
+        a.targetZ = bestZ;
+        a.targetNode = -1;
+        a.state = "Обходит препятствие";
+        a.aiTimer = 10f;
     }
 
     private int bestFoodNode(Agent a) {
@@ -562,15 +638,19 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         for (int i = 0; i < foodNodes.length; i++) {
             ResourceNode node = foodNodes[i];
             if (node == null || node.amount < 0.7f) continue;
+            if (a.failedNodeTimer > 0f && a.failedNode == i) continue;
             float dx = node.x - a.x;
             float dz = node.z - a.z;
-            float score = dx * dx + dz * dz - node.amount * 0.45f;
-            int assigned = 0;
-            for (Agent other : agents) {
-                if (other != a && other.targetNode == i &&
-                    ("Идёт за пищей".equals(other.state) || "Собирает".equals(other.state))) assigned++;
+            float distance = (float)Math.sqrt(dx * dx + dz * dz);
+            int assigned = foodReservations[i];
+            if (a.targetNode == i && isFoodState(a.state)) assigned = Math.max(0, assigned - 1);
+            boolean failedNearby = false;
+            if (a.failedTargetTimer > 0f) {
+                float fx = node.x - a.failedTargetX;
+                float fz = node.z - a.failedTargetZ;
+                failedNearby = fx * fx + fz * fz < 36f;
             }
-            score += assigned * 28f;
+            float score = ResidentAI.targetCost(distance, assigned, node.amount, a.diligence, failedNearby);
             if (score < bestScore) {
                 bestScore = score;
                 best = i;
@@ -585,15 +665,21 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         for (int i = 0; i < oreNodes.length; i++) {
             ResourceNode node = oreNodes[i];
             if (node == null || node.amount < 1f) continue;
+            if (a.failedNodeTimer > 0f && a.failedNode == i) continue;
             float dx = node.x - a.x;
             float dz = node.z - a.z;
-            float score = dx * dx + dz * dz - node.amount * 0.25f;
-            int assigned = 0;
-            for (Agent other : agents) {
-                if (other != a && other.targetNode == i &&
-                    ("Идёт к руде".equals(other.state) || "Добывает руду".equals(other.state))) assigned++;
+            float distance = (float)Math.sqrt(dx * dx + dz * dz);
+            int assigned = oreReservations[i];
+            if (a.targetNode == i && ("Идёт к руде".equals(a.state) || "Добывает руду".equals(a.state))) {
+                assigned = Math.max(0, assigned - 1);
             }
-            score += assigned * 45f;
+            boolean failedNearby = false;
+            if (a.failedTargetTimer > 0f) {
+                float fx = node.x - a.failedTargetX;
+                float fz = node.z - a.failedTargetZ;
+                failedNearby = fx * fx + fz * fz < 36f;
+            }
+            float score = ResidentAI.targetCost(distance, assigned, node.amount, a.diligence, failedNearby);
             if (score < bestScore) {
                 bestScore = score;
                 best = i;
@@ -619,105 +705,118 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     }
 
     private void chooseAgentGoal(Agent a) {
-        if (a.thirst > 48f) {
-            assignWaterTarget(a);
-            return;
-        }
+        int foodIndex = bestFoodNode(a);
+        int oreIndex = bestOreNode(a);
+        Agent partner = a.socialNeed >= 58f ? findSocialPartner(a) : null;
+        ResidentAI.Goal goal = ResidentAI.chooseGoal(
+            a.hunger, a.thirst, a.fatigue, a.socialNeed, a.food, a.ore, a.job,
+            a.curiosity, a.sociability, a.diligence, a.courage,
+            foodIndex >= 0, oreIndex >= 0, partner != null
+        );
 
-        if (a.hunger > 57f && a.food >= 1f) {
-            a.food -= 1f;
-            a.hunger = Math.max(0f, a.hunger - 48f);
-            a.state = "Ест";
-            a.actionTimer = 2.0f;
-            a.targetNode = -1;
-            return;
-        }
-
-        if (a.hunger > 57f || (a.job.equals("Собиратель") && a.food < 4.5f)) {
-            int best = bestFoodNode(a);
-            if (best >= 0) {
-                a.targetNode = best;
-                a.targetX = foodNodes[best].x;
-                a.targetZ = foodNodes[best].z;
-                a.state = "Идёт за пищей";
-                a.aiTimer = 12f;
+        switch (goal) {
+            case DRINK:
+                assignWaterTarget(a);
                 return;
-            }
-        }
-
-        if (a.fatigue > 78f) {
-            a.targetX = a.x;
-            a.targetZ = a.z;
-            a.targetNode = -1;
-            a.state = "Отдыхает";
-            a.actionTimer = 7f + random.nextFloat() * 4f;
-            return;
-        }
-
-        if (a.socialNeed > 66f) {
-            Agent partner = findSocialPartner(a);
-            if (partner != null) {
-                float dx = partner.x - a.x;
-                float dz = partner.z - a.z;
-                float len = Math.max(0.001f, (float)Math.sqrt(dx * dx + dz * dz));
-                a.targetX = partner.x - dx / len * 1.65f;
-                a.targetZ = partner.z - dz / len * 1.65f;
+            case EAT:
+                a.food = Math.max(0f, a.food - 1f);
+                a.hunger = Math.max(0f, a.hunger - 48f);
                 a.targetNode = -1;
-                a.state = "Идёт общаться";
-                a.aiTimer = 12f;
+                a.targetX = a.x;
+                a.targetZ = a.z;
+                a.state = "Ест";
+                a.actionTimer = 2f;
                 return;
-            }
-        }
-
-        if ((a.job.equals("Ремесленник") || a.job.equals("Хранитель")) &&
-            (a.ore < 12f || random.nextFloat() < 0.08f)) {
-            int best = bestOreNode(a);
-            if (best >= 0) {
-                a.targetNode = best;
-                a.targetX = oreNodes[best].x;
-                a.targetZ = oreNodes[best].z;
-                a.state = "Идёт к руде";
-                a.aiTimer = 14f;
+            case FIND_FOOD:
+                if (foodIndex >= 0) {
+                    a.targetNode = foodIndex;
+                    a.targetX = foodNodes[foodIndex].x;
+                    a.targetZ = foodNodes[foodIndex].z;
+                    a.state = "Идёт за пищей";
+                    a.aiTimer = 16f;
+                } else {
+                    chooseTarget(a);
+                    a.state = "Ищет пищу";
+                }
                 return;
-            }
+            case REST:
+                a.targetX = a.x;
+                a.targetZ = a.z;
+                a.targetNode = -1;
+                a.state = "Отдыхает";
+                a.actionTimer = 7f + random.nextFloat() * 4f;
+                return;
+            case SOCIALIZE:
+                if (partner != null) {
+                    float dx = partner.x - a.x;
+                    float dz = partner.z - a.z;
+                    float len = Math.max(0.001f, (float)Math.sqrt(dx * dx + dz * dz));
+                    a.targetX = partner.x - dx / len * 1.7f;
+                    a.targetZ = partner.z - dz / len * 1.7f;
+                    a.targetNode = -1;
+                    a.state = "Идёт общаться";
+                    a.aiTimer = 16f;
+                } else {
+                    chooseTarget(a);
+                }
+                return;
+            case MINE:
+                if (oreIndex >= 0) {
+                    a.targetNode = oreIndex;
+                    a.targetX = oreNodes[oreIndex].x;
+                    a.targetZ = oreNodes[oreIndex].z;
+                    a.state = "Идёт к руде";
+                    a.aiTimer = 18f;
+                } else {
+                    chooseTarget(a);
+                    a.state = "Ищет материалы";
+                }
+                return;
+            case STUDY:
+                int index = Math.floorMod(a.id + (int)day, 12);
+                a.targetX = -44f + index * 8f + (random.nextFloat() - 0.5f) * 3f;
+                a.targetZ = -26f + (index % 3) * 5.2f + (random.nextFloat() - 0.5f) * 3f;
+                a.targetNode = -1;
+                a.state = "Идёт к кристаллам";
+                a.aiTimer = 18f;
+                return;
+            case PATROL:
+                float angle = random.nextFloat() * (float)(Math.PI * 2.0);
+                float radius = "Хранитель".equals(a.job) ? 8f + random.nextFloat() * 13f
+                    : 18f + random.nextFloat() * 32f;
+                a.targetX = Math.max(-MAP_HALF_X + 5f, Math.min(MAP_HALF_X - 5f,
+                    a.homeX + (float)Math.cos(angle) * radius));
+                a.targetZ = Math.max(-MAP_HALF_Z + 5f, Math.min(MAP_HALF_Z - 5f,
+                    a.homeZ + (float)Math.sin(angle) * radius));
+                a.targetNode = -1;
+                a.state = "Патрулирует";
+                a.aiTimer = 18f;
+                return;
+            case EXPLORE:
+            default:
+                chooseTarget(a);
         }
+    }
 
-        if (a.job.equals("Маг")) {
-            int index = Math.floorMod(a.id + (int)day, 12);
-            a.targetX = -44f + index * 8f + (random.nextFloat() - 0.5f) * 3f;
-            a.targetZ = -26f + (index % 3) * 5.2f + (random.nextFloat() - 0.5f) * 3f;
-            a.targetNode = -1;
-            a.state = "Идёт к кристаллам";
-            a.aiTimer = 16f;
-            return;
-        }
-
-        if (a.job.equals("Охотник") || a.job.equals("Следопыт") || a.job.equals("Хранитель")) {
-            float angle = random.nextFloat() * (float)(Math.PI * 2.0);
-            float radius = a.job.equals("Хранитель") ? 8f + random.nextFloat() * 13f
-                : 18f + random.nextFloat() * 32f;
-            a.targetX = Math.max(-MAP_HALF_X + 5f, Math.min(MAP_HALF_X - 5f,
-                a.homeX + (float)Math.cos(angle) * radius));
-            a.targetZ = Math.max(-MAP_HALF_Z + 5f, Math.min(MAP_HALF_Z - 5f,
-                a.homeZ + (float)Math.sin(angle) * radius));
-            a.targetNode = -1;
-            a.state = a.job.equals("Хранитель") ? "Охраняет" : "Патрулирует";
-            a.aiTimer = 15f;
-            return;
-        }
-
-        chooseTarget(a);
-        if (a.job.equals("Собиратель")) a.state = "Ищет заросли";
-        else if (a.job.equals("Ремесленник")) a.state = "Ищет материалы";
-        else if (a.job.equals("Хранитель")) a.state = "Обходит местность";
-        else if (a.job.equals("Маг")) a.state = "Изучает магию";
+    private boolean isFoodState(String state) {
+        return "Идёт за пищей".equals(state) || "Ищет пищу".equals(state)
+            || "Собирает".equals(state) || "Ест".equals(state);
     }
 
     private void updateAgent(Agent a, float dt) {
+        a.failedNodeTimer = Math.max(0f, a.failedNodeTimer - dt);
+        a.failedTargetTimer = Math.max(0f, a.failedTargetTimer - dt);
         a.hunger = Math.min(100f, a.hunger + dt * 0.18f);
         a.thirst = Math.min(100f, a.thirst + dt * 0.24f);
         a.socialNeed = Math.min(100f, a.socialNeed + dt * 0.13f);
         a.aiTimer -= dt;
+
+        // Critical needs interrupt low-priority actions instead of waiting for an animation to end.
+        if (a.thirst >= 88f && !isWaterState(a.state)) {
+            assignWaterTarget(a);
+        } else if (a.hunger >= 94f && a.food >= 0.8f && !"Ест".equals(a.state)) {
+            chooseAgentGoal(a);
+        }
 
         if (a.thirst > 64f && !isWaterState(a.state) && !isActionState(a.state)) {
             assignWaterTarget(a);
@@ -830,6 +929,27 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 a.facing = (float)Math.atan2(-moveX, -moveZ);
                 a.fatigue = Math.min(100f, a.fatigue + dt * 0.20f);
                 a.animation += dt * 6.0f;
+
+                // Detect residents that make no progress and remember the failed destination.
+                a.progressTimer += dt;
+                if (a.progressTimer >= 2.5f) {
+                    float px = a.x - a.progressX;
+                    float pz = a.z - a.progressZ;
+                    if (px * px + pz * pz < 0.64f && distance > 2.2f) {
+                        a.failedTargetX = a.targetX;
+                        a.failedTargetZ = a.targetZ;
+                        a.failedTargetTimer = 22f;
+                        if (a.targetNode >= 0) {
+                            a.failedNode = a.targetNode;
+                            a.failedNodeTimer = 30f;
+                        }
+                        a.targetNode = -1;
+                        chooseEscapeTarget(a);
+                    }
+                    a.progressX = a.x;
+                    a.progressZ = a.z;
+                    a.progressTimer = 0f;
+                }
             } else {
                 if ("Идёт к воде".equals(a.state) || "Ищет воду".equals(a.state)) {
                     a.state = "Пьёт";
@@ -907,6 +1027,20 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         for (Agent a : agents) agentGrid[gridX(a.x)][gridZ(a.z)].add(a);
     }
 
+    private void rebuildResourceReservations() {
+        for (int i = 0; i < foodReservations.length; i++) foodReservations[i] = 0;
+        for (int i = 0; i < oreReservations.length; i++) oreReservations[i] = 0;
+        for (Agent a : agents) {
+            if (a.targetNode < 0) continue;
+            if (a.targetNode < foodReservations.length && isFoodState(a.state)) {
+                foodReservations[a.targetNode]++;
+            } else if (a.targetNode < oreReservations.length &&
+                ("Идёт к руде".equals(a.state) || "Добывает руду".equals(a.state))) {
+                oreReservations[a.targetNode]++;
+            }
+        }
+    }
+
     private void updateSimulation(float dt) {
         float scaled = dt * speed;
         dayProgress += scaled;
@@ -938,6 +1072,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             node.amount = Math.min(node.maxAmount, node.amount + node.regenRate * scaled);
         }
         rebuildAgentGrid();
+        rebuildResourceReservations();
         for (int i = agents.size() - 1; i >= 0; i--) {
             Agent a = agents.get(i);
             updateAgent(a, scaled);
@@ -1747,6 +1882,10 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         float x, z, targetX, targetZ, animation;
         float homeX, homeZ;
         float socialNeed = 35f;
+        float curiosity;
+        float sociability;
+        float diligence;
+        float courage;
         float hunger = 24f;
         float thirst = 22f;
         float fatigue = 12f;
@@ -1757,6 +1896,14 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         float actionTimer;
         float facing;
         int targetNode = -1;
+        int failedNode = -1;
+        float failedNodeTimer;
+        float failedTargetX;
+        float failedTargetZ;
+        float failedTargetTimer;
+        float progressX;
+        float progressZ;
+        float progressTimer;
         String state = "Исследует";
 
         Agent(int id, float x, float z, int race, int age, String job,
@@ -1774,6 +1921,13 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             this.homeX = x;
             this.homeZ = z;
             this.female = (id % 2 == 0);
+            Random traits = new Random(7919L + id * 104729L);
+            this.curiosity = 0.2f + traits.nextFloat() * 0.8f;
+            this.sociability = 0.2f + traits.nextFloat() * 0.8f;
+            this.diligence = 0.2f + traits.nextFloat() * 0.8f;
+            this.courage = 0.2f + traits.nextFloat() * 0.8f;
+            this.progressX = x;
+            this.progressZ = z;
             this.aiTimer = 0.25f + (id % 7) * 0.11f;
         }
     }
