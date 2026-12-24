@@ -139,7 +139,8 @@ public final class ResidentInfoPanel extends LinearLayout {
         s.append("Жажда: ").append(percent(resident.thirst())).append("\n");
         s.append("Усталость: ").append(percent(resident.fatigue())).append("\n");
         s.append("Общение: ").append(percent(resident.socialNeed())).append("\n\n");
-        s.append("ЗАНЯТИЕ  ").append(goalName(goal)).append("\n");
+        s.append("ЗАНЯТИЕ  ").append(resident.activity() == ResidentProfile.Activity.IDLE
+            ? goalName(goal) : activityName(resident.activity())).append("\n");
         s.append("ЗДОРОВЬЕ СИМУЛЯЦИИ  ").append(percent(resident.health())).append("\n");
         s.append("ПАРТНЁР  ").append(resident.partnerId() < 0 ? "нет" : "#" + resident.partnerId())
             .append(" · связь ").append(Math.round(relationship * 100f)).append("%\n");
@@ -188,6 +189,7 @@ public final class ResidentInfoPanel extends LinearLayout {
         s.append("Еда: ").append(amount(resident.food())).append("\n");
         s.append("Вода: ").append(amount(resident.water())).append("\n");
         s.append("Древесина: ").append(amount(resident.wood())).append("\n");
+        s.append("Камень: ").append(amount(resident.stone())).append("\n");
         s.append("Руда: ").append(amount(resident.ore())).append("\n");
         return s.toString();
     }
@@ -221,6 +223,8 @@ public final class ResidentInfoPanel extends LinearLayout {
             case FARMER: return "Фермер";
             case HUNTER: return "Охотник";
             case WOODCUTTER: return "Лесоруб";
+            case STONECUTTER: return "Каменотёс";
+            case MINER: return "Шахтёр";
             case CRAFTSMAN: return "Ремесленник";
             case BUILDER: return "Строитель";
             case GUARD: return "Страж";
@@ -228,6 +232,24 @@ public final class ResidentInfoPanel extends LinearLayout {
             default: return "Без профессии";
         }
     }
+    private static String activityName(ResidentProfile.Activity activity) {
+        if (activity == null) return "Не определено";
+        switch (activity) {
+            case WALKING: return "Идёт";
+            case FLEEING: return "Убегает от опасности";
+            case EATING: return "Ест";
+            case DRINKING: return "Пьёт";
+            case COLLECTING_WATER: return "Набирает воду";
+            case RESTING: return "Отдыхает";
+            case SOCIALIZING: return "Общается";
+            case CHOPPING_TREE: return "Рубит дерево";
+            case GATHERING_BERRIES: return "Собирает ягоды";
+            case MINING_STONE: return "Добывает камень";
+            case MINING_ORE: return "Добывает руду";
+            default: return "Без дела";
+        }
+    }
+
     private static String goalName(ResidentDecisionEngine.Goal goal) {
         if (goal == null) return "Не определено";
         switch (goal) {
@@ -240,6 +262,7 @@ public final class ResidentInfoPanel extends LinearLayout {
             case SOCIALIZE: return "Общается";
             case WORK: return "Работает";
             case PLAY: return "Играет";
+            case IDLE: return "Без дела";
             default: return "Исследует местность";
         }
     }
