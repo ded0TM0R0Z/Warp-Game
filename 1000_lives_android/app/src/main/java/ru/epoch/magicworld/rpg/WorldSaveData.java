@@ -75,8 +75,10 @@ public final class WorldSaveData {
         if(inventory.length()>256)throw new JSONException("Inventory exceeds save limit");
         for(int i=0;i<inventory.length();i++){
             JSONObject row=inventory.optJSONObject(i);
-            if(row==null||row.optString("item_id","").trim().isEmpty()||row.optString("item_id","").length()>64||row.optInt("quantity",0)<1)
+            if(row==null||row.optString("item_id","").trim().isEmpty()
+                    ||row.optString("item_id","").length()>64)
                 throw new JSONException("Invalid inventory entry");
+            strictInteger(row,"quantity",1,Integer.MAX_VALUE);
         }
     }
     public String toJson(){
@@ -154,10 +156,16 @@ public final class WorldSaveData {
         return id==null||(!id.trim().isEmpty()&&id.length()<=64);
     }
     private static int skillRank(JSONObject skills,String key)throws JSONException{
-        if(skills==null)return 0;
-        int rank=skills.getInt(key);
-        if(rank<0||rank>5)throw new JSONException("Invalid skill rank: "+key);
-        return rank;
+        return skills==null?0:strictInteger(skills,key,0,5);
+    }
+    private static int strictInteger(JSONObject object,String key,int min,int max)throws JSONException{
+        Object value=object.opt(key);
+        if(!(value instanceof Number))throw new JSONException("Invalid integer field: "+key);
+        double number=((Number)value).doubleValue();
+        if(Double.isNaN(number)||Double.isInfinite(number)||number!=Math.rint(number)
+                ||number<min||number>max)
+            throw new JSONException("Out-of-range integer field: "+key);
+        return (int)number;
     }
     private static int nonnegative(JSONObject o,String k)throws JSONException{return Math.max(0,o.getInt(k));}
     private static int bounded(int v,int min,int max){return Math.max(min,Math.min(max,v));}
