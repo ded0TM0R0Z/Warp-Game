@@ -92,6 +92,8 @@ public class ResidentSimulationCoreTest {
         assertTrue("a stable compatible couple should eventually have a child", child != null);
         assertEquals(mother.id(), child.motherId());
         assertEquals(father.id(), child.fatherId());
+        assertEquals(100f, sim.relationship(child.id(), mother.id()), 0.001f);
+        assertEquals(100f, sim.relationship(child.id(), father.id()), 0.001f);
         assertTrue("a newborn should begin as a child", child.isChild());
         boolean birthRecorded = false;
         for (WorldHistoryLog.Event event : sim.history().snapshot()) {
