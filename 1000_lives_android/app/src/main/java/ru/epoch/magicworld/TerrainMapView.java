@@ -18,8 +18,8 @@ import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
 
 /**
- * Map-only renderer. All terrain, vegetation, banks and water are baked once into static VBOs.
- * The frame loop performs only camera math, chunk frustum tests and draw calls.
+ * World renderer. Terrain and vegetation are baked into static VBOs; the view supports
+ * both the normal spectator map camera and an optional first-person preview controller.
  */
 public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView.Renderer {
     public interface LoadListener {
@@ -146,23 +146,29 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             movementForward = 0f;
             movementStrafe = 0f;
             if (enabled) {
-                playerX = 0f;
-                playerZ = 0f;
+                playerX = Math.max(-HALF_WIDTH + 8f, Math.min(HALF_WIDTH - 8f, cameraX));
+                playerZ = Math.max(-HALF_DEPTH + 8f, Math.min(HALF_DEPTH - 8f, cameraZ));
                 if (MapGeography.isWater(playerX, playerZ)
                         || MapGeography.riftDepthAt(playerX, playerZ) > 1.5f) {
+                    float startX = playerX;
+                    float startZ = playerZ;
                     float best = Float.MAX_VALUE;
-                    for (int z = -64; z <= 64; z += 8) {
-                        for (int x = -64; x <= 64; x += 8) {
+                    for (int z = -72; z <= 72; z += 6) {
+                        for (int x = -72; x <= 72; x += 6) {
+                            float candidateX = Math.max(-HALF_WIDTH + 8f,
+                                    Math.min(HALF_WIDTH - 8f, startX + x));
+                            float candidateZ = Math.max(-HALF_DEPTH + 8f,
+                                    Math.min(HALF_DEPTH - 8f, startZ + z));
                             float score = x * x + z * z;
-                            if (score >= best || MapGeography.isWater(x, z)
-                                    || MapGeography.riftDepthAt(x, z) > 1.5f) continue;
+                            if (score >= best || MapGeography.isWater(candidateX, candidateZ)
+                                    || MapGeography.riftDepthAt(candidateX, candidateZ) > 1.5f) continue;
                             best = score;
-                            playerX = x;
-                            playerZ = z;
+                            playerX = candidateX;
+                            playerZ = candidateZ;
                         }
                     }
                 }
-                playerYaw = 0f;
+                playerYaw = -cameraYaw;
                 playerPitch = 0f;
                 lastPlayerUpdateNs = System.nanoTime();
                 setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);

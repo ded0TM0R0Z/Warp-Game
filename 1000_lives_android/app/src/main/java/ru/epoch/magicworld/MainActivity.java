@@ -21,7 +21,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** Map-only entry point with a real map-generation loading screen. */
+/** World preview entry point with optional first-person RPG testing. */
 public final class MainActivity extends Activity {
     private static final long MIN_LOADING_MS = 750L;
 
@@ -205,6 +205,17 @@ public final class MainActivity extends Activity {
                 dp(245), dp(66), Gravity.TOP | Gravity.START);
         logParams.setMargins(dp(10), dp(112), dp(8), dp(4));
         firstPersonOverlay.addView(combatLog, logParams);
+        combatLog.setText("Левый стик — ходьба. Свайп справа — обзор. Красная сфера — тренировочная цель.");
+
+        TextView crosshair = new TextView(this);
+        crosshair.setText("+");
+        crosshair.setTextColor(0xeef4ed);
+        crosshair.setTextSize(24f);
+        crosshair.setGravity(Gravity.CENTER);
+        crosshair.setShadowLayer(dp(2), 0f, 0f, Color.BLACK);
+        FrameLayout.LayoutParams crosshairParams = new FrameLayout.LayoutParams(
+                dp(34), dp(34), Gravity.CENTER);
+        firstPersonOverlay.addView(crosshair, crosshairParams);
 
         joystick = new JoystickView(this, (forward, strafe) -> {
             if (mapView != null) mapView.setMovementInput(forward, strafe);
