@@ -196,7 +196,7 @@ final class WildlifeSimulation {
             float dz = other.z - animal.z;
             float distanceSquared = dx * dx + dz * dz;
 
-            if (other.herdId == animal.herdId && distanceSquared < 24f * 24f) {
+            if (other.herdId == animal.herdId && distanceSquared < 32f * 32f) {
                 cohesionX += other.x;
                 cohesionZ += other.z;
                 alignmentX += other.velocityX;
@@ -214,7 +214,7 @@ final class WildlifeSimulation {
 
         if (herdNeighbors > 0) {
             float inverse = 1f / herdNeighbors;
-            cohesionX = (cohesionX * inverse - animal.x) * 0.012f;
+            cohesionX = (cohesionX * inverse - animal.x) * 0.028f;
             cohesionZ = (cohesionZ * inverse - animal.z) * 0.012f;
             alignmentX = alignmentX * inverse * 0.10f;
             alignmentZ = alignmentZ * inverse * 0.10f;
