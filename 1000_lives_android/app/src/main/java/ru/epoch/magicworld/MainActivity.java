@@ -26,6 +26,17 @@ public final class MainActivity extends Activity {
     private static final long MIN_LOADING_MS = 750L;
 
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
+    private final Runnable rpgTick = new Runnable() {
+        @Override public void run() {
+            if (firstPersonOverlay == null || firstPersonOverlay.getVisibility() != View.VISIBLE) return;
+            if (rpgSession != null) {
+                String event = rpgSession.tick();
+                if (event != null && combatLog != null) combatLog.setText(event);
+                updateRpgHud();
+            }
+            uiHandler.postDelayed(this, 250L);
+        }
+    };
     private FrameLayout root;
     private TerrainMapView mapView;
     private LoadingOverlay loadingOverlay;
@@ -230,8 +241,8 @@ public final class MainActivity extends Activity {
         actions.setPadding(dp(4), dp(4), dp(4), dp(4));
         actions.setBackground(roundedBackground(0x99131d17, 0x66536c54));
         String[] labels = {"УДАР", "ВЕТЕР", "РАЗЛОМ", "МОЛНИЯ", "ЗЕЛЬЕ HP", "ЗЕЛЬЕ MP",
-                "КРАФТ", "ФОКУС", "СУМКА", "УРОН", "СИЛА +", "ВЕТЕР +",
-                "РАЗЛОМ +", "МОЛНИЯ +", "СОХРАНИТЬ"};
+                "КРАФТ", "ФОКУС", "ОТРАВА", "РЕГЕН", "ОРУЖИЕ", "БРОНЯ",
+                "СУМКА", "УРОН", "СИЛА +", "ВЕТЕР +", "РАЗЛОМ +", "МОЛНИЯ +", "СОХРАНИТЬ"};
         Runnable[] actionsRun = {
                 () -> runRpgAction(rpgSession.attack()),
                 () -> runRpgAction(rpgSession.cast(ru.epoch.magicworld.rpg.MagicSystem.Skill.WIND_SPIRIT)),
@@ -241,6 +252,10 @@ public final class MainActivity extends Activity {
                 () -> runRpgAction(rpgSession.useManaPotion()),
                 () -> runRpgAction(rpgSession.craftHealingPotion()),
                 () -> runRpgAction(rpgSession.applyFocus()),
+                () -> runRpgAction(rpgSession.applyPoisonToTarget()),
+                () -> runRpgAction(rpgSession.applyRegeneration()),
+                () -> runRpgAction(rpgSession.toggleWeapon()),
+                () -> runRpgAction(rpgSession.toggleArmor()),
                 () -> { combatLog.setText(rpgSession.inventorySummary()); updateRpgHud(); },
                 () -> runRpgAction(rpgSession.damagePlayerForTest()),
                 () -> runRpgAction(rpgSession.spendStrengthPoint()),
@@ -292,7 +307,13 @@ public final class MainActivity extends Activity {
         firstPersonOverlay.setVisibility(enabled ? View.VISIBLE : View.GONE);
         if (menuDock != null) menuDock.setVisibility(enabled ? View.GONE : View.VISIBLE);
         if (enterWorldButton != null) enterWorldButton.setVisibility(enabled ? View.GONE : View.VISIBLE);
-        if (enabled) updateRpgHud();
+        if (enabled) {
+            updateRpgHud();
+            uiHandler.removeCallbacks(rpgTick);
+            uiHandler.post(rpgTick);
+        } else {
+            uiHandler.removeCallbacks(rpgTick);
+        }
     }
 
     private void runRpgAction(String message) {
@@ -421,6 +442,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        uiHandler.removeCallbacks(rpgTick);
         if (rpgSession != null) rpgSession.save();
         if (mapView != null) {
             mapView.setMovementInput(0f, 0f);
@@ -435,6 +457,10 @@ public final class MainActivity extends Activity {
         if (mapView != null) {
             mapView.onResume();
             applyImmersiveMode();
+        }
+        if (firstPersonOverlay != null && firstPersonOverlay.getVisibility() == View.VISIBLE) {
+            uiHandler.removeCallbacks(rpgTick);
+            uiHandler.post(rpgTick);
         }
     }
 
