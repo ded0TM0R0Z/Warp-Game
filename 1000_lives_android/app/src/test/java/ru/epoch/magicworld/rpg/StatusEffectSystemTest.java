@@ -1,0 +1,86 @@
+package ru.epoch.magicworld.rpg;
+
+import org.junit.Test;
+import java.util.List;
+import static org.junit.Assert.*;
+
+public class StatusEffectSystemTest {
+    @Test public void poisonTicksOnlyWhenSimulationTimeAdvancesAndExpires() {
+        RpgCharacter character = new RpgCharacter();
+        StatusEffectSystem effects = new StatusEffectSystem();
+        assertTrue(effects.apply(character, StatusEffectSystem.Type.POISON, 7, 3000, 1000, 0));
+        assertTrue(effects.advance(999).isEmpty());
+        List<StatusEffectSystem.TickResult> first = effects.advance(2000);
+        assertEquals(1, first.size());
+        assertEquals(2, first.get(0).ticksApplied);
+        assertEquals(14, first.get(0).amountApplied);
+        assertEquals(86, character.getCurrentHealth());
+        effects.advance(3000);
+        assertFalse(effects.has(character, StatusEffectSystem.Type.POISON));
+        assertEquals(79, character.getCurrentHealth());
+    }
+
+    @Test public void refreshingEffectExtendsDurationAndKeepsStrongerMagnitude() {
+        RpgCharacter character = new RpgCharacter();
+        StatusEffectSystem effects = new StatusEffectSystem();
+        assertTrue(effects.apply(character, StatusEffectSystem.Type.REGENERATION, 4, 2000, 1000, 0));
+        assertTrue(effects.apply(character, StatusEffectSystem.Type.REGENERATION, 2, 4000, 1000, 1000));
+        character.damage(50);
+        effects.advance(3000);
+        assertEquals(62, character.getCurrentHealth());
+        assertTrue(effects.has(character, StatusEffectSystem.Type.REGENERATION));
+        effects.advance(5000);
+        assertFalse(effects.has(character, StatusEffectSystem.Type.REGENERATION));
+    }
+
+    @Test public void modifiersAreIndependentAndRemovedOnExpiry() {
+        RpgCharacter character = new RpgCharacter();
+        StatusEffectSystem effects = new StatusEffectSystem();
+        assertTrue(effects.apply(character, StatusEffectSystem.Type.FOCUS, 8, 1000, 0, 0));
+        assertTrue(effects.apply(character, StatusEffectSystem.Type.WEAKNESS, 3, 1000, 0, 0));
+        assertTrue(effects.apply(character, StatusEffectSystem.Type.GUARD, 5, 1000, 0, 0));
+        assertTrue(effects.apply(character, StatusEffectSystem.Type.EXPOSED, 140, 1000, 0, 0));
+        assertEquals(5, effects.getAttackModifier(character));
+        assertEquals(5, effects.getDefenseModifier(character));
+        assertEquals(100, effects.getDamageTakenPercent(character));
+        effects.advance(1000);
+        assertEquals(0, effects.getAttackModifier(character));
+        assertEquals(0, effects.getDefenseModifier(character));
+        assertEquals(0, effects.getDamageTakenPercent(character));
+    }
+
+    @Test public void invalidPeriodicConfigurationIsRejected() {
+        StatusEffectSystem effects = new StatusEffectSystem();
+        RpgCharacter character = new RpgCharacter();
+        assertFalse(effects.apply(character, StatusEffectSystem.Type.POISON, 5, 1000, 0, 0));
+        assertFalse(effects.apply(character, StatusEffectSystem.Type.FOCUS, 5, 1000, 100, 0));
+        assertFalse(effects.apply(character, StatusEffectSystem.Type.BURN, 5, 1000, 100, -1));
+    }
+
+    @Test public void damageOverTimeCanDefeatAndManaRegenerationRestoresMana() {
+        RpgCharacter victim = new RpgCharacter();
+        victim.damage(95);
+        StatusEffectSystem effects = new StatusEffectSystem();
+        assertTrue(effects.apply(victim, StatusEffectSystem.Type.BURN, 3, 2000, 1000, 0));
+        List<StatusEffectSystem.TickResult> ticks = effects.advance(1000);
+        assertFalse(ticks.get(0).defeated);
+        ticks = effects.advance(2000);
+        assertTrue(ticks.get(0).defeated);
+
+        RpgCharacter mage = new RpgCharacter();
+        mage.spendMana(20);
+        assertTrue(effects.apply(mage, StatusEffectSystem.Type.MANA_REGENERATION, 5, 2000, 1000, 0));
+        effects.advance(2000);
+        assertEquals(30, mage.getCurrentMana());
+    }
+
+    @Test public void largeTickCountsAndExtremeTimeDoNotOverflow() {
+        RpgCharacter character = new RpgCharacter();
+        character.damage(50);
+        StatusEffectSystem effects = new StatusEffectSystem();
+        assertTrue(effects.apply(character, StatusEffectSystem.Type.REGENERATION,
+                Integer.MAX_VALUE, Long.MAX_VALUE, 1, Long.MAX_VALUE - 10));
+        effects.advance(Long.MAX_VALUE);
+        assertEquals(character.maxHealth(), character.getCurrentHealth());
+    }
+}
