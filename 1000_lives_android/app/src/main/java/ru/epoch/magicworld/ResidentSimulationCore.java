@@ -32,6 +32,7 @@ public final class ResidentSimulationCore {
     };
     private final Map<Long, Long> perceivedDanger = new HashMap<>();
     private final Map<Long, Float> pregnancyTimers = new HashMap<>();
+    private final Map<Long, Long> pregnancyFatherIds = new HashMap<>();
     private final Map<Long, Float> reproductionCooldowns = new HashMap<>();
     private final WorldHistoryLog history = new WorldHistoryLog(2048);
     private final Map<Long, ArrayList<ResidentProfile>> spatialGrid = new HashMap<>();
@@ -127,6 +128,7 @@ public final class ResidentSimulationCore {
                 decisionTimers.remove(resident.id());
                 perceivedDanger.remove(resident.id());
                 pregnancyTimers.remove(resident.id());
+                pregnancyFatherIds.remove(resident.id());
                 reproductionCooldowns.remove(resident.id());
                 continue;
             }
@@ -205,10 +207,10 @@ public final class ResidentSimulationCore {
                     continue;
                 }
                 pregnancyTimers.remove(mother.id());
-                ResidentProfile father = findResident(mother.partnerId());
+                Long fatherId = pregnancyFatherIds.remove(mother.id());
+                ResidentProfile father = fatherId == null ? null : findResident(fatherId);
                 if (father != null && father.isAlive()
                     && father.sex() == ResidentProfile.Sex.MALE
-                    && father.partnerId() == mother.id()
                     && population() < MAX_POPULATION) {
                     long childId = nextResidentId;
                     ResidentProfile.Sex childSex = ((childId ^ mother.id() ^ father.id()) & 1L) == 0L
@@ -236,6 +238,7 @@ public final class ResidentSimulationCore {
                 || father.hunger() > 55f || father.thirst() > 55f
                 || relationship(mother.id(), father.id()) < 65f) continue;
             pregnancyTimers.put(mother.id(), PREGNANCY_SECONDS);
+            pregnancyFatherIds.put(mother.id(), father.id());
         }
     }
 
