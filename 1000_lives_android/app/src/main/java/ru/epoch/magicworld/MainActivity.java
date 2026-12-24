@@ -263,10 +263,10 @@ public final class MainActivity extends Activity {
             try {
                 playerProfile = RpgProfile.restore("player:local", loaded.data, 24, 120.0);
             } catch (RuntimeException invalidProfile) {
-                playerProfile = new RpgProfile("player:local", 24, 120.0);
+                playerProfile = RpgProfile.createNewPlayer("player:local", 24, 120.0);
             }
         } else {
-            playerProfile = new RpgProfile("player:local", 24, 120.0);
+            playerProfile = RpgProfile.createNewPlayer("player:local", 24, 120.0);
         }
     }
 
