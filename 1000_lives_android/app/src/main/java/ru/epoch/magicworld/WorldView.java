@@ -119,9 +119,9 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             }
         }
         loadWorld();
-        createAgents();
         createEnvironment();
         buildObstacleGrid();
+        createAgents();
         createResources();
     }
 
@@ -232,14 +232,19 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         if (!agents.isEmpty()) { population = agents.size(); return; }
 
         Random spawnRandom = new Random(71231L);
+        // Keep the first 100 residents in a coherent central starting region.
+        // The surrounding 512 x 512 territory remains open for later exploration and settlement.
+        float spawnHalfX = Math.min(96f, MAP_HALF_X - 12f);
+        float spawnHalfZ = Math.min(72f, MAP_HALF_Z - 12f);
         for (int i = 0; i < 100; i++) {
             float x, z;
             int attempts = 0;
             do {
-                x = (spawnRandom.nextFloat() * 2f - 1f) * (MAP_HALF_X - 12f);
-                z = (spawnRandom.nextFloat() * 2f - 1f) * (MAP_HALF_Z - 12f);
+                x = (spawnRandom.nextFloat() * 2f - 1f) * spawnHalfX;
+                z = (spawnRandom.nextFloat() * 2f - 1f) * spawnHalfZ;
                 attempts++;
-            } while (Math.abs(z - riverCenterZ(x)) < 6f && attempts < 50);
+            } while ((Math.abs(z - riverCenterZ(x)) < 6f ||
+                nearTree(x, z, 2.4f) || nearRock(x, z, rockData.length, 1.8f)) && attempts < 50);
             int race = spawnRandom.nextInt(RACES.length);
             int age = 16 + spawnRandom.nextInt(50);
             String job = JOBS[spawnRandom.nextInt(JOBS.length)];
@@ -472,7 +477,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         float bankFade = Math.max(0.10f, Math.min(1f, riverDistance / 14f));
         float land = (broad + middle + detail + ridges + rolling) * bankFade;
         // A shallow carved channel keeps the water ribbon above the terrain without z-fighting.
-        float channel = 1.12f * (float)Math.exp(-(riverDistance * riverDistance) / 3.6f);
+        float channel = 1.70f * (float)Math.exp(-(riverDistance * riverDistance) / 14f);
         return land - channel;
     }
 
@@ -1700,7 +1705,11 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 return true;
 
             case MotionEvent.ACTION_UP:
-                if (!touchMoved) selectAt(x, y);
+                if (!touchMoved) {
+                    final float tapX = x;
+                    final float tapY = y;
+                    queueEvent(() -> selectAt(tapX, tapY));
+                }
                 pinchDistance = 0f;
                 twoFingerAngle = 0f;
                 requestRender();
