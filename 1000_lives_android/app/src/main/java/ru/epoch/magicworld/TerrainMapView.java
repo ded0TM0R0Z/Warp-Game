@@ -1486,7 +1486,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             }
         }
 
-        java.util.List<ResidentProfile> residents = residentSimulation.residents();
+        java.util.List<ResidentProfile> residents = residentSimulation.residentsView();
         int count = residents.size();
         if (residentLastX == null || residentLastX.length < count) {
             int capacity = Math.max(96, Math.max(count,
