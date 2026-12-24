@@ -12,6 +12,7 @@ public final class ResidentProfile {
     private Profession profession;
     private float ageDays, health = 100f, hunger, thirst, fatigue, socialNeed = 35f;
     private float x, z, food, water, wood, ore;
+    private float headingRadians;
     private long partnerId = -1L;
     private boolean alive = true;
     private boolean deathRecorded;
@@ -54,6 +55,8 @@ public final class ResidentProfile {
     public float socialNeed() { return socialNeed; }
     public float x() { return x; }
     public float z() { return z; }
+    /** World-space facing angle in radians; zero points along +X. */
+    public float headingRadians() { return headingRadians; }
     public float food() { return food; }
     public float water() { return water; }
     public float wood() { return wood; }
@@ -86,8 +89,13 @@ public final class ResidentProfile {
     public void setHealth(float value) { health = clamp(value); }
     public void setPartnerId(long value) { partnerId = value < 0L ? -1L : value; }
     public void setPosition(float nextX, float nextZ) {
-        x = finite(nextX);
-        z = finite(nextZ);
+        float safeX = finite(nextX);
+        float safeZ = finite(nextZ);
+        float dx = safeX - x;
+        float dz = safeZ - z;
+        if (dx * dx + dz * dz > 0.000001f) headingRadians = (float)Math.atan2(dz, dx);
+        x = safeX;
+        z = safeZ;
     }
 
     public void addInventory(float food, float water, float wood, float ore) {
