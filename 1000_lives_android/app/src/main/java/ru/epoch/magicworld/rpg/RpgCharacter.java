@@ -135,6 +135,14 @@ public final class RpgCharacter {
         return true;
     }
 
+    public boolean trainIntelligence() {
+        if (!isAlive() || intelligence >= 9999) return false;
+        int oldMaximum = maxMana();
+        intelligence++;
+        currentMana = Math.min(maxMana(), currentMana + (maxMana() - oldMaximum));
+        return true;
+    }
+
     public boolean isAlive() { return currentHealth > 0; }
 
     /** Death recovery restores vital resources without resetting earned progression. */
