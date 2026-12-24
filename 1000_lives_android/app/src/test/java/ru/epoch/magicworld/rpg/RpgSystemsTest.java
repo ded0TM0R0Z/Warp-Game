@@ -51,8 +51,8 @@ public class RpgSystemsTest {
         assertEquals(12,inventory.add(arrows,12));
         assertEquals(12,inventory.count("arrows"));
         assertEquals(3,inventory.getUsedSlots());
-        assertTrue(inventory.remove("arrows",7));
-        assertEquals(5,inventory.count("arrows"));
+        assertTrue(inventory.remove("arrows",10));
+        assertEquals(2,inventory.count("arrows"));
         assertEquals(1,inventory.getUsedSlots());
     }
 
@@ -232,7 +232,7 @@ public class RpgSystemsTest {
     @Test public void defeatedTargetAwardsExperienceOnlyOncePerConfirmedResult(){
         RpgCharacter victorCharacter=new RpgCharacter();
         RpgCharacter targetCharacter=new RpgCharacter();
-        targetCharacter.damage(1000);
+        targetCharacter.damage(99);
         CombatSystem combat=new CombatSystem(new Random(1));
         CombatSystem.Fighter victor=new CombatSystem.Fighter("victor",victorCharacter,0,0);
         CombatSystem.Fighter target=new CombatSystem.Fighter("target",targetCharacter,0,0);
