@@ -432,4 +432,14 @@ public class RpgSystemsTest {
         assertEquals(0,character.getCurrentHealth());
         assertFalse(character.isAlive());
     }
+
+    @Test public void progressionAndEnduranceCannotReviveACharacterAtZeroHealth(){
+        RpgCharacter character=new RpgCharacter();
+        character.damage(Integer.MAX_VALUE);
+        character.addExperience(RpgCharacter.experienceRequired(1));
+        assertEquals(0,character.getCurrentHealth());
+        assertTrue(character.spendAttributePoint("endurance"));
+        assertEquals(0,character.getCurrentHealth());
+        assertFalse(character.isAlive());
+    }
 }

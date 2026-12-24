@@ -35,6 +35,7 @@ public final class RpgCharacter {
 
     public int addExperience(int amount) {
         if (amount <= 0 || level >= MAX_LEVEL) return 0;
+        boolean wasAlive = isAlive();
         experience = Math.min(Integer.MAX_VALUE - amount, experience) + amount;
         int gained = 0;
         while (level < MAX_LEVEL && experience >= experienceRequired(level)) {
@@ -42,7 +43,7 @@ public final class RpgCharacter {
             level++;
             unspentAttributePoints += 3;
             unspentSkillPoints += 1;
-            currentHealth = maxHealth();
+            if (wasAlive) currentHealth = maxHealth();
             currentMana = maxMana();
             gained++;
         }
@@ -74,7 +75,7 @@ public final class RpgCharacter {
             default: return false;
         }
         unspentAttributePoints--;
-        if ("endurance".equals(attribute)) currentHealth = Math.min(maxHealth(), currentHealth + 12);
+        if ("endurance".equals(attribute) && isAlive()) currentHealth = Math.min(maxHealth(), currentHealth + 12);
         if ("magic".equals(attribute) || "wisdom".equals(attribute) || "intelligence".equals(attribute))
             currentMana = Math.min(maxMana(), currentMana + ("magic".equals(attribute) ? 10 : "wisdom".equals(attribute) ? 4 : 2));
         return true;
