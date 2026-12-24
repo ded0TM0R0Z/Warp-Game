@@ -611,9 +611,9 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
 
     private boolean isActionState(String state) {
         return "Пьёт".equals(state) || "Ест".equals(state) || "Собирает".equals(state)
-            || "Добывает руду".equals(state) || "Отдыхает".equals(state)
-            || "Общается".equals(state) || "Ждёт общения".equals(state)
-            || "Играет".equals(state) || "Медитирует".equals(state);
+            || "Добывает руду".equals(state) || "Рубит дерево".equals(state)
+            || "Отдыхает".equals(state) || "Общается".equals(state)
+            || "Ждёт общения".equals(state) || "Играет".equals(state) || "Медитирует".equals(state);
     }
 
     private void buildWaterSpots() {
@@ -785,6 +785,43 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         return best;
     }
 
+    private int bestTreeIndex(Agent a) {
+        int best = -1;
+        float bestScore = Float.MAX_VALUE;
+        float bestX = a.x;
+        float bestZ = a.z;
+        for (int i = 0; i < treeData.length; i++) {
+            float[] tree = treeData[i];
+            if (tree[4] < 0.8f) continue;
+            float radius = 3.2f + tree[2] * 0.35f;
+            for (int side = 0; side < 8; side++) {
+                float angle = side * (float)(Math.PI * 2.0 / 8.0);
+                float x = tree[0] + (float)Math.cos(angle) * radius;
+                float z = tree[1] + (float)Math.sin(angle) * radius;
+                if (!isWalkablePoint(x, z)) continue;
+                float dx = x - a.x;
+                float dz = z - a.z;
+                float distance = (float)Math.sqrt(dx * dx + dz * dz);
+                float score = distance + treeReservations[i] * 24f
+                    - Math.min(12f, tree[4]) * 0.7f - a.diligence * 5f;
+                if (a.failedTargetTimer > 0f) {
+                    float fx = x - a.failedTargetX;
+                    float fz = z - a.failedTargetZ;
+                    if (fx * fx + fz * fz < 36f) score += 180f;
+                }
+                if (score < bestScore) {
+                    bestScore = score;
+                    best = i;
+                    bestX = x;
+                    bestZ = z;
+                }
+            }
+        }
+        a.plannedTreeX = bestX;
+        a.plannedTreeZ = bestZ;
+        return best;
+    }
+
     private Agent findSocialPartner(Agent a) {
         Agent best = null;
         float bestScore = 22f * 22f;
@@ -829,6 +866,12 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     }
 
     private void releaseResourceReservation(Agent a) {
+        int tree = a.targetTree;
+        if (tree >= 0 && tree < treeReservations.length &&
+            ("Идёт к дереву".equals(a.state) || "Рубит дерево".equals(a.state))) {
+            treeReservations[tree] = ResidentAI.releaseReservation(treeReservations[tree]);
+        }
+        a.targetTree = -1;
         int node = a.targetNode;
         if (node >= 0) {
             if (node < foodReservations.length && isFoodState(a.state)) {
@@ -856,11 +899,12 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         releaseWaterReservation(a);
         int foodIndex = bestFoodNode(a);
         int oreIndex = bestOreNode(a);
+        int treeIndex = "Лесоруб".equals(a.job) && a.wood < 16f ? bestTreeIndex(a) : -1;
         Agent partner = a.socialNeed >= 58f ? findSocialPartner(a) : null;
         ResidentAI.Goal goal = ResidentAI.chooseGoal(
             a.age, a.hunger, a.thirst, a.fatigue, a.socialNeed, a.food, a.ore, a.job,
             a.curiosity, a.sociability, a.diligence, a.courage,
-            foodIndex >= 0, oreIndex >= 0, partner != null
+            foodIndex >= 0, oreIndex >= 0, partner != null, treeIndex >= 0, a.wood
         );
 
         switch (goal) {
@@ -913,6 +957,19 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                     a.state = "Идёт общаться";
                     setTravelDecisionWindow(a);
                     partner.actionTimer = a.aiTimer + 10f;
+                } else {
+                    chooseTarget(a);
+                }
+                return;
+            case WOODCUT:
+                if (treeIndex >= 0) {
+                    a.targetTree = treeIndex;
+                    treeReservations[treeIndex]++;
+                    a.targetX = a.plannedTreeX;
+                    a.targetZ = a.plannedTreeZ;
+                    a.targetNode = -1;
+                    a.state = "Идёт к дереву";
+                    setTravelDecisionWindow(a);
                 } else {
                     chooseTarget(a);
                 }
@@ -1055,6 +1112,18 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                     }
                     chooseAndLockGoal(a);
                 }
+            } else if ("Рубит дерево".equals(a.state)) {
+                if (a.actionTimer <= 0f) {
+                    if (a.targetTree >= 0 && a.targetTree < treeData.length &&
+                        treeData[a.targetTree][4] >= 0.8f && a.wood < 20f) {
+                        float harvested = Math.min(1.3f, treeData[a.targetTree][4]);
+                        treeData[a.targetTree][4] -= harvested;
+                        a.wood = Math.min(20f, a.wood + harvested);
+                        if (treeData[a.targetTree][4] >= 0.8f && a.wood < 16f) {
+                            a.actionTimer = 2.2f;
+                        } else chooseAndLockGoal(a);
+                    } else chooseAndLockGoal(a);
+                }
             } else if ("Отдыхает".equals(a.state)) {
                 a.fatigue = Math.max(0f, a.fatigue - dt * 10f);
                 if (a.fatigue < 26f || a.actionTimer <= 0f) chooseAndLockGoal(a);
@@ -1169,6 +1238,11 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                         oreNodes[a.targetNode] != null && oreNodes[a.targetNode].amount > 0.8f) {
                         a.state = "Добывает руду";
                         a.actionTimer = 3.6f;
+                    } else chooseAndLockGoal(a);
+                } else if ("Идёт к дереву".equals(a.state)) {
+                    if (a.targetTree >= 0 && a.targetTree < treeData.length && treeData[a.targetTree][4] >= 0.8f) {
+                        a.state = "Рубит дерево";
+                        a.actionTimer = 2.2f;
                     } else chooseAndLockGoal(a);
                 } else if ("Идёт к кристаллам".equals(a.state)) {
                     a.state = "Медитирует";
@@ -1299,6 +1373,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         for (int i = 0; i < foodReservations.length; i++) foodReservations[i] = 0;
         for (int i = 0; i < oreReservations.length; i++) oreReservations[i] = 0;
         for (int i = 0; i < waterReservations.length; i++) waterReservations[i] = 0;
+        for (int i = 0; i < treeReservations.length; i++) treeReservations[i] = 0;
         for (Agent a : agents) {
             if (a.targetNode >= 0) {
                 if (a.targetNode < foodReservations.length && isFoodState(a.state)) {
@@ -1310,6 +1385,10 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             }
             if (a.waterSpot >= 0 && a.waterSpot < waterReservations.length && isWaterState(a.state)) {
                 waterReservations[a.waterSpot]++;
+            }
+            if (a.targetTree >= 0 && a.targetTree < treeReservations.length &&
+                ("Идёт к дереву".equals(a.state) || "Рубит дерево".equals(a.state))) {
+                treeReservations[a.targetTree]++;
             }
         }
     }
@@ -2178,6 +2257,8 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         float facing;
         int targetNode = -1;
         int targetTree = -1;
+        float plannedTreeX;
+        float plannedTreeZ;
         int waterSpot = -1;
         int socialPartnerId = -1;
         boolean hungerFallbackActive;
