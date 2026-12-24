@@ -62,4 +62,22 @@ public class RpgProfileTest {
             assertTrue(expected.getMessage().contains("owner ID"));
         }
     }
+
+    @Test public void attributeTrainingProgressSurvivesSaveRoundTrip() {
+        RpgProfile profile = new RpgProfile("player:test", 24, 120.0);
+        profile.getCharacter().addTrainingExperience("strength", 321);
+        profile.getCharacter().addTrainingExperience("endurance", 654);
+        profile.getCharacter().addTrainingExperience("wisdom", 987);
+        WorldSaveData saved = profile.toSaveData(100L, 0, 1f, 2f, 0.5f, 650f);
+        WorldSaveData decoded;
+        try {
+            decoded = WorldSaveData.fromJson(saved.toJson());
+        } catch (org.json.JSONException error) {
+            throw new AssertionError(error);
+        }
+        RpgProfile restored = RpgProfile.restore("player:test", decoded, 24, 120.0);
+        assertEquals(321, restored.getCharacter().getTrainingExperience("strength"));
+        assertEquals(654, restored.getCharacter().getTrainingExperience("endurance"));
+        assertEquals(987, restored.getCharacter().getTrainingExperience("wisdom"));
+    }
 }
