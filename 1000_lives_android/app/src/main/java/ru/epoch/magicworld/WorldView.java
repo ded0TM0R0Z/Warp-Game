@@ -577,7 +577,8 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
 
     private boolean isWalkablePoint(float x, float z) {
         if (x < -MAP_HALF_X + 2.5f || x > MAP_HALF_X - 2.5f ||
-            z < -MAP_HALF_Z + 2.5f || z > MAP_HALF_Z - 2.5f) return false;
+            z < -MAP_HALF_Z + 2.5f || z > MAP_HALF_Z - 2.5f ||
+            Math.abs(z - riverCenterZ(x)) < 4.8f) return false;
         int cellX = gridX(x);
         int cellZ = gridZ(z);
         for (int gx = Math.max(0, cellX - 1); gx <= Math.min(obstacleGrid.length - 1, cellX + 1); gx++) {
@@ -637,7 +638,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         float bestScore = Float.MAX_VALUE;
         for (int i = 0; i < foodNodes.length; i++) {
             ResourceNode node = foodNodes[i];
-            if (node == null || node.amount < 0.7f) continue;
+            if (node == null || node.amount < 0.7f || !isWalkablePoint(node.x, node.z)) continue;
             if (a.failedNodeTimer > 0f && a.failedNode == i) continue;
             float dx = node.x - a.x;
             float dz = node.z - a.z;
@@ -664,7 +665,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         float bestScore = Float.MAX_VALUE;
         for (int i = 0; i < oreNodes.length; i++) {
             ResourceNode node = oreNodes[i];
-            if (node == null || node.amount < 1f) continue;
+            if (node == null || node.amount < 1f || !isWalkablePoint(node.x, node.z)) continue;
             if (a.failedNodeTimer > 0f && a.failedNode == i) continue;
             float dx = node.x - a.x;
             float dz = node.z - a.z;
