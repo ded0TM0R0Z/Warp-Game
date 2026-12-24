@@ -984,7 +984,8 @@ private int bestFoodNode(Agent a) {
             float dz = a.targetZ - a.z;
             float distance = (float)Math.sqrt(dx * dx + dz * dz);
 
-            float arrivalTolerance = "Идёт к дереву".equals(a.state) ? 0.18f : 0.86f;\n            if (distance > arrivalTolerance) {
+            float arrivalTolerance = "Идёт к дереву".equals(a.state) ? 0.18f : 0.86f;
+            if (distance > arrivalTolerance) {
                 float repelX = 0f;
                 float repelZ = 0f;
                 int cellX = gridX(a.x);
