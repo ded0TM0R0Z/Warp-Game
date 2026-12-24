@@ -24,6 +24,7 @@ public final class PlayerInfoPanel extends LinearLayout {
     private final TextView title;
     private final TextView subtitle;
     private final TextView content;
+    private final LinearLayout actionControls;
     private final TextView[] tabs = new TextView[4];
     private final PlayerModelPreview modelPreview;
     private final RpgProfile profile;
@@ -85,13 +86,23 @@ public final class PlayerInfoPanel extends LinearLayout {
         ScrollView scroll = new ScrollView(context);
         scroll.setFillViewport(true);
         body.addView(scroll, new LayoutParams(0, LayoutParams.MATCH_PARENT, 0.58f));
+        LinearLayout contentColumn = new LinearLayout(context);
+        contentColumn.setOrientation(VERTICAL);
+        scroll.addView(contentColumn, new android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT));
         content = text(context, "", 12, 0xffe4eadf, false);
         content.setGravity(Gravity.TOP | Gravity.LEFT);
         content.setPadding(dp(4), dp(5), dp(4), dp(8));
         content.setLineSpacing(dp(3), 1f);
-        scroll.addView(content, new android.widget.FrameLayout.LayoutParams(
-            android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT));
+        contentColumn.addView(content, new LayoutParams(
+            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        actionControls = new LinearLayout(context);
+        actionControls.setOrientation(VERTICAL);
+        actionControls.setPadding(dp(3), dp(4), dp(3), dp(8));
+        actionControls.setVisibility(GONE);
+        contentColumn.addView(actionControls, new LayoutParams(
+            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         refresh();
     }
 
@@ -109,12 +120,90 @@ public final class PlayerInfoPanel extends LinearLayout {
         RpgCharacter c = profile.getCharacter();
         subtitle.setText("Игрок · уровень " + c.getLevel() + " · " + c.getExperience()
             + " / " + c.getExperienceToNextLevel() + " XP");
+        actionControls.removeAllViews();
+        actionControls.setVisibility(GONE);
         switch (selectedTab) {
-            case 1: content.setText(attributes(c)); break;
-            case 2: content.setText(inventory(profile.getInventory(), profile.getEquipment())); break;
+            case 1:
+                content.setText(attributes(c));
+                updateAttributeControls(c);
+                break;
+            case 2:
+                content.setText(inventory(profile.getInventory(), profile.getEquipment()));
+                updateInventoryControls();
+                break;
             case 3: content.setText(skills(profile.getMagic())); break;
             default: content.setText(overview(c, profile.getEquipment())); break;
         }
+    }
+
+    private void updateAttributeControls(RpgCharacter character) {
+        actionControls.setVisibility(VISIBLE);
+        actionControls.addView(text(getContext(), "РАСПРЕДЕЛЕНИЕ ОЧКОВ", 10,
+            0xffaebca8, true), new LayoutParams(LayoutParams.MATCH_PARENT, dp(28)));
+        String[][] attributes = {
+            {"strength", "Сила"}, {"intelligence", "Интеллект"},
+            {"magic", "Магия"}, {"wisdom", "Мудрость"},
+            {"dexterity", "Ловкость"}, {"endurance", "Выносливость"},
+            {"charisma", "Харизма"}
+        };
+        for (String[] attribute : attributes) {
+            LinearLayout row = new LinearLayout(getContext());
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            TextView label = text(getContext(), attribute[1], 11, 0xffe4eadf, false);
+            row.addView(label, new LayoutParams(0, dp(34), 1f));
+            TextView add = text(getContext(), "+1", 11, 0xffffffff, true);
+            add.setGravity(Gravity.CENTER);
+            add.setBackground(background(0xff405b43, 0xff9bb78a));
+            boolean enabled = character.getUnspentAttributePoints() > 0;
+            add.setEnabled(enabled);
+            add.setAlpha(enabled ? 1f : 0.35f);
+            row.addView(add, new LayoutParams(dp(42), dp(30)));
+            add.setOnClickListener(v -> {
+                if (character.spendAttributePoint(attribute[0])) refresh();
+            });
+            actionControls.addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, dp(36)));
+        }
+        actionControls.addView(text(getContext(),
+            "Осталось очков: " + character.getUnspentAttributePoints(), 10, 0xffaebca8, false),
+            new LayoutParams(LayoutParams.MATCH_PARENT, dp(24)));
+    }
+
+    private void updateInventoryControls() {
+        Inventory inventory = profile.getInventory();
+        Equipment equipment = profile.getEquipment();
+        boolean hasActions = false;
+        for (Inventory.Stack stack : inventory.getStacks()) {
+            Item item = stack.getItem();
+            if (item.getType() != Item.Type.WEAPON && item.getType() != Item.Type.ARMOR) continue;
+            hasActions = true;
+            TextView equip = actionButton("НАДЕТЬ: " + item.getName(), () -> {
+                if (equipment.equip(item.getId(), inventory)) refresh();
+            });
+            actionControls.addView(equip, new LayoutParams(LayoutParams.MATCH_PARENT, dp(38)));
+        }
+        if (equipment.getWeapon() != null) {
+            hasActions = true;
+            TextView unequip = actionButton("СНЯТЬ ОРУЖИЕ", () -> {
+                if (equipment.unequip(Item.Type.WEAPON, inventory)) refresh();
+            });
+            actionControls.addView(unequip, new LayoutParams(LayoutParams.MATCH_PARENT, dp(38)));
+        }
+        if (equipment.getArmor() != null) {
+            hasActions = true;
+            TextView unequip = actionButton("СНЯТЬ БРОНЮ", () -> {
+                if (equipment.unequip(Item.Type.ARMOR, inventory)) refresh();
+            });
+            actionControls.addView(unequip, new LayoutParams(LayoutParams.MATCH_PARENT, dp(38)));
+        }
+        actionControls.setVisibility(hasActions ? VISIBLE : GONE);
+    }
+
+    private TextView actionButton(String label, Runnable action) {
+        TextView button = text(getContext(), label, 10, 0xffffffff, true);
+        button.setGravity(Gravity.CENTER);
+        button.setBackground(background(0xff405b43, 0xff9bb78a));
+        button.setOnClickListener(v -> action.run());
+        return button;
     }
 
     private String overview(RpgCharacter c, Equipment equipment) {
