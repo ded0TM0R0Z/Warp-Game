@@ -16,6 +16,7 @@ public class WildlifeSimulationTest {
     public void peacefulAnimalsSpawnInSuitableLandHabitats() {
         WildlifeSimulation wildlife = new WildlifeSimulation(MapGeography.SEED);
         assertTrue("the map should have a useful wildlife population", wildlife.count() >= 24);
+        boolean[] speciesPresent = new boolean[4];
 
         for (int i = 0; i < wildlife.count(); i++) {
             assertTrue("animal spawned outside a safe habitat",
@@ -23,6 +24,11 @@ public class WildlifeSimulationTest {
             assertTrue(wildlife.radius(i) >= 0.52f);
             assertTrue(wildlife.radius(i) <= 0.70f);
             assertTrue(wildlife.colorIndex(i) >= 0 && wildlife.colorIndex(i) < 4);
+            assertTrue(wildlife.species(i) >= 0 && wildlife.species(i) < speciesPresent.length);
+            speciesPresent[wildlife.species(i)] = true;
+        }
+        for (boolean present : speciesPresent) {
+            assertTrue("the ecosystem should include all four species", present);
         }
     }
 
