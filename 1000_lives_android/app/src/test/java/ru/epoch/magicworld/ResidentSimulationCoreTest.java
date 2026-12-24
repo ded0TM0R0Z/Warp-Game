@@ -184,18 +184,18 @@ public class ResidentSimulationCoreTest {
         for (int i = 0; i < 8; i++) sim.advance(8f);
         assertEquals(1, sim.population());
         boolean pregnancyLost = false;
-        boolean deathRecorded = false;
+        int deathEvents = 0;
         for (WorldHistoryLog.Event event : sim.history().snapshot()) {
             if (event.type == WorldHistoryLog.Type.PREGNANCY_LOST
                 && event.subjectId == mother.id() && event.relatedId == father.id()) {
                 pregnancyLost = true;
             }
             if (event.type == WorldHistoryLog.Type.DEATH && event.subjectId == father.id()) {
-                deathRecorded = true;
+                deathEvents++;
             }
         }
         assertTrue("interrupted pregnancy should be recorded", pregnancyLost);
-        assertTrue("external resident death should be recorded exactly once", deathRecorded);
+        assertEquals("external resident death should be recorded exactly once", 1, deathEvents);
     }
 
     @Test public void incompatiblePersonalitiesDevelopNegativeRelationships() {
