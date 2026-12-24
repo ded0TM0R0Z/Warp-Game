@@ -1,0 +1,229 @@
+package ru.epoch.magicworld;
+
+import java.util.Random;
+
+/**
+ * Autonomous predator packs. This simulation owns hunting decisions while peaceful wildlife
+ * remains the prey population; moving predator threat volumes are fed back into prey perception.
+ */
+final class WildlifePredatorSimulation {
+    private static final int PACK_COUNT = 4;
+    private static final int PREDATORS_PER_PACK = 2;
+    private static final int MAX_PREDATORS = PACK_COUNT * PREDATORS_PER_PACK;
+    private static final float HUNT_START_HUNGER = 28f;
+    private static final float HUNT_RADIUS = 34f;
+    private static final float KILL_DISTANCE = 1.55f;
+    private static final long THREAT_ID_BASE = 9_000_000L;
+
+    private static final class Predator {
+        long id;
+        int packId;
+        float x, z, radius, speed, health, hunger, cooldown;
+        float targetX, targetZ;
+        long targetPreyId = -1L;
+        boolean alive = true;
+    }
+
+    private final WildlifeSimulation prey;
+    private final WorldHistoryLog history;
+    private final Random random;
+    private final Predator[] predators = new Predator[MAX_PREDATORS];
+    private int count;
+    private double worldTimeSeconds;
+
+    WildlifePredatorSimulation(WildlifeSimulation prey, long seed, WorldHistoryLog history) {
+        if (prey == null || history == null) throw new IllegalArgumentException("simulation dependencies are required");
+        this.prey = prey;
+        this.history = history;
+        random = new Random(seed);
+        createPacks();
+    }
+
+    int count() { return count; }
+    float x(int index) { return predators[index].x; }
+    float z(int index) { return predators[index].z; }
+    float radius(int index) { return predators[index].radius; }
+    long id(int index) { return predators[index].id; }
+
+    private void createPacks() {
+        for (int pack = 0; pack < PACK_COUNT; pack++) {
+            int anchor = pack % Math.max(1, prey.count());
+            float anchorX = prey.x(anchor);
+            float anchorZ = prey.z(anchor);
+            for (int member = 0; member < PREDATORS_PER_PACK && count < MAX_PREDATORS; member++) {
+                boolean placed = false;
+                for (int attempt = 0; attempt < 36; attempt++) {
+                    float angle = random.nextFloat() * (float)(Math.PI * 2.0);
+                    float distance = 10f + random.nextFloat() * 8f;
+                    float candidateX = anchorX + (float)Math.cos(angle) * distance;
+                    float candidateZ = anchorZ + (float)Math.sin(angle) * distance;
+                    if (!WildlifeSimulation.isSafePosition(candidateX, candidateZ)) continue;
+                    addPredator(candidateX, candidateZ, pack);
+                    placed = true;
+                    break;
+                }
+                if (!placed && WildlifeSimulation.isSafePosition(anchorX, anchorZ)) {
+                    addPredator(anchorX, anchorZ, pack);
+                }
+            }
+        }
+        refreshThreats();
+    }
+
+    private void addPredator(float x, float z, int packId) {
+        if (count >= MAX_PREDATORS) return;
+        Predator predator = new Predator();
+        predator.id = count + 1L;
+        predator.packId = packId;
+        predator.x = x;
+        predator.z = z;
+        predator.radius = 0.82f + random.nextFloat() * 0.16f;
+        predator.speed = 2.28f + random.nextFloat() * 0.28f;
+        predator.health = 100f;
+        predator.hunger = 42f + random.nextFloat() * 22f;
+        choosePatrolTarget(predator);
+        predators[count++] = predator;
+    }
+
+    void update(float deltaSeconds) {
+        float delta = Math.max(0f, finite(deltaSeconds));
+        if (delta <= 0f) return;
+        worldTimeSeconds += delta;
+        for (int i = 0; i < count; i++) {
+            Predator predator = predators[i];
+            if (!predator.alive) continue;
+            predator.hunger = Math.min(100f, predator.hunger + 0.055f * delta);
+            predator.cooldown = Math.max(0f, predator.cooldown - delta);
+            if (predator.hunger > 94f) predator.health -= 0.025f * delta;
+            if (predator.health <= 0f) {
+                predator.alive = false;
+                prey.removeThreatZone(threatId(predator));
+                history.add((long)worldTimeSeconds, WorldHistoryLog.Type.PREDATOR_DEATH,
+                    predator.id, -1L, "Хищник погиб от голода");
+                continue;
+            }
+
+            if (predator.hunger >= HUNT_START_HUNGER && predator.cooldown <= 0f) {
+                if (!prey.isPreyAlive(predator.targetPreyId)) {
+                    predator.targetPreyId = findPrey(predator);
+                }
+                if (predator.targetPreyId >= 0L) {
+                    int targetIndex = findPreyIndex(predator.targetPreyId);
+                    if (targetIndex >= 0) {
+                        predator.targetX = prey.x(targetIndex);
+                        predator.targetZ = prey.z(targetIndex);
+                        float distance = distance(predator.x, predator.z,
+                            predator.targetX, predator.targetZ);
+                        if (distance <= KILL_DISTANCE
+                            && prey.killByPredator(predator.targetPreyId, predator.id)) {
+                            predator.hunger = Math.max(0f, predator.hunger - 66f);
+                            predator.cooldown = 18f + random.nextFloat() * 10f;
+                            predator.targetPreyId = -1L;
+                            choosePatrolTarget(predator);
+                        } else {
+                            moveToward(predator, predator.targetX, predator.targetZ, delta);
+                        }
+                    } else {
+                        predator.targetPreyId = -1L;
+                        choosePatrolTarget(predator);
+                    }
+                } else {
+                    patrol(predator, delta);
+                }
+            } else {
+                predator.targetPreyId = -1L;
+                patrol(predator, delta);
+            }
+        }
+        refreshThreats();
+    }
+
+    private long findPrey(Predator predator) {
+        long bestId = -1L;
+        float bestScore = Float.MAX_VALUE;
+        for (int i = 0; i < prey.count(); i++) {
+            if (!prey.isAlive(i)) continue;
+            float distance = distance(predator.x, predator.z, prey.x(i), prey.z(i));
+            if (distance > HUNT_RADIUS) continue;
+            float vulnerability = prey.health(i) * 0.055f
+                - (prey.ageSeconds(i) < 52f ? 5f : 0f);
+            float score = distance + vulnerability;
+            if (score < bestScore) {
+                bestScore = score;
+                bestId = prey.id(i);
+            }
+        }
+        return bestId;
+    }
+
+    private int findPreyIndex(long preyId) {
+        if (preyId < 0L) return -1;
+        for (int i = 0; i < prey.count(); i++) {
+            if (prey.id(i) == preyId && prey.isAlive(i)) return i;
+        }
+        return -1;
+    }
+
+    private void patrol(Predator predator, float delta) {
+        if (distance(predator.x, predator.z, predator.targetX, predator.targetZ) < 2f) {
+            choosePatrolTarget(predator);
+        }
+        moveToward(predator, predator.targetX, predator.targetZ, delta);
+    }
+
+    private void choosePatrolTarget(Predator predator) {
+        for (int attempt = 0; attempt < 20; attempt++) {
+            float angle = random.nextFloat() * (float)(Math.PI * 2.0);
+            float distance = 8f + random.nextFloat() * 16f;
+            float x = predator.x + (float)Math.cos(angle) * distance;
+            float z = predator.z + (float)Math.sin(angle) * distance;
+            if (WildlifeSimulation.isSafePosition(x, z)) {
+                predator.targetX = x;
+                predator.targetZ = z;
+                return;
+            }
+        }
+        predator.targetX = predator.x;
+        predator.targetZ = predator.z;
+    }
+
+    private void moveToward(Predator predator, float targetX, float targetZ, float delta) {
+        float dx = targetX - predator.x;
+        float dz = targetZ - predator.z;
+        float length = (float)Math.sqrt(dx * dx + dz * dz);
+        if (length < 0.001f) return;
+        float step = Math.min(length, predator.speed * delta);
+        float nextX = predator.x + dx / length * step;
+        float nextZ = predator.z + dz / length * step;
+        if (!WildlifeSimulation.isSafePosition(nextX, nextZ)) {
+            choosePatrolTarget(predator);
+            return;
+        }
+        predator.x = nextX;
+        predator.z = nextZ;
+    }
+
+    private void refreshThreats() {
+        for (int i = 0; i < count; i++) {
+            Predator predator = predators[i];
+            long threatId = threatId(predator);
+            prey.removeThreatZone(threatId);
+            if (!predator.alive) continue;
+            try {
+                prey.addThreatZone(new WorldDangerZone(threatId,
+                    predator.x, predator.z, 4.5f, WorldDangerZone.Kind.PREDATOR));
+            } catch (IllegalStateException capacityReached) {
+                // External hazard sources keep priority if the shared threat list is full.
+            }
+        }
+    }
+
+    private static long threatId(Predator predator) { return THREAT_ID_BASE + predator.id; }
+    private static float distance(float ax, float az, float bx, float bz) {
+        float dx = ax - bx, dz = az - bz;
+        return (float)Math.sqrt(dx * dx + dz * dz);
+    }
+    private static float finite(float value) {
+        return Float.isNaN(value) || Float.isInfinite(value) ? 0f : value;
+    }
+}
