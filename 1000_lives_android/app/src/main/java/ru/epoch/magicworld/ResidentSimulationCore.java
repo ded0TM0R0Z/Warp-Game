@@ -246,6 +246,13 @@ public final class ResidentSimulationCore {
                         (mother.z() + father.z()) * 0.5f,
                         childId * 0x9e3779b97f4a7c15L, mother.id(), father.id());
                     addResident(child);
+                    if (inheritedProfession != ResidentProfile.Profession.NONE) {
+                        long sourceParentId = mother.profession() == inheritedProfession
+                            ? mother.id() : father.id();
+                        history.add((long)worldTimeExactSeconds,
+                            WorldHistoryLog.Type.PROFESSION_INHERITED, child.id(), sourceParentId,
+                            "Ребёнок унаследовал профессию: " + inheritedProfession.name());
+                    }
                     relationships.put(pairKey(child.id(), mother.id()), 100f);
                     relationships.put(pairKey(child.id(), father.id()), 100f);
                     currentPopulation++;
