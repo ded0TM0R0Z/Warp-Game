@@ -64,6 +64,8 @@ public final class WorldSaveData {
         wisdom=nonnegative(c,"wisdom");dexterity=nonnegative(c,"dexterity");endurance=nonnegative(c,"endurance");charisma=nonnegative(c,"charisma");
         weaponId=json.isNull("weapon_id")?null:json.optString("weapon_id",null);
         armorId=json.isNull("armor_id")?null:json.optString("armor_id",null);
+        if(!validOptionalItemId(weaponId)||!validOptionalItemId(armorId))
+            throw new JSONException("Invalid equipment item ID");
         JSONObject skills=json.optJSONObject("skills");
         windSpiritRank=skillRank(skills,"wind_spirit");earthenRiftRank=skillRank(skills,"earthen_rift");
         chainLightningRank=skillRank(skills,"chain_lightning");
@@ -123,6 +125,9 @@ public final class WorldSaveData {
     public int getInventoryEntryCount(){return inventory.length();}
     public String getInventoryItemId(int index){return inventory.optJSONObject(index)==null?null:inventory.optJSONObject(index).optString("item_id",null);}
     public int getInventoryQuantity(int index){return inventory.optJSONObject(index)==null?0:Math.max(0,inventory.optJSONObject(index).optInt("quantity",0));}
+    private static boolean validOptionalItemId(String id){
+        return id==null||(!id.trim().isEmpty()&&id.length()<=64);
+    }
     private static int skillRank(JSONObject skills,String key){return skills==null?0:bounded(skills.optInt(key,0),0,5);}
     private static int nonnegative(JSONObject o,String k)throws JSONException{return Math.max(0,o.getInt(k));}
     private static int bounded(int v,int min,int max){return Math.max(min,Math.min(max,v));}

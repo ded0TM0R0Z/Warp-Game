@@ -399,4 +399,16 @@ public class RpgSystemsTest {
         assertEquals(0.3,inventory.getCurrentWeight(),0.0000000001);
         assertEquals(0,inventory.add(light,1));
     }
+
+    @Test(expected=org.json.JSONException.class)
+    public void saveRejectsOversizedEquipmentItemIds() throws Exception {
+        String invalid="{\\"version\\":2,\\"saved_at\\":1,\\"world_day\\":1,"
+            +"\\"camera_x\\":0,\\"camera_z\\":0,\\"camera_yaw\\":0,\\"camera_distance\\":8,"
+            +"\\"character\\":{\\"level\\":1,\\"experience\\":0,\\"unspent_points\\":0,"
+            +"\\"skill_points\\":0,\\"health\\":100,\\"mana\\":40,\\"strength\\":0,"
+            +"\\"intelligence\\":0,\\"magic\\":0,\\"wisdom\\":0,\\"dexterity\\":0,"
+            +"\\"endurance\\":0,\\"charisma\\":0},\\"inventory\\":[],"
+            +"\\"weapon_id\\":\\""+new String(new char[65]).replace('\\0','x')+"\\",\\"armor_id\\":null}";
+        WorldSaveData.fromJson(invalid);
+    }
 }
