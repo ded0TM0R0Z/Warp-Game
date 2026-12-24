@@ -250,7 +250,7 @@ final class WildlifeSimulation {
             Long previousThreat = perceivedThreats.put(animal.id, threat.id());
             if (previousThreat == null || previousThreat.longValue() != threat.id()) {
                 history.add((long)worldTimeSeconds, WorldHistoryLog.Type.DANGER_AVOIDED,
-                    animal.id, threat.id(), "Стадо замечает хищника и отступает");
+                    animal.id, threat.id(), "Стадо замечает " + threat.label() + " и отступает");
             }
             float fleeX = animal.x - threat.x();
             float fleeZ = animal.z - threat.z();
