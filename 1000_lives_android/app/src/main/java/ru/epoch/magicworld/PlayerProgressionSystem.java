@@ -29,6 +29,8 @@ public final class PlayerProgressionSystem {
     private long wisdomProgressMs;
     private long intelligenceProgressMs;
     private String currentZoneId = "";
+    private int zoneVisitXp;
+    private long restUntilMs;
     private int strengthHits;
 
     public Update advance(RpgProfile profile, AttributeTrainingZones.Zone zone,
@@ -47,7 +49,10 @@ public final class PlayerProgressionSystem {
         lastUpdateMs = nowMs;
         String nextZoneId = zone == null ? "" : zone.id;
         if (!currentZoneId.equals(nextZoneId)) {
+            if (!currentZoneId.isEmpty())
+                restUntilMs = nowMs + AttributeTrainingZones.REST_INTERVAL_MS;
             currentZoneId = nextZoneId;
+            zoneVisitXp = 0;
             enduranceProgressMs = 0L;
             strengthHits = 0;
         }
@@ -56,15 +61,15 @@ public final class PlayerProgressionSystem {
         String message = zoneLabel(zone, meditating, character.getWisdom(),
             character.getStrength(), character.getEndurance());
 
-        if (zone != null && zone.attribute == AttributeTrainingZones.Attribute.ENDURANCE) {
+        if (zone != null && zone.attribute == AttributeTrainingZones.Attribute.ENDURANCE
+                && nowMs >= restUntilMs) {
             enduranceProgressMs += elapsed;
             while (enduranceProgressMs >= ENDURANCE_INTERVAL_MS && character.isAlive()) {
                 enduranceProgressMs -= ENDURANCE_INTERVAL_MS;
                 if (zone.canTrain(character.getEndurance())) {
                     boolean gained = character.trainEndurance();
                     changed |= gained;
-                    if (gained) character.addExperience(
-                        AttributeTrainingZones.reward(zone, character.getEndurance()));
+                    if (gained) awardZoneExperience(character, zone, character.getEndurance());
                     message = zone.name + ": выносливость +1";
                 } else {
                     int damage = Math.max(1, zone.danger);
@@ -75,6 +80,9 @@ public final class PlayerProgressionSystem {
             }
         } else {
             enduranceProgressMs = 0L;
+            if (zone != null && zone.attribute == AttributeTrainingZones.Attribute.ENDURANCE
+                    && nowMs < restUntilMs)
+                message = zone.name + ": отдых после предыдущей тренировки";
         }
 
         if (meditating && character.isAlive()) {
@@ -87,7 +95,7 @@ public final class PlayerProgressionSystem {
             }
             long wisdomInterval = MEDITATION_WISDOM_INTERVAL_MS;
             if (zone != null && zone.attribute == AttributeTrainingZones.Attribute.WISDOM
-                    && zone.canTrain(character.getWisdom())) {
+                    && zone.canTrain(character.getWisdom()) && nowMs >= restUntilMs) {
                 wisdomInterval = Math.max(15_000L,
                     Math.round(MEDITATION_WISDOM_INTERVAL_MS / Math.max(1f, zone.multiplier)));
             }
@@ -95,10 +103,12 @@ public final class PlayerProgressionSystem {
             while (wisdomProgressMs >= wisdomInterval && character.isAlive()) {
                 wisdomProgressMs -= wisdomInterval;
                 if (character.trainWisdom()) {
-                    character.addExperience(zone != null
-                        && zone.attribute == AttributeTrainingZones.Attribute.WISDOM
-                        && zone.canTrain(character.getWisdom())
-                        ? AttributeTrainingZones.reward(zone, character.getWisdom()) : 3);
+                    if (zone != null && zone.attribute == AttributeTrainingZones.Attribute.WISDOM
+                            && zone.canTrain(character.getWisdom()) && nowMs >= restUntilMs) {
+                        awardZoneExperience(character, zone, character.getWisdom());
+                    } else {
+                        character.addExperience(3);
+                    }
                     changed = true;
                     message = zone != null
                         && zone.attribute == AttributeTrainingZones.Attribute.WISDOM
@@ -108,7 +118,7 @@ public final class PlayerProgressionSystem {
             }
             long intelligenceInterval = MEDITATION_INTELLIGENCE_INTERVAL_MS;
             if (zone != null && zone.attribute == AttributeTrainingZones.Attribute.WISDOM
-                    && zone.canTrain(character.getWisdom())) {
+                    && zone.canTrain(character.getWisdom()) && nowMs >= restUntilMs) {
                 intelligenceInterval = Math.max(90_000L,
                     Math.round(MEDITATION_INTELLIGENCE_INTERVAL_MS / Math.max(1f, zone.multiplier)));
             }
@@ -132,13 +142,22 @@ public final class PlayerProgressionSystem {
     }
 
     /** Strength zones require deliberate physical strikes instead of passive standing. */
-    public Update recordPhysicalHit(RpgProfile profile, AttributeTrainingZones.Zone zone) {
+    public Update recordPhysicalHit(RpgProfile profile, AttributeTrainingZones.Zone zone, long nowMs) {
         if (profile == null || !profile.getCharacter().isAlive())
             return new Update(false, true, "Нельзя тренироваться в таком состоянии.");
         if (zone == null || zone.attribute != AttributeTrainingZones.Attribute.STRENGTH) {
             strengthHits = 0;
             return new Update(false, false, "Для развития силы нужны специальные тренировочные места.");
         }
+        if (nowMs < 0L) return new Update(false, false, "Некорректное время тренировки.");
+        if (!currentZoneId.equals(zone.id)) {
+            if (!currentZoneId.isEmpty()) restUntilMs = nowMs + AttributeTrainingZones.REST_INTERVAL_MS;
+            currentZoneId = zone.id;
+            zoneVisitXp = 0;
+            strengthHits = 0;
+        }
+        if (nowMs < restUntilMs)
+            return new Update(false, false, zone.name + ": отдых после предыдущей тренировки");
         RpgCharacter character = profile.getCharacter();
         if (!zone.canTrain(character.getStrength())) {
             strengthHits = 0;
@@ -152,11 +171,20 @@ public final class PlayerProgressionSystem {
         }
         strengthHits = 0;
         boolean changed = character.trainStrength();
-        if (changed) character.addExperience(
-            AttributeTrainingZones.reward(zone, character.getStrength()));
+        if (changed) awardZoneExperience(character, zone, character.getStrength());
         return new Update(changed, false, changed
             ? zone.name + ": сила +1, физический урон увеличен"
             : "Сила достигла предельного значения.");
+    }
+
+    private void awardZoneExperience(RpgCharacter character, AttributeTrainingZones.Zone zone,
+                                     int currentAttribute) {
+        int remaining = Math.max(0, AttributeTrainingZones.MAX_XP_PER_VISIT - zoneVisitXp);
+        int reward = Math.min(remaining, AttributeTrainingZones.reward(zone, currentAttribute));
+        if (reward > 0) {
+            character.addExperience(reward);
+            zoneVisitXp += reward;
+        }
     }
 
     public void reset() {
@@ -166,6 +194,8 @@ public final class PlayerProgressionSystem {
         wisdomProgressMs = 0L;
         intelligenceProgressMs = 0L;
         currentZoneId = "";
+        zoneVisitXp = 0;
+        restUntilMs = 0L;
         strengthHits = 0;
     }
 
