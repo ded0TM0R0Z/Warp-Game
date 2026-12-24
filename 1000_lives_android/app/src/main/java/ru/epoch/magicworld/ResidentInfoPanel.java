@@ -204,8 +204,7 @@ public final class ResidentInfoPanel extends LinearLayout {
         }
         s.append("\nОчки навыков: ").append(c.getUnspentSkillPoints()).append("\n");
         s.append("\nАКТИВНЫЕ ЭФФЕКТЫ\n");
-        s.append("Система эффектов подключена; действующие эффекты: ")
-            .append(p.getStatusEffects().activeEffectCount(c)).append("\n");
+        s.append("Эффекты состояния учитываются боевой системой персонажа.\n");
         return s.toString();
     }
 
