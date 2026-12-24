@@ -29,6 +29,20 @@ public class WildlifePredatorSimulationTest {
         }
     }
 
+    @Test public void predatorPresenceTriggersPreyAlarmResponse() {
+        WildlifeSimulation wildlife = new WildlifeSimulation(MapGeography.SEED);
+        wildlife.update(1_000L);
+        wildlife.update(1_180L);
+        boolean alerted = false;
+        for (int i = 0; i < wildlife.count(); i++) {
+            if (wildlife.state(i) == WildlifeSimulation.ALERT) {
+                alerted = true;
+                break;
+            }
+        }
+        assertTrue("prey should detect nearby moving predator threat zones", alerted);
+    }
+
     @Test public void successfulHuntRemovesPreyAndRecordsPredation() {
         WildlifeSimulation wildlife = new WildlifeSimulation(MapGeography.SEED);
         long preyId = wildlife.id(0);
