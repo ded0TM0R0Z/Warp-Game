@@ -1,0 +1,64 @@
+package ru.epoch.magicworld;
+
+import org.junit.Test;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+public class ResidentAITest {
+    @Test
+    public void criticalThirstOutranksRoutineActivities() {
+        assertEquals(ResidentAI.Goal.DRINK, ResidentAI.chooseGoal(
+            20f, 92f, 35f, 25f, 0f, 0f,
+            "Собиратель", 0.6f, 0.5f, 0.7f, 0.4f,
+            true, true, true
+        ));
+    }
+
+    @Test
+    public void residentEatsStoredFoodWhenHungerIsCritical() {
+        assertEquals(ResidentAI.Goal.EAT, ResidentAI.chooseGoal(
+            91f, 12f, 20f, 20f, 3f, 0f,
+            "Следопыт", 0.5f, 0.4f, 0.6f, 0.6f,
+            true, true, true
+        ));
+    }
+
+    @Test
+    public void exhaustedResidentChoosesRestOverRoutineWork() {
+        assertEquals(ResidentAI.Goal.REST, ResidentAI.chooseGoal(
+            12f, 10f, 98f, 20f, 0f, 0f,
+            "Охотник", 0.4f, 0.4f, 0.5f, 0.7f,
+            true, true, true
+        ));
+    }
+
+    @Test
+    public void professionAndInventoryInfluenceRoutineGoal() {
+        assertEquals(ResidentAI.Goal.MINE, ResidentAI.chooseGoal(
+            12f, 14f, 20f, 12f, 0f, 1f,
+            "Ремесленник", 0.4f, 0.3f, 0.9f, 0.4f,
+            true, true, false
+        ));
+    }
+
+    @Test
+    public void targetCostIncreasesWithCrowding() {
+        float open = ResidentAI.targetCost(20f, 0, 5f, 0.5f, false);
+        float crowded = ResidentAI.targetCost(20f, 3, 5f, 0.5f, false);
+        assertTrue(crowded > open);
+    }
+
+    @Test
+    public void targetCostAvoidsRecentlyFailedDestinations() {
+        float normal = ResidentAI.targetCost(8f, 0, 5f, 0.5f, false);
+        float failed = ResidentAI.targetCost(8f, 0, 5f, 0.5f, true);
+        assertTrue(failed > normal + 100f);
+    }
+
+    @Test
+    public void resourceRichTargetsArePreferredWhenDistanceIsEqual() {
+        float poor = ResidentAI.targetCost(12f, 0, 1f, 0.5f, false);
+        float rich = ResidentAI.targetCost(12f, 0, 8f, 0.5f, false);
+        assertTrue(rich < poor);
+    }
+}
