@@ -124,6 +124,7 @@ public final class ResidentSimulationCore {
 
     private void tick(float delta) {
         worldTimeExactSeconds += delta;
+        for (WorldResourceNode resource : resources) resource.regenerate(delta);
         rebuildSpatialGrid();
         for (ResidentProfile resident : residents) {
             if (!resident.isAlive()) {
@@ -237,8 +238,10 @@ public final class ResidentSimulationCore {
                     long childId = nextResidentId;
                     ResidentProfile.Sex childSex = ((childId ^ mother.id() ^ father.id()) & 1L) == 0L
                         ? ResidentProfile.Sex.FEMALE : ResidentProfile.Sex.MALE;
+                    ResidentProfile.Profession inheritedProfession =
+                        inheritedProfession(mother, father, childId);
                     ResidentProfile child = new ResidentProfile(childId, childSex, 0f,
-                        ResidentProfile.Profession.NONE,
+                        inheritedProfession,
                         (mother.x() + father.x()) * 0.5f,
                         (mother.z() + father.z()) * 0.5f,
                         childId * 0x9e3779b97f4a7c15L, mother.id(), father.id());
@@ -275,6 +278,9 @@ public final class ResidentSimulationCore {
     }
 
     private void replan(ResidentProfile resident) {
+        if (resident.isAdult() && resident.profession() == ResidentProfile.Profession.NONE) {
+            assignProfessionIfNeeded(resident);
+        }
         ResidentDecisionEngine.Goal current = goals.get(resident.id());
         boolean foodAvailable = hasResource(WorldResourceNode.Type.FOOD);
         boolean waterAvailable = hasResource(WorldResourceNode.Type.WATER);
@@ -302,15 +308,91 @@ public final class ResidentSimulationCore {
         }
     }
 
+    /** Assigns a first profession only when an adult and a real resource demand exist. */
+    private void assignProfessionIfNeeded(ResidentProfile resident) {
+        ResidentProfile.Profession bestProfession = ResidentProfile.Profession.NONE;
+        float bestScore = 12f;
+        for (ResidentProfile.Profession candidate : new ResidentProfile.Profession[] {
+            ResidentProfile.Profession.GATHERER, ResidentProfile.Profession.FARMER,
+            ResidentProfile.Profession.WOODCUTTER, ResidentProfile.Profession.BUILDER,
+            ResidentProfile.Profession.CRAFTSMAN
+        }) {
+            WorldResourceNode.Type type = workType(candidate);
+            if (type == null) continue;
+            float supply = 0f;
+            float nearest = Float.MAX_VALUE;
+            for (WorldResourceNode node : resources) {
+                if (node.type() != type || node.isDepleted()) continue;
+                supply += node.amount();
+                nearest = Math.min(nearest, distance(resident.x(), resident.z(), node.x(), node.z()));
+            }
+            if (supply <= 0f || nearest == Float.MAX_VALUE) continue;
+            int workers = 0;
+            for (ResidentProfile other : residents) {
+                if (other.isAlive() && other.profession() == candidate) workers++;
+            }
+            float aptitude;
+            switch (candidate) {
+                case FARMER: aptitude = resident.diligence() * 0.75f + resident.sociability() * 0.25f; break;
+                case GATHERER: aptitude = resident.curiosity() * 0.65f + resident.diligence() * 0.35f; break;
+                case WOODCUTTER: aptitude = resident.courage() * 0.55f + resident.diligence() * 0.45f; break;
+                case BUILDER: aptitude = resident.diligence() * 0.65f + resident.courage() * 0.35f; break;
+                case CRAFTSMAN: aptitude = resident.curiosity() * 0.7f + resident.diligence() * 0.3f; break;
+                default: aptitude = 0f;
+            }
+            float score = 24f + Math.min(80f, supply) * 0.22f
+                - workers * 17f - nearest * 0.18f + aptitude * 9f;
+            if (score > bestScore) {
+                bestScore = score;
+                bestProfession = candidate;
+            }
+        }
+        if (bestProfession != ResidentProfile.Profession.NONE) {
+            resident.setProfession(bestProfession);
+            history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.PROFESSION_ACQUIRED,
+                resident.id(), -1L, "Получена профессия: " + bestProfession.name());
+        }
+    }
+
+    /** Deterministic inheritance: matching parental trades are more likely to pass on. */
+    static ResidentProfile.Profession inheritedProfession(
+            ResidentProfile mother, ResidentProfile father, long childId) {
+        if (mother == null || father == null) return ResidentProfile.Profession.NONE;
+        ResidentProfile.Profession first = mother.profession();
+        ResidentProfile.Profession second = father.profession();
+        if (first == ResidentProfile.Profession.NONE && second == ResidentProfile.Profession.NONE) {
+            return ResidentProfile.Profession.NONE;
+        }
+        long mixed = mix64(childId ^ (mother.id() * 0x9e3779b97f4a7c15L)
+            ^ (father.id() * 0xc2b2ae3d27d4eb4fL));
+        int roll = (int)Math.floorMod(mixed, 100L);
+        if (first == second) {
+            return roll < 55 ? first : ResidentProfile.Profession.NONE;
+        }
+        if (first == ResidentProfile.Profession.NONE) {
+            return roll < 30 ? second : ResidentProfile.Profession.NONE;
+        }
+        if (second == ResidentProfile.Profession.NONE) {
+            return roll < 30 ? first : ResidentProfile.Profession.NONE;
+        }
+        if (roll < 18) return first;
+        if (roll < 36) return second;
+        return ResidentProfile.Profession.NONE;
+    }
+
+    private static long mix64(long value) {
+        long z = value;
+        z = (z ^ (z >>> 30)) * 0xbf58476d1ce4e5b9L;
+        z = (z ^ (z >>> 27)) * 0x94d049bb133111ebL;
+        return z ^ (z >>> 31);
+    }
+
     private float scoreCurrent(ResidentProfile r, ResidentDecisionEngine.Goal goal) {
         if (goal == null) return 0f;
         switch (goal) {
-            case FLEE:
-                fleeFromDanger(resident, delta, activityScale);
-                break;
+            case FLEE: return nearestDanger(r) != null ? 1000f : 0f;
             case DRINK: return r.thirst() > 45f && r.water() > 0f ? 65f : 0f;
             case EAT: return r.hunger() > 35f && r.food() > 0f ? 60f : 0f;
-            case FLEE: return nearestDanger(r) != null ? 1000f : 0f;
             case REST: return r.fatigue() > 55f ? 45f : 0f;
             case SOCIALIZE: case PLAY: return r.socialNeed() > 60f ? 40f : 0f;
             case SEEK_FOOD: return r.hunger() > 40f ? 40f : 0f;
