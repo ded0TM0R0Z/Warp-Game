@@ -90,7 +90,13 @@ public final class WorldSaveData {
     }
     public static WorldSaveData fromJson(String json)throws JSONException{
         if(json==null||json.length()>262144)throw new JSONException("Save is empty or too large");
-        return new WorldSaveData(new JSONObject(json));
+        try{
+            return new WorldSaveData(new JSONObject(json));
+        }catch(IllegalArgumentException invalidValue){
+            // Normalize constructor validation failures so repository fallback
+            // treats semantically corrupt JSON like syntactically corrupt JSON.
+            throw new JSONException("Invalid save data: "+invalidValue.getMessage());
+        }
     }
     public void restoreMagic(MagicSystem magicSystem){
         if(magicSystem==null)throw new IllegalArgumentException("Magic system is required");
