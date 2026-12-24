@@ -42,7 +42,9 @@ public final class ResidentRpgProfile {
         else if (profession == ResidentProfile.Profession.HUNTER) dexterity += 2;
         else if (profession == ResidentProfile.Profession.CRAFTSMAN
                 || profession == ResidentProfile.Profession.BUILDER
-                || profession == ResidentProfile.Profession.WOODCUTTER) strength += 2;
+                || profession == ResidentProfile.Profession.WOODCUTTER
+                || profession == ResidentProfile.Profession.STONECUTTER
+                || profession == ResidentProfile.Profession.MINER) strength += 2;
         else if (profession == ResidentProfile.Profession.SCHOLAR) {
             intelligence += 2; wisdom += 2;
         } else if (profession == ResidentProfile.Profession.FARMER
