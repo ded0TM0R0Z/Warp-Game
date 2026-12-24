@@ -75,10 +75,15 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private Mesh shoreMesh;
     private Mesh waterMesh;
     private Mesh grassMesh;
+    private Mesh trailMesh;
     private FloatBuffer batchVertices;
     private FloatBuffer batchColors;
     private int batchVertexCount;
-    private static final int MAX_BATCH_VERTICES = 950000;
+    private static final int MAX_BATCH_VERTICES = 250000;
+    private final ArrayList<StaticBatch> staticBatches = new ArrayList<>();
+    private boolean buildingStaticScene;
+    private boolean staticSceneDirty = true;
+    private final int[] treeVisualStage = new int[1500];
     private boolean legacyMapCoordinates;
 
     private int program;
@@ -115,7 +120,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private final int[] treeReservations = new int[1500];
     private final float[][] rockData = new float[800][3];
     private final float[][] hillData = new float[96][3];
-    private final float[][] groundPatchData = new float[150][4];
+    private final float[][] groundPatchData = new float[360][4];
     private final ResourceNode[] foodNodes = new ResourceNode[600];
     private final ResourceNode[] oreNodes = new ResourceNode[260];
     private final int[] foodReservations = new int[600];
@@ -125,6 +130,8 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private final boolean[] waterSpotValid = new boolean[180];
     private final int[] waterReservations = new int[180];
     private boolean obstacleGridDirty = false;
+    private int placedTreeCount;
+    private int placedRockCount;
 
     public WorldView(Context context) {
         super(context);
@@ -307,51 +314,117 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
 }
 
     private void createEnvironment() {
- Random r=new Random(44221L);
- for(int i=0;i<treeData.length;i++){
-  treeData[i][0]=0f;treeData[i][1]=0f;treeData[i][2]=0f;treeData[i][3]=0f;treeData[i][4]=0f;
-  if(i>=270)continue;
-  float x=0f,z=0f;boolean found=false;
-  for(int tries=0;tries<1800&&!found;tries++){
-   float px=r.nextFloat()*WorldMapLayout.PIXEL_WIDTH,py=r.nextFloat()*WorldMapLayout.PIXEL_HEIGHT;
-   x=WorldMapLayout.worldXFromPixel(px);z=WorldMapLayout.worldZFromPixel(py);
-   if(!WorldMapLayout.isForestWorld(x,z)||WorldMapLayout.isWaterWorld(x,z)||WorldMapLayout.isMountainWorld(x,z)||nearTree(x,z,3.8f))continue;
-   found=true;
-  }
-  if(!found)continue;
-  treeData[i][0]=x;treeData[i][1]=z;treeData[i][2]=0.92f+r.nextFloat()*0.55f;
-  treeData[i][3]=8f+r.nextFloat()*10f;treeData[i][4]=treeData[i][3];
- }
- String savedTrees=prefs.getString("treeAmounts","");
- if(!savedTrees.isEmpty()&&!legacyMapCoordinates){
-  String[] amounts=savedTrees.split(",");
-  for(int i=0;i<treeData.length&&i<amounts.length;i++){
-   if(treeData[i][3]<=0f)continue;
-   try{treeData[i][4]=Math.max(0f,Math.min(treeData[i][3],Float.parseFloat(amounts[i])));}
-   catch(NumberFormatException ignored){}
-  }
- }
- for(int i=0;i<rockData.length;i++){
-  rockData[i][0]=0f;rockData[i][1]=0f;rockData[i][2]=0f;
-  if(i>=160)continue;
-  float x=0f,z=0f;boolean found=false;
-  for(int tries=0;tries<1200&&!found;tries++){
-   float px=r.nextFloat()*WorldMapLayout.PIXEL_WIDTH,py=r.nextFloat()*WorldMapLayout.PIXEL_HEIGHT;
-   x=WorldMapLayout.worldXFromPixel(px);z=WorldMapLayout.worldZFromPixel(py);
-   if(!WorldMapLayout.isMountainWorld(x,z)||WorldMapLayout.isWaterWorld(x,z)||nearRock(x,z,i,3.2f))continue;
-   found=true;
-  }
-  if(found){rockData[i][0]=x;rockData[i][1]=z;rockData[i][2]=0.45f+r.nextFloat()*0.95f;}
- }
- for(float[] h:hillData){h[0]=0f;h[1]=0f;h[2]=0f;}
- for(float[] p:groundPatchData){p[0]=0f;p[1]=0f;p[2]=0f;p[3]=0f;}
-}
+        Random r = new Random(44221L);
+        placedTreeCount = 0;
+        placedRockCount = 0;
+        for (int i = 0; i < treeData.length; i++) {
+            treeData[i][0] = 0f;
+            treeData[i][1] = 0f;
+            treeData[i][2] = 0f;
+            treeData[i][3] = 0f;
+            treeData[i][4] = 0f;
+            if (i >= 420) continue;
+            float x = 0f, z = 0f;
+            boolean found = false;
+            for (int tries = 0; tries < 2600 && !found; tries++) {
+                float px = r.nextFloat() * WorldMapLayout.PIXEL_WIDTH;
+                float py = r.nextFloat() * WorldMapLayout.PIXEL_HEIGHT;
+                x = WorldMapLayout.worldXFromPixel(px);
+                z = WorldMapLayout.worldZFromPixel(py);
+                if (!WorldMapLayout.isForestWorld(x, z) || WorldMapLayout.isWaterWorld(x, z)
+                    || WorldMapLayout.isMountainWorld(x, z) || nearTree(x, z, 2.75f)) continue;
+                found = true;
+            }
+            if (!found) continue;
+            treeData[i][0] = x;
+            treeData[i][1] = z;
+            treeData[i][2] = 0.94f + r.nextFloat() * 0.62f;
+            treeData[i][3] = 9f + r.nextFloat() * 11f;
+            treeData[i][4] = treeData[i][3];
+            placedTreeCount = i + 1;
+        }
 
-    private boolean nearTree(float x,float z,float distance) {
- float limit=distance*distance;
- for(float[] t:treeData){if(t[3]<=0f||t[4]<0.8f)continue;float dx=t[0]-x,dz=t[1]-z;if(dx*dx+dz*dz<limit)return true;}
- return false;
-}
+        String savedTrees = prefs.getString("treeAmounts", "");
+        if (!savedTrees.isEmpty() && !legacyMapCoordinates) {
+            String[] amounts = savedTrees.split(",");
+            for (int i = 0; i < treeData.length && i < amounts.length; i++) {
+                if (treeData[i][3] <= 0f) continue;
+                try { treeData[i][4] = Math.max(0f, Math.min(treeData[i][3], Float.parseFloat(amounts[i]))); }
+                catch (NumberFormatException ignored) { }
+            }
+        }
+
+        for (int i = 0; i < rockData.length; i++) {
+            rockData[i][0] = 0f;
+            rockData[i][1] = 0f;
+            rockData[i][2] = 0f;
+            if (i >= 260) continue;
+            float x = 0f, z = 0f;
+            boolean found = false;
+            for (int tries = 0; tries < 1800 && !found; tries++) {
+                float px = r.nextFloat() * WorldMapLayout.PIXEL_WIDTH;
+                float py = r.nextFloat() * WorldMapLayout.PIXEL_HEIGHT;
+                x = WorldMapLayout.worldXFromPixel(px);
+                z = WorldMapLayout.worldZFromPixel(py);
+                if (!WorldMapLayout.isMountainWorld(x, z) || WorldMapLayout.isWaterWorld(x, z)
+                    || nearRock(x, z, i, 2.8f)) continue;
+                found = true;
+            }
+            if (found) {
+                rockData[i][0] = x;
+                rockData[i][1] = z;
+                rockData[i][2] = 0.48f + r.nextFloat() * 1.12f;
+                placedRockCount = i + 1;
+            }
+        }
+
+        for (float[] h : hillData) { h[0] = 0f; h[1] = 0f; h[2] = 0f; }
+        for (float[] p : groundPatchData) { p[0] = 0f; p[1] = 0f; p[2] = 0f; p[3] = 0f; }
+
+        int patchCount = 0;
+        for (int attempts = 0; attempts < 11000 && patchCount < groundPatchData.length; attempts++) {
+            float px = r.nextFloat() * WorldMapLayout.PIXEL_WIDTH;
+            float py = r.nextFloat() * WorldMapLayout.PIXEL_HEIGHT;
+            float x = WorldMapLayout.worldXFromPixel(px);
+            float z = WorldMapLayout.worldZFromPixel(py);
+            if (!WorldMapLayout.withinWorld(x, z) || WorldMapLayout.isWaterWorld(x, z)) continue;
+            BiomeMap.Biome biome = WorldMapLayout.biomeAtWorld(x, z);
+            if (WorldMapLayout.isForestWorld(x, z) && nearTree(x, z, 1.35f)) continue;
+            if (nearRock(x, z, placedRockCount, 1.0f)) continue;
+
+            int type;
+            if (biome == BiomeMap.Biome.FOREST) {
+                int roll = r.nextInt(10);
+                type = roll < 5 ? 0 : roll < 8 ? 3 : 4;
+            } else if (biome == BiomeMap.Biome.MOUNTAINS) {
+                type = r.nextInt(4) == 0 ? 1 : 2;
+            } else if (biome == BiomeMap.Biome.SWAMP) {
+                int roll = r.nextInt(10);
+                type = roll < 4 ? 0 : roll < 8 ? 1 : 2;
+            } else if (biome == BiomeMap.Biome.RIVERBANK) {
+                type = r.nextBoolean() ? 1 : 2;
+            } else {
+                int roll = r.nextInt(10);
+                type = roll < 5 ? 1 : roll < 8 ? 0 : 2;
+            }
+            groundPatchData[patchCount][0] = x;
+            groundPatchData[patchCount][1] = z;
+            groundPatchData[patchCount][2] = 0.72f + r.nextFloat() * 0.72f;
+            groundPatchData[patchCount][3] = type;
+            patchCount++;
+        }
+    }
+
+    private boolean nearTree(float x, float z, float distance) {
+        float limit = distance * distance;
+        for (int i = 0; i < placedTreeCount; i++) {
+            float[] t = treeData[i];
+            if (t[3] <= 0f || t[4] < 0.8f) continue;
+            float dx = t[0] - x, dz = t[1] - z;
+            if (dx * dx + dz * dz < limit) return true;
+        }
+        return false;
+    }
 
     private void buildObstacleGrid() {
  for(int x=0;x<obstacleGrid.length;x++)for(int z=0;z<obstacleGrid[x].length;z++)obstacleGrid[x][z].clear();
@@ -363,11 +436,16 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         obstacleGrid[gridX(x)][gridZ(z)].add(new Obstacle(x, z, radius));
     }
 
-    private boolean nearRock(float x,float z,int count,float distance) {
- float limit=distance*distance;
- for(int i=0;i<count;i++){if(rockData[i][2]<=0f)continue;float dx=rockData[i][0]-x,dz=rockData[i][1]-z;if(dx*dx+dz*dz<limit)return true;}
- return false;
-}
+    private boolean nearRock(float x, float z, int count, float distance) {
+        float limit = distance * distance;
+        int end = Math.min(Math.min(count, rockData.length), placedRockCount);
+        for (int i = 0; i < end; i++) {
+            if (rockData[i][2] <= 0f) continue;
+            float dx = rockData[i][0] - x, dz = rockData[i][1] - z;
+            if (dx * dx + dz * dz < limit) return true;
+        }
+        return false;
+    }
 
     private boolean nearFood(float x,float z,int count,float distance) {
  float limit=distance*distance;
@@ -386,7 +464,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
  String savedFood=prefs.getString("foodNodes","");
  String[] foodAmounts=savedFood.isEmpty()?new String[0]:savedFood.split(",");
  for(int i=0;i<foodNodes.length;i++){
-  if(i>=100){foodNodes[i]=new ResourceNode(0f,0f,0f,0f);continue;}
+  if(i>=150){foodNodes[i]=new ResourceNode(0f,0f,0f,0f);continue;}
   float x=0f,z=0f;boolean found=false;
   for(int tries=0;tries<1000&&!found;tries++){
    float px=r.nextFloat()*WorldMapLayout.PIXEL_WIDTH,py=r.nextFloat()*WorldMapLayout.PIXEL_HEIGHT;
@@ -406,7 +484,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
  String savedOre=prefs.getString("oreNodes","");
  String[] oreAmounts=savedOre.isEmpty()?new String[0]:savedOre.split(",");
  for(int i=0;i<oreNodes.length;i++){
-  if(i>=48){oreNodes[i]=new ResourceNode(0f,0f,0f,0f);continue;}
+  if(i>=70){oreNodes[i]=new ResourceNode(0f,0f,0f,0f);continue;}
   float x=0f,z=0f;boolean found=false;
   for(int tries=0;tries<1200&&!found;tries++){
    float px=r.nextFloat()*WorldMapLayout.PIXEL_WIDTH,py=r.nextFloat()*WorldMapLayout.PIXEL_HEIGHT;
@@ -461,27 +539,35 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         float r, g, b;
         switch (biome) {
             case MOUNTAINS:
-                if (height > 22f) { r=0.69f; g=0.70f; b=0.67f; }
-                else if (height > 11f) { r=0.43f; g=0.44f; b=0.42f; }
-                else { r=0.39f; g=0.37f; b=0.31f; }
+                if (height > 22f) { r = 0.72f; g = 0.73f; b = 0.70f; }
+                else if (height > 11f) { r = 0.49f; g = 0.49f; b = 0.45f; }
+                else { r = 0.43f; g = 0.42f; b = 0.37f; }
                 break;
-            case FOREST: r=0.20f; g=0.34f; b=0.19f; break;
-            case SWAMP: r=0.25f; g=0.34f; b=0.23f; break;
-            case RIVERBANK: r=0.55f; g=0.48f; b=0.32f; break;
-            default: r=0.36f; g=0.49f; b=0.27f; break;
+            case FOREST: r = 0.29f; g = 0.43f; b = 0.27f; break;
+            case SWAMP: r = 0.32f; g = 0.42f; b = 0.31f; break;
+            case RIVERBANK: r = 0.67f; g = 0.59f; b = 0.42f; break;
+            default: r = 0.43f; g = 0.56f; b = 0.32f; break;
         }
-        float noise=(float)Math.sin(x*0.43f+z*0.31f)*(float)Math.sin(z*0.37f-x*0.21f);
-        float shade=0.97f+noise*0.055f-Math.max(0f,height)*0.003f;
-        float slopeX=WorldMapLayout.terrainHeight(x+2f,z)-WorldMapLayout.terrainHeight(x-2f,z);
-        float slopeZ=WorldMapLayout.terrainHeight(x,z+2f)-WorldMapLayout.terrainHeight(x,z-2f);
-        shade += -slopeX*0.022f+slopeZ*0.017f;
-        shade=Math.max(0.66f,Math.min(1.20f,shade));
-        if(biome==BiomeMap.Biome.MOUNTAINS&&height>22f){
-            float cap=Math.min(0.18f,(height-22f)*0.018f);
-            r=Math.min(1f,r+cap);g=Math.min(1f,g+cap);b=Math.min(1f,b+cap);
+        float broadNoise = (float)Math.sin(x * 0.14f + z * 0.11f)
+            * (float)Math.cos(z * 0.13f - x * 0.075f);
+        float fineNoise = (float)Math.sin(x * 0.39f - z * 0.27f);
+        float shade = 0.99f + broadNoise * 0.025f + fineNoise * 0.008f
+            - Math.max(0f, height) * 0.0014f;
+        float slopeX = WorldMapLayout.terrainHeight(x + 2f, z) - WorldMapLayout.terrainHeight(x - 2f, z);
+        float slopeZ = WorldMapLayout.terrainHeight(x, z + 2f) - WorldMapLayout.terrainHeight(x, z - 2f);
+        shade += -slopeX * 0.008f + slopeZ * 0.007f;
+        shade = Math.max(0.84f, Math.min(1.12f, shade));
+        if (biome == BiomeMap.Biome.MOUNTAINS && height > 22f) {
+            float cap = Math.min(0.16f, (height - 22f) * 0.016f);
+            r = Math.min(1f, r + cap);
+            g = Math.min(1f, g + cap);
+            b = Math.min(1f, b + cap);
         }
-        return new float[]{Math.max(0f,Math.min(1f,r*shade)),
-            Math.max(0f,Math.min(1f,g*shade)),Math.max(0f,Math.min(1f,b*shade)),1f};
+        return new float[] {
+            Math.max(0f, Math.min(1f, r * shade)),
+            Math.max(0f, Math.min(1f, g * shade)),
+            Math.max(0f, Math.min(1f, b * shade)), 1f
+        };
     }
 
     private void setTravelDecisionWindow(Agent a) {
@@ -961,6 +1047,9 @@ private int bestFoodNode(Agent a) {
                         treeData[a.targetTree][4] -= harvested;
                         a.wood = Math.min(20f, a.wood + harvested);
                         if (treeData[a.targetTree][4] < 0.8f) obstacleGridDirty = true;
+                        int stage = treeData[a.targetTree][4] / Math.max(1f, treeData[a.targetTree][3]) < 0.08f ? 2 :
+                            treeData[a.targetTree][4] / Math.max(1f, treeData[a.targetTree][3]) < 0.55f ? 1 : 0;
+                        if (treeVisualStage[a.targetTree] != stage) staticSceneDirty = true;
                         if (treeData[a.targetTree][4] >= 0.8f && a.wood < 16f) {
                             float towardX=treeData[a.targetTree][0]-a.x;
                             float towardZ=treeData[a.targetTree][1]-a.z;
@@ -1442,88 +1531,68 @@ private int bestFoodNode(Agent a) {
         ArrayList<Float> colors = new ArrayList<>();
         Random grassRandom = new Random(55319L);
         int clumps = 0;
-        for (int attempt = 0; attempt < 9000 && clumps < 440; attempt++) {
+        for (int attempt = 0; attempt < 12000 && clumps < 520; attempt++) {
             float px = grassRandom.nextFloat() * WorldMapLayout.PIXEL_WIDTH;
             float py = grassRandom.nextFloat() * WorldMapLayout.PIXEL_HEIGHT;
             float x = WorldMapLayout.worldXFromPixel(px);
             float z = WorldMapLayout.worldZFromPixel(py);
-            if (WorldMapLayout.biomeAtWorld(x, z) != BiomeMap.Biome.PLAINS) continue;
-            if (WorldMapLayout.isWaterWorld(x, z) ||
-                WorldMapLayout.isBerryFieldWorld(x, z) || nearTree(x, z, 2.5f)) continue;
+            BiomeMap.Biome biome = WorldMapLayout.biomeAtWorld(x, z);
+            if (biome != BiomeMap.Biome.PLAINS && biome != BiomeMap.Biome.RIVERBANK) continue;
+            if (WorldMapLayout.isWaterWorld(x, z) || WorldMapLayout.isBerryFieldWorld(x, z)
+                || nearTree(x, z, 2.2f)) continue;
             float base = terrainHeight(x, z);
-            for (int blade = 0; blade < 3; blade++) {
+            for (int blade = 0; blade < 2; blade++) {
                 float angle = grassRandom.nextFloat() * (float)(Math.PI * 2.0);
                 float dx = (float)Math.cos(angle), dz = (float)Math.sin(angle);
                 float sideX = -dz, sideZ = dx;
-                float width = 0.055f + grassRandom.nextFloat() * 0.055f;
-                float height = 0.22f + grassRandom.nextFloat() * 0.30f;
-                float lean = 0.06f + grassRandom.nextFloat() * 0.10f;
+                float width = 0.025f + grassRandom.nextFloat() * 0.025f;
+                float bladeHeight = 0.10f + grassRandom.nextFloat() * 0.11f;
+                float lean = 0.025f + grassRandom.nextFloat() * 0.045f;
                 float lx = x - sideX * width;
                 float lz = z - sideZ * width;
                 float rx = x + sideX * width;
                 float rz = z + sideZ * width;
-                float tipX = x + dx * lean + sideX * (grassRandom.nextFloat() - 0.5f) * width;
-                float tipZ = z + dz * lean + sideZ * (grassRandom.nextFloat() - 0.5f) * width;
-                int color = blade == 0 ? 0xff557d3d : blade == 1 ? 0xff739448 : 0xff8ca657;
+                float tipX = x + dx * lean;
+                float tipZ = z + dz * lean;
+                int color = blade == 0 ? 0xff688647 : 0xff7d9852;
                 addColoredVertex(vertices, colors, lx, base, lz, color);
                 addColoredVertex(vertices, colors, rx, base, rz, color);
-                addColoredVertex(vertices, colors, tipX, base + height, tipZ, color);
-                addColoredVertex(vertices, colors, tipX, base + height, tipZ, color);
+                addColoredVertex(vertices, colors, tipX, base + bladeHeight, tipZ, color);
+                addColoredVertex(vertices, colors, tipX, base + bladeHeight, tipZ, color);
                 addColoredVertex(vertices, colors, rx, base, rz, color);
                 addColoredVertex(vertices, colors, lx, base, lz, color);
-            }
-            if (clumps % 11 == 0) {
-                float flowerX = x + (grassRandom.nextFloat() - 0.5f) * 0.28f;
-                float flowerZ = z + (grassRandom.nextFloat() - 0.5f) * 0.28f;
-                int flower = clumps % 22 == 0 ? 0xffe6d18b : 0xffd5a5bd;
-                addColoredVertex(vertices, colors, flowerX-0.045f, base+0.12f, flowerZ, flower);
-                addColoredVertex(vertices, colors, flowerX+0.045f, base+0.12f, flowerZ, flower);
-                addColoredVertex(vertices, colors, flowerX, base+0.20f, flowerZ+0.015f, flower);
-                addColoredVertex(vertices, colors, flowerX, base+0.20f, flowerZ+0.015f, flower);
-                addColoredVertex(vertices, colors, flowerX+0.045f, base+0.12f, flowerZ, flower);
-                addColoredVertex(vertices, colors, flowerX-0.045f, base+0.12f, flowerZ, flower);
             }
             clumps++;
         }
         return buildColoredMesh(vertices, colors);
     }
 
-    private Mesh createShoreMesh() {
-        ArrayList<Float> vertices=new ArrayList<>(), colors=new ArrayList<>();
-        final float inner=4.15f, outer=6.35f;
-        for(float[][] line:WorldMapLayout.RIVER_LINES) {
-            ArrayList<float[]> points=smoothRiverLine(line);
-            for(int i=0;i<points.size()-1;i++) {
-                float[] p0=points.get(i),p1=points.get(i+1);
-                float dx=p1[0]-p0[0],dz=p1[1]-p0[1];
-                float len=Math.max(0.001f,(float)Math.sqrt(dx*dx+dz*dz));
-                float nx=-dz/len,nz=dx/len;
-                for(int side:new int[]{-1,1}) {
-                    float sign=side;
-                    float[] a={p0[0]+nx*inner*sign,-0.28f,p0[1]+nz*inner*sign};
-                    float[] b={p0[0]+nx*outer*sign,-0.16f,p0[1]+nz*outer*sign};
-                    float[] c={p1[0]+nx*outer*sign,-0.16f,p1[1]+nz*outer*sign};
-                    float[] d={p1[0]+nx*inner*sign,-0.28f,p1[1]+nz*inner*sign};
-                    addColoredQuad(vertices,colors,a,b,c,d,0xffbda875);
-                }
+    private Mesh createTrailMesh() {
+        ArrayList<Float> vertices = new ArrayList<>();
+        ArrayList<Float> colors = new ArrayList<>();
+        float[][][] paths = {
+            {{445f, 452f}, {456f, 445f}, {469f, 440f}, {483f, 439f}, {498f, 443f}, {512f, 450f}, {526f, 455f}},
+            {{472f, 443f}, {460f, 452f}, {449f, 464f}, {440f, 476f}, {430f, 488f}},
+            {{500f, 444f}, {511f, 434f}, {525f, 424f}, {539f, 414f}, {551f, 403f}}
+        };
+        for (float[][] path : paths) {
+            for (int i = 0; i < path.length - 1; i++) {
+                float x0 = WorldMapLayout.worldXFromPixel(path[i][0]);
+                float z0 = WorldMapLayout.worldZFromPixel(path[i][1]);
+                float x1 = WorldMapLayout.worldXFromPixel(path[i + 1][0]);
+                float z1 = WorldMapLayout.worldZFromPixel(path[i + 1][1]);
+                float dx = x1 - x0, dz = z1 - z0;
+                float len = Math.max(0.001f, (float)Math.sqrt(dx * dx + dz * dz));
+                float nx = -dz / len, nz = dx / len;
+                float half = 0.34f;
+                float[] a = {x0 + nx * half, terrainHeight(x0 + nx * half, z0 + nz * half) + 0.035f, z0 + nz * half};
+                float[] b = {x0 - nx * half, terrainHeight(x0 - nx * half, z0 - nz * half) + 0.035f, z0 - nz * half};
+                float[] c = {x1 - nx * half, terrainHeight(x1 - nx * half, z1 - nz * half) + 0.035f, z1 - nz * half};
+                float[] d = {x1 + nx * half, terrainHeight(x1 + nx * half, z1 + nz * half) + 0.035f, z1 + nz * half};
+                addColoredQuad(vertices, colors, a, b, c, d, (i % 3 == 0) ? 0xffa08b63 : 0xff9a845e);
             }
         }
-        for(float[] lake:WorldMapLayout.LAKES) {
-            float cx=WorldMapLayout.worldXFromPixel(lake[0]);
-            float cz=WorldMapLayout.worldZFromPixel(lake[1]);
-            float rx=lake[2]*0.5f,rz=lake[3]*0.5f;
-            for(int i=0;i<48;i++) {
-                double a0=Math.PI*2.0*i/48.0,a1=Math.PI*2.0*(i+1)/48.0;
-                float w0=1f+0.035f*(float)Math.sin(i*2.7f);
-                float w1=1f+0.035f*(float)Math.sin((i+1)*2.7f);
-                float[] p0={cx+(float)Math.cos(a0)*(rx-0.8f)*w0,-0.20f,cz+(float)Math.sin(a0)*(rz-0.8f)*w0};
-                float[] p1={cx+(float)Math.cos(a1)*(rx-0.8f)*w1,-0.20f,cz+(float)Math.sin(a1)*(rz-0.8f)*w1};
-                float[] o0={cx+(float)Math.cos(a0)*(rx+2.6f)*w0,-0.12f,cz+(float)Math.sin(a0)*(rz+2.6f)*w0};
-                float[] o1={cx+(float)Math.cos(a1)*(rx+2.6f)*w1,-0.12f,cz+(float)Math.sin(a1)*(rz+2.6f)*w1};
-                addColoredQuad(vertices,colors,p0,o0,o1,p1,0xffbda875);
-            }
-        }
-        return buildColoredMesh(vertices,colors);
+        return buildColoredMesh(vertices, colors);
     }
 
     private Mesh createWaterMesh() {
@@ -1567,21 +1636,118 @@ private int bestFoodNode(Agent a) {
         batchVertexCount=0;
     }
 
+    private void uploadStaticChunk() {
+        if (batchVertexCount <= 0 || batchVertices == null || batchColors == null) return;
+        int[] buffers = new int[2];
+        GLES20.glGenBuffers(2, buffers, 0);
+        if (buffers[0] == 0 || buffers[1] == 0) {
+            if (buffers[0] != 0) GLES20.glDeleteBuffers(1, buffers, 0);
+            if (buffers[1] != 0) GLES20.glDeleteBuffers(1, new int[] {buffers[1]}, 0);
+            batchVertices.clear();
+            batchColors.clear();
+            batchVertexCount = 0;
+            return;
+        }
+
+        batchVertices.position(0);
+        batchColors.position(0);
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, buffers[0]);
+        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, batchVertexCount * 3 * 4,
+            batchVertices, GLES20.GL_STATIC_DRAW);
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, buffers[1]);
+        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, batchVertexCount * 4 * 4,
+            batchColors, GLES20.GL_STATIC_DRAW);
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
+        staticBatches.add(new StaticBatch(buffers[0], buffers[1], batchVertexCount));
+        batchVertices.clear();
+        batchColors.clear();
+        batchVertexCount = 0;
+    }
+
+    private void drawStaticScene() {
+        if (staticBatches.isEmpty() || program == 0) return;
+        GLES20.glUseProgram(program);
+        GLES20.glUniformMatrix4fv(matrixLocation, 1, false, viewProjection, 0);
+        GLES20.glUniform1f(vertexColorFlagLocation, 1f);
+        GLES20.glEnableVertexAttribArray(positionLocation);
+        GLES20.glEnableVertexAttribArray(colorAttributeLocation);
+        for (StaticBatch batch : staticBatches) {
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, batch.vertexBuffer);
+            GLES20.glVertexAttribPointer(positionLocation, 3, GLES20.GL_FLOAT, false, 0, 0);
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, batch.colorBuffer);
+            GLES20.glVertexAttribPointer(colorAttributeLocation, 4, GLES20.GL_FLOAT, false, 0, 0);
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, batch.vertexCount);
+        }
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
+        GLES20.glDisableVertexAttribArray(positionLocation);
+        GLES20.glDisableVertexAttribArray(colorAttributeLocation);
+    }
+
+    private void uploadStaticChunk() {
+        if (batchVertexCount <= 0 || batchVertices == null || batchColors == null) return;
+        int[] buffers = new int[2];
+        GLES20.glGenBuffers(2, buffers, 0);
+        if (buffers[0] == 0 || buffers[1] == 0) {
+            GLES20.glDeleteBuffers(2, buffers, 0);
+            batchVertices.clear();
+            batchColors.clear();
+            batchVertexCount = 0;
+            return;
+        }
+        batchVertices.position(0);
+        batchColors.position(0);
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, buffers[0]);
+        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, batchVertexCount * 3 * 4, batchVertices, GLES20.GL_STATIC_DRAW);
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, buffers[1]);
+        GLES20.glBufferData(GLES20.GL_ARRAY_BUFFER, batchVertexCount * 4 * 4, batchColors, GLES20.GL_STATIC_DRAW);
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
+        staticBatches.add(new StaticBatch(buffers[0], buffers[1], batchVertexCount));
+        batchVertices.clear();
+        batchColors.clear();
+        batchVertexCount = 0;
+    }
+
+    private void drawStaticScene() {
+        if (staticBatches.isEmpty() || program == 0) return;
+        GLES20.glUseProgram(program);
+        GLES20.glUniformMatrix4fv(matrixLocation, 1, false, viewProjection, 0);
+        GLES20.glUniform1f(vertexColorFlagLocation, 1f);
+        GLES20.glEnableVertexAttribArray(positionLocation);
+        GLES20.glEnableVertexAttribArray(colorAttributeLocation);
+        for (StaticBatch batch : staticBatches) {
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, batch.vertexBuffer);
+            GLES20.glVertexAttribPointer(positionLocation, 3, GLES20.GL_FLOAT, false, 0, 0);
+            GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, batch.colorBuffer);
+            GLES20.glVertexAttribPointer(colorAttributeLocation, 4, GLES20.GL_FLOAT, false, 0, 0);
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, batch.vertexCount);
+        }
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
+        GLES20.glDisableVertexAttribArray(positionLocation);
+        GLES20.glDisableVertexAttribArray(colorAttributeLocation);
+    }
+
     private void flushBatch() {
-        if(batchVertices==null||batchVertexCount==0||program==0)return;
+        if (batchVertices == null || batchVertexCount == 0 || program == 0) return;
+        if (buildingStaticScene) {
+            uploadStaticChunk();
+            return;
+        }
         batchVertices.position(0);
         batchColors.position(0);
         GLES20.glUseProgram(program);
-        GLES20.glUniformMatrix4fv(matrixLocation,1,false,viewProjection,0);
-        GLES20.glUniform1f(vertexColorFlagLocation,1f);
+        GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
+        GLES20.glUniformMatrix4fv(matrixLocation, 1, false, viewProjection, 0);
+        GLES20.glUniform1f(vertexColorFlagLocation, 1f);
         GLES20.glEnableVertexAttribArray(positionLocation);
-        GLES20.glVertexAttribPointer(positionLocation,3,GLES20.GL_FLOAT,false,12,batchVertices);
+        GLES20.glVertexAttribPointer(positionLocation, 3, GLES20.GL_FLOAT, false, 12, batchVertices);
         GLES20.glEnableVertexAttribArray(colorAttributeLocation);
-        GLES20.glVertexAttribPointer(colorAttributeLocation,4,GLES20.GL_FLOAT,false,16,batchColors);
-        GLES20.glDrawArrays(GLES20.GL_TRIANGLES,0,batchVertexCount);
+        GLES20.glVertexAttribPointer(colorAttributeLocation, 4, GLES20.GL_FLOAT, false, 16, batchColors);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, batchVertexCount);
         GLES20.glDisableVertexAttribArray(positionLocation);
         GLES20.glDisableVertexAttribArray(colorAttributeLocation);
-        batchVertices.clear();batchColors.clear();batchVertexCount=0;
+        batchVertices.clear();
+        batchColors.clear();
+        batchVertexCount = 0;
     }
 
     private void queueDraw(Mesh mesh,int color,float x,float y,float z,
@@ -1629,15 +1795,21 @@ private int bestFoodNode(Agent a) {
         cone = createCone(12);
         cylinder = createCylinder(10);
         ring = createRing(28);
-        ground = createGround(MAP_HALF_X, MAP_HALF_Z, 144);
+        ground = createGround(MAP_HALF_X, MAP_HALF_Z, 176);
         grassMesh = createGrassMesh();
         shoreMesh = createShoreMesh();
         waterMesh = createWaterMesh();
+        trailMesh = createTrailMesh();
+        trailMesh = createTrailMesh();
         batchVertices = ByteBuffer.allocateDirect(MAX_BATCH_VERTICES * 3 * 4)
             .order(ByteOrder.nativeOrder()).asFloatBuffer();
         batchColors = ByteBuffer.allocateDirect(MAX_BATCH_VERTICES * 4 * 4)
             .order(ByteOrder.nativeOrder()).asFloatBuffer();
         batchVertexCount = 0;
+        staticBatches.clear();
+        for (int i = 0; i < treeVisualStage.length; i++) treeVisualStage[i] = -1;
+        staticSceneDirty = true;
+        buildStaticScene();
         lastFrameNs = System.nanoTime();
     }
 
@@ -1683,127 +1855,226 @@ private int bestFoodNode(Agent a) {
         return dx * dx + dz * dz <= range * range;
     }
 
-    private void drawWorld() {
+    private void buildStaticScene() {
+        if (batchVertices == null || batchColors == null || program == 0) return;
+        if (!staticBatches.isEmpty()) {
+            int[] oldBuffers = new int[staticBatches.size() * 2];
+            int p = 0;
+            for (StaticBatch batch : staticBatches) {
+                oldBuffers[p++] = batch.vertexBuffer;
+                oldBuffers[p++] = batch.colorBuffer;
+            }
+            GLES20.glDeleteBuffers(oldBuffers.length, oldBuffers, 0);
+            staticBatches.clear();
+        }
+
+        buildingStaticScene = true;
         beginBatch();
-        draw(ground,0xffffffff,0f,0f,0f,1f,1f,1f,0f);
-        draw(grassMesh,0xffffffff,0f,0f,0f,1f,1f,1f,0f);
-        draw(shoreMesh,0xffffffff,0f,0f,0f,1f,1f,1f,0f);
-        draw(waterMesh,0xffffffff,0f,0f,0f,1f,1f,1f,0f);
+        try {
+            draw(ground, 0xffffffff, 0f, 0f, 0f, 1f, 1f, 1f, 0f);
+            draw(grassMesh, 0xffffffff, 0f, 0f, 0f, 1f, 1f, 1f, 0f);
+            draw(shoreMesh, 0xffffffff, 0f, 0f, 0f, 1f, 1f, 1f, 0f);
+            draw(waterMesh, 0xffffffff, 0f, 0f, 0f, 1f, 1f, 1f, 0f);
+            draw(trailMesh, 0xffffffff, 0f, 0f, 0f, 1f, 1f, 1f, 0f);
 
-        // Independent, layered tree silhouettes make the forest read as a 3D canopy.
-        for(int i=0;i<treeData.length;i++) {
-            float[] tree=treeData[i];
-            if(tree[3]<=0f)continue;
-            float x=tree[0],z=tree[1];
-            if(!nearCamera(x,z))continue;
-            float size=tree[2],base=terrainHeight(x,z);
-            float health=Math.max(0f,Math.min(1f,tree[4]/Math.max(1f,tree[3])));
-            if(health<0.08f) {
-                draw(cylinder,0xff60432d,x,base,z,0.19f*size,0.48f*size,0.19f*size,i*13f);
-                continue;
+            for (int i = 0; i < treeData.length; i++) {
+                float[] tree = treeData[i];
+                if (tree[3] <= 0f) { treeVisualStage[i] = -1; continue; }
+                float x = tree[0], z = tree[1], size = tree[2], base = terrainHeight(x, z);
+                float health = Math.max(0f, Math.min(1f, tree[4] / Math.max(1f, tree[3])));
+                int stage = health < 0.08f ? 2 : health < 0.55f ? 1 : 0;
+                treeVisualStage[i] = stage;
+                if (stage == 2) {
+                    draw(cylinder, 0xff60432d, x, base, z, 0.19f * size, 0.48f * size, 0.19f * size, i * 13f);
+                    continue;
+                }
+                float crown = stage == 1 ? 0.86f : 1f;
+                draw(cylinder, 0xff62452e, x, base, z, 0.115f * size, 1.55f * size, 0.115f * size, i * 11f);
+                if (i % 3 == 0) {
+                    draw(cone, 0xff214b35, x, base + 0.72f * size, z,
+                        0.92f * size * crown, 2.10f * size * crown, 0.92f * size * crown, i * 7f);
+                    draw(cone, 0xff2d6542, x, base + 1.56f * size, z,
+                        0.70f * size * crown, 1.86f * size * crown, 0.70f * size * crown, i * 9f);
+                    draw(cone, 0xff3d7a4c, x, base + 2.38f * size, z,
+                        0.48f * size * crown, 1.42f * size * crown, 0.48f * size * crown, i * 5f);
+                } else {
+                    int lower = (i % 3 == 1) ? 0xff2d633d : 0xff356f43;
+                    int upper = (i % 3 == 1) ? 0xff417f4a : 0xff4c8a50;
+                    draw(sphere, lower, x, base + 2.18f * size, z,
+                        0.78f * size * crown, 0.88f * size * crown, 0.74f * size * crown, 0f);
+                    draw(sphere, upper, x - 0.48f * size, base + 1.92f * size, z + 0.12f * size,
+                        0.60f * size * crown, 0.70f * size * crown, 0.62f * size * crown, 0f);
+                    draw(sphere, lower, x + 0.45f * size, base + 2.02f * size, z - 0.12f * size,
+                        0.62f * size * crown, 0.72f * size * crown, 0.63f * size * crown, 0f);
+                    draw(sphere, upper, x + 0.04f * size, base + 2.72f * size, z + 0.02f * size,
+                        0.52f * size * crown, 0.62f * size * crown, 0.52f * size * crown, 0f);
+                }
             }
-            float crown=0.72f+health*0.28f;
-            float treeDx=x-cameraX, treeDz=z-cameraZ;
-            float treeLod=Math.max(42f,cameraDistance*0.42f);
-            if(treeDx*treeDx+treeDz*treeDz>treeLod*treeLod) {
-                draw(cylinder,0xff62452e,x,base,z,0.12f*size,1.45f*size,0.12f*size,i*11f);
-                draw(cone,0xff2b5b3c,x,base+0.65f*size,z,
-                    0.86f*size*crown,2.45f*size*crown,0.86f*size*crown,i*7f);
-                continue;
+
+            // Marsh reeds, exposed stone, and rocky peaks complete the natural skyline.
+            for (int patch = 0; patch < WorldMapLayout.SWAMP_PATCHES.length; patch++) {
+                float[] wet = WorldMapLayout.SWAMP_PATCHES[patch];
+                for (int i = 0; i < 24; i++) {
+                    float px = wet[0] + (float)Math.sin((i + 1) * 12.37f) * wet[2] * 0.72f;
+                    float py = wet[1] + (float)Math.cos((i + 3) * 7.91f) * wet[3] * 0.72f;
+                    float x = WorldMapLayout.worldXFromPixel(px);
+                    float z = WorldMapLayout.worldZFromPixel(py);
+                    if (WorldMapLayout.isWaterWorld(x, z)) continue;
+                    float base = terrainHeight(x, z), h = 0.50f + (i % 4) * 0.13f;
+                    draw(cylinder, 0xff625d37, x, base, z, 0.035f, h, 0.035f, i * 17f);
+                    draw(cone, 0xff78864b, x, base + h * 0.72f, z, 0.075f, 0.22f, 0.075f, i * 21f);
+                }
             }
-            draw(cylinder,0xff62452e,x,base,z,0.115f*size,1.55f*size,0.115f*size,i*11f);
-            if(i%3==0) {
-                draw(cone,0xff214b35,x,base+0.72f*size,z,0.92f*size*crown,2.10f*size*crown,0.92f*size*crown,i*7f);
-                draw(cone,0xff2d6542,x,base+1.56f*size,z,0.70f*size*crown,1.86f*size*crown,0.70f*size*crown,i*9f);
-                draw(cone,0xff3d7a4c,x,base+2.38f*size,z,0.48f*size*crown,1.42f*size*crown,0.48f*size*crown,i*5f);
-            } else {
-                int lower=(i%3==1)?0xff2d633d:0xff356f43;
-                int upper=(i%3==1)?0xff417f4a:0xff4c8a50;
-                draw(sphere,lower,x,base+2.18f*size,z,0.78f*size*crown,0.88f*size*crown,0.74f*size*crown,0f);
-                draw(sphere,upper,x-0.48f*size,base+1.92f*size,z+0.12f*size,
-                    0.60f*size*crown,0.70f*size*crown,0.62f*size*crown,0f);
-                draw(sphere,lower,x+0.45f*size,base+2.02f*size,z-0.12f*size,
-                    0.62f*size*crown,0.72f*size*crown,0.63f*size*crown,0f);
-                draw(sphere,upper,x+0.04f*size,base+2.72f*size,z+0.02f*size,
-                    0.52f*size*crown,0.62f*size*crown,0.52f*size*crown,0f);
+            for (int i = 0; i < rockData.length; i++) {
+                float[] rock = rockData[i];
+                if (rock[2] <= 0f) continue;
+                float x = rock[0], z = rock[1], size = rock[2], base = terrainHeight(x, z);
+                int stone = (i % 3 == 0) ? 0xff777b78 : (i % 3 == 1) ? 0xff88877e : 0xff686d6b;
+                draw(sphere, stone, x, base + 0.16f * size, z,
+                    0.52f * size, 0.34f * size, 0.46f * size, (x - z) * 3f);
+                if (i % 3 == 0) {
+                    draw(sphere, 0xff96958b, x + 0.40f * size, base + 0.12f * size, z + 0.22f * size,
+                        0.30f * size, 0.22f * size, 0.28f * size, (z + x) * 2f);
+                }
             }
-        }
 
-        // Reeds and low wetland plants give swamps a separate silhouette.
-        for(int patch=0;patch<WorldMapLayout.SWAMP_PATCHES.length;patch++) {
-            float[] wet=WorldMapLayout.SWAMP_PATCHES[patch];
-            for(int i=0;i<16;i++) {
-                float px=wet[0]+(float)Math.sin((i+1)*12.37f)*wet[2]*0.72f;
-                float py=wet[1]+(float)Math.cos((i+3)*7.91f)*wet[3]*0.72f;
-                float x=WorldMapLayout.worldXFromPixel(px),z=WorldMapLayout.worldZFromPixel(py);
-                if(WorldMapLayout.isWaterWorld(x,z)||!nearCamera(x,z))continue;
-                float base=terrainHeight(x,z),h=0.45f+(i%4)*0.12f;
-                draw(cylinder,0xff625d37,x,base,z,0.035f,h,0.035f,i*17f);
-                draw(cone,0xff78864b,x,base+h*0.72f,z,0.075f,0.22f,0.075f,i*21f);
+            for (int i = 0; i < groundPatchData.length; i++) drawGroundPatch(i);
+            drawLandmarks();
+            flushBatch();
+        } finally {
+            buildingStaticScene = false;
+        }
+        staticSceneDirty = false;
+    }
+
+    private void drawGroundPatch(int index) {
+        float[] patch = groundPatchData[index];
+        if (patch[2] <= 0f) return;
+        float x = patch[0], z = patch[1], size = patch[2], base = terrainHeight(x, z);
+        int type = (int)patch[3];
+        if (type == 0) {
+            int dark = 0xff315f3b, light = 0xff467d45;
+            draw(sphere, dark, x, base + 0.19f * size, z, 0.34f * size, 0.23f * size, 0.30f * size, 0f);
+            draw(sphere, light, x - 0.24f * size, base + 0.22f * size, z + 0.07f * size,
+                0.25f * size, 0.20f * size, 0.23f * size, 0f);
+            draw(sphere, dark, x + 0.22f * size, base + 0.18f * size, z - 0.08f * size,
+                0.24f * size, 0.18f * size, 0.22f * size, 0f);
+        } else if (type == 1) {
+            for (int i = 0; i < 4; i++) {
+                float ox = ((i % 2) - 0.5f) * 0.30f * size;
+                float oz = ((i / 2) - 0.5f) * 0.26f * size;
+                float h = 0.15f + (i % 3) * 0.035f;
+                int color = (i % 3 == 0) ? 0xffe6d59a : (i % 3 == 1) ? 0xffd5a5bd : 0xfff0e2c0;
+                draw(cylinder, 0xff648044, x + ox, base, z + oz, 0.012f * size, h, 0.012f * size, i * 31f);
+                draw(sphere, color, x + ox, base + h, z + oz, 0.052f * size, 0.044f * size, 0.052f * size, 0f);
             }
+        } else if (type == 2) {
+            draw(sphere, 0xff77796f, x, base + 0.11f * size, z, 0.35f * size, 0.17f * size, 0.30f * size, index * 17f);
+            draw(sphere, 0xff8d8d80, x + 0.27f * size, base + 0.08f * size, z + 0.13f * size,
+                0.23f * size, 0.13f * size, 0.20f * size, index * 11f);
+        } else if (type == 3) {
+            float angle = index * 23f;
+            draw(cube, 0xff715333, x, base + 0.09f * size, z, 0.90f * size, 0.12f * size, 0.16f * size, angle);
+            draw(cube, 0xff80603a, x - 0.24f * size, base + 0.08f * size, z + 0.10f * size,
+                0.35f * size, 0.08f * size, 0.10f * size, angle + 31f);
+        } else {
+            draw(cylinder, 0xff62452e, x, base, z, 0.055f * size, 0.44f * size, 0.055f * size, index * 19f);
+            draw(cone, 0xff376d43, x, base + 0.23f * size, z, 0.27f * size, 0.70f * size, 0.27f * size, index * 13f);
+            draw(cone, 0xff4c8550, x, base + 0.53f * size, z, 0.19f * size, 0.50f * size, 0.19f * size, index * 7f);
+        }
+    }
+
+    private void drawLandmarks() {
+        float campX = WorldMapLayout.worldXFromPixel(480f);
+        float campZ = WorldMapLayout.worldZFromPixel(450f);
+        float campBase = terrainHeight(campX, campZ);
+        draw(sphere, 0xff6b5439, campX, campBase + 0.045f, campZ, 1.25f, 0.04f, 0.95f, 0f);
+        for (int i = 0; i < 3; i++) {
+            float angle = i * 2.094f;
+            float x = campX + (float)Math.cos(angle) * 2.7f;
+            float z = campZ + (float)Math.sin(angle) * 2.2f;
+            float base = terrainHeight(x, z);
+            draw(cone, i == 1 ? 0xffa99a78 : 0xff927e5d, x, base, z, 0.52f, 0.90f, 0.52f, i * 25f);
+            draw(cylinder, 0xff72502f, x + 0.62f, base, z + 0.24f, 0.045f, 0.33f, 0.045f, i * 41f);
+        }
+        draw(cube, 0xff63452e, campX - 0.5f, campBase + 0.10f, campZ - 0.65f,
+            0.92f, 0.10f, 0.14f, 18f);
+        draw(cube, 0xff765233, campX - 0.48f, campBase + 0.18f, campZ - 0.65f,
+            0.74f, 0.08f, 0.11f, -12f);
+        draw(cone, 0xffe18a3d, campX, campBase + 0.16f, campZ + 0.15f, 0.20f, 0.52f, 0.20f, 0f);
+        draw(sphere, 0xffffbf63, campX, campBase + 0.26f, campZ + 0.15f,
+            0.10f, 0.13f, 0.10f, 0f);
+
+        drawStoneCircle(WorldMapLayout.worldXFromPixel(275f), WorldMapLayout.worldZFromPixel(340f), 3.8f, 7);
+        drawStoneCircle(WorldMapLayout.worldXFromPixel(765f), WorldMapLayout.worldZFromPixel(320f), 3.2f, 6);
+    }
+
+    private void drawStoneCircle(float x, float z, float radius, int count) {
+        for (int i = 0; i < count; i++) {
+            float angle = (float)(Math.PI * 2.0 * i / count);
+            float px = x + (float)Math.cos(angle) * radius;
+            float pz = z + (float)Math.sin(angle) * radius;
+            float base = terrainHeight(px, pz);
+            float h = 0.55f + (i % 3) * 0.18f;
+            draw(cube, 0xff77786f, px, base + h * 0.5f, pz,
+                0.24f + (i % 2) * 0.08f, h, 0.22f, angle * 57.3f);
+            draw(sphere, 0xff929184, px + 0.02f, base + h + 0.04f, pz,
+                0.10f, 0.08f, 0.10f, 0f);
+        }
+    }
+
+    private void drawWorld() {
+        if (staticSceneDirty) buildStaticScene();
+        drawStaticScene();
+        beginBatch();
+
+        for (int i = 0; i < foodNodes.length; i++) {
+            ResourceNode node = foodNodes[i];
+            if (node == null || node.maxAmount <= 0f || node.amount < 0.3f
+                || !nearCamera(node.x, node.z)) continue;
+            float base = terrainHeight(node.x, node.z);
+            float fullness = node.amount / node.maxAmount;
+            draw(sphere, 0xff315f3b, node.x, base + 0.23f, node.z, 0.55f, 0.32f, 0.48f, 0f);
+            draw(sphere, 0xff477d42, node.x - 0.23f, base + 0.28f, node.z + 0.08f,
+                0.31f, 0.23f, 0.29f, 0f);
+            draw(sphere, 0xffa64059, node.x + 0.18f, base + 0.35f + fullness * 0.04f,
+                node.z - 0.12f, 0.10f, 0.11f, 0.10f, 0f);
+        }
+        for (int i = 0; i < oreNodes.length; i++) {
+            ResourceNode node = oreNodes[i];
+            if (node == null || node.maxAmount <= 0f || node.amount < 0.3f
+                || !nearCamera(node.x, node.z)) continue;
+            float base = terrainHeight(node.x, node.z);
+            draw(cone, 0xff687c80, node.x, base, node.z, 0.52f, 0.72f, 0.48f, i * 17f);
+            draw(cone, 0xffa0b7bc, node.x + 0.28f, base, node.z + 0.08f,
+                0.28f, 0.50f, 0.25f, i * 23f);
         }
 
-        // Mountain scree and boulders sit on the sloped rock faces.
-        for(int i=0;i<rockData.length;i++) {
-            float[] rock=rockData[i];
-            if(rock[2]<=0f)continue;
-            float x=rock[0],z=rock[1];
-            if(!nearCamera(x,z))continue;
-            float size=rock[2],base=terrainHeight(x,z);
-            int stone=(i%3==0)?0xff777b78:(i%3==1)?0xff88877e:0xff686d6b;
-            draw(sphere,stone,x,base+0.16f*size,z,0.52f*size,0.34f*size,0.46f*size,(x-z)*3f);
-            if(i%4==0)draw(sphere,0xff96958b,x+0.40f*size,base+0.12f*size,z+0.22f*size,
-                0.30f*size,0.22f*size,0.28f*size,(z+x)*2f);
-        }
-
-        for(int i=0;i<12;i++) {
-            float x=WorldMapLayout.worldXFromPixel(824f+(i%4)*42f);
-            float z=WorldMapLayout.worldZFromPixel(54f+(i/4)*47f);
-            float base=terrainHeight(x,z);
-            draw(cone,0xff657b83,x,base,z,0.38f,0.90f,0.35f,i*19f);
-            draw(cone,0xffa4c2c8,x+0.27f,base,z+0.12f,0.20f,0.64f,0.19f,i*-13f);
-        }
-
-        for(int i=0;i<foodNodes.length;i++) {
-            ResourceNode node=foodNodes[i];
-            if(node==null||node.maxAmount<=0f||node.amount<0.3f||!nearCamera(node.x,node.z))continue;
-            float base=terrainHeight(node.x,node.z);
-            float fullness=node.amount/node.maxAmount;
-            draw(sphere,0xff315f3b,node.x,base+0.23f,node.z,0.55f,0.32f,0.48f,0f);
-            draw(sphere,0xff477d42,node.x-0.23f,base+0.28f,node.z+0.08f,0.31f,0.23f,0.29f,0f);
-            draw(sphere,0xffa64059,node.x+0.18f,base+0.35f+fullness*0.04f,node.z-0.12f,0.10f,0.11f,0.10f,0f);
-        }
-        for(int i=0;i<oreNodes.length;i++) {
-            ResourceNode node=oreNodes[i];
-            if(node==null||node.maxAmount<=0f||node.amount<0.3f||!nearCamera(node.x,node.z))continue;
-            float base=terrainHeight(node.x,node.z);
-            draw(cone,0xff687c80,node.x,base,node.z,0.52f,0.72f,0.48f,i*17f);
-            draw(cone,0xffa0b7bc,node.x+0.28f,base,node.z+0.08f,0.28f,0.50f,0.25f,i*23f);
-        }
-
-        float lodDistance=Math.max(14f,cameraDistance*0.10f);
-        float lodDistance2=lodDistance*lodDistance;
-        for(Agent a:agents) {
-            if(!nearCamera(a.x,a.z))continue;
-            float dx=a.x-cameraX,dz=a.z-cameraZ;
-            if(a.id!=selected&&dx*dx+dz*dz>lodDistance2)drawSimpleAgent(a);
-            else drawAgent(a);
-            if("Рубит дерево".equals(a.state)&&a.targetTree>=0&&a.targetTree<treeData.length) {
-                float pulse=Math.abs((float)Math.sin(a.animation*2.4f));
-                float x=treeData[a.targetTree][0]-0.18f+pulse*0.24f,z=treeData[a.targetTree][1]+0.16f;
-                float y=terrainHeight(x,z)+0.55f+pulse*0.18f;
-                draw(sphere,0xffc28b4d,x,y,z,0.07f,0.045f,0.07f,a.animation*34f);
-                draw(sphere,0xffa66d3f,x+0.18f,y+0.12f,z-0.12f,0.055f,0.035f,0.055f,-a.animation*27f);
-            } else if("Добывает руду".equals(a.state)&&a.targetNode>=0&&a.targetNode<oreNodes.length&&oreNodes[a.targetNode]!=null) {
-                float pulse=Math.abs((float)Math.sin(a.animation*2.1f));
-                ResourceNode node=oreNodes[a.targetNode];
-                draw(sphere,0xffaeb9bd,node.x+pulse*0.32f,terrainHeight(node.x,node.z)+0.45f,
-                    node.z+0.18f,0.065f,0.055f,0.065f,a.animation*43f);
-            } else if("Собирает".equals(a.state)&&a.targetNode>=0&&a.targetNode<foodNodes.length&&foodNodes[a.targetNode]!=null) {
-                ResourceNode node=foodNodes[a.targetNode];
-                float pulse=Math.abs((float)Math.sin(a.animation*2.7f));
-                draw(sphere,0xffb64458,node.x+0.26f,terrainHeight(node.x,node.z)+0.55f+pulse*0.12f,
-                    node.z-0.12f,0.065f,0.065f,0.065f,a.animation*26f);
+        for (Agent a : agents) {
+            if (!nearCamera(a.x, a.z)) continue;
+            drawAgent(a);
+            if ("Рубит дерево".equals(a.state) && a.targetTree >= 0 && a.targetTree < treeData.length) {
+                float pulse = Math.abs((float)Math.sin(a.animation * 2.4f));
+                float x = treeData[a.targetTree][0] - 0.18f + pulse * 0.24f;
+                float z = treeData[a.targetTree][1] + 0.16f;
+                float y = terrainHeight(x, z) + 0.55f + pulse * 0.18f;
+                draw(sphere, 0xffc28b4d, x, y, z, 0.07f, 0.045f, 0.07f, a.animation * 34f);
+                draw(sphere, 0xffa66d3f, x + 0.18f, y + 0.12f, z - 0.12f,
+                    0.055f, 0.035f, 0.055f, -a.animation * 27f);
+            } else if ("Добывает руду".equals(a.state) && a.targetNode >= 0
+                && a.targetNode < oreNodes.length && oreNodes[a.targetNode] != null) {
+                float pulse = Math.abs((float)Math.sin(a.animation * 2.1f));
+                ResourceNode node = oreNodes[a.targetNode];
+                draw(sphere, 0xffaeb9bd, node.x + pulse * 0.32f,
+                    terrainHeight(node.x, node.z) + 0.45f, node.z + 0.18f,
+                    0.065f, 0.055f, 0.065f, a.animation * 43f);
+            } else if ("Собирает".equals(a.state) && a.targetNode >= 0
+                && a.targetNode < foodNodes.length && foodNodes[a.targetNode] != null) {
+                ResourceNode node = foodNodes[a.targetNode];
+                float pulse = Math.abs((float)Math.sin(a.animation * 2.7f));
+                draw(sphere, 0xffb64458, node.x + 0.26f,
+                    terrainHeight(node.x, node.z) + 0.55f + pulse * 0.12f,
+                    node.z - 0.12f, 0.065f, 0.065f, 0.065f, a.animation * 26f);
             }
         }
         flushBatch();
@@ -2427,7 +2698,7 @@ private int bestFoodNode(Agent a) {
                     float delta = nextAngle - twoFingerAngle;
                     while (delta > Math.PI) delta -= (float)(Math.PI * 2.0);
                     while (delta < -Math.PI) delta += (float)(Math.PI * 2.0);
-                    cameraYaw += delta * 1.12f;
+                    cameraYaw -= delta * 1.12f;
                     pinchDistance = nextDistance;
                     twoFingerAngle = nextAngle;
                     touchMoved = true;
@@ -2621,6 +2892,17 @@ private int bestFoodNode(Agent a) {
             this.vertices = vertices;
             this.vertexCount = vertexCount;
             this.colors = colors;
+        }
+    }
+
+    private static class StaticBatch {
+        final int vertexBuffer;
+        final int colorBuffer;
+        final int vertexCount;
+        StaticBatch(int vertexBuffer, int colorBuffer, int vertexCount) {
+            this.vertexBuffer = vertexBuffer;
+            this.colorBuffer = colorBuffer;
+            this.vertexCount = vertexCount;
         }
     }
 

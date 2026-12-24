@@ -72,10 +72,10 @@ final class WorldMapLayout {
     }
 
     static boolean isForestWorld(float x, float z) {
-        return insideAnyEllipse(pixelXFromWorld(x), pixelYFromWorld(z), FOREST_PATCHES);
+        return insideIrregularEllipses(pixelXFromWorld(x), pixelYFromWorld(z), FOREST_PATCHES, 0.095f, 2.1f);
     }
     static boolean isBerryFieldWorld(float x, float z) {
-        return insideAnyEllipse(pixelXFromWorld(x), pixelYFromWorld(z), BERRY_PATCHES);
+        return insideIrregularEllipses(pixelXFromWorld(x), pixelYFromWorld(z), BERRY_PATCHES, 0.065f, 4.3f);
     }
     static boolean isMountainWorld(float x, float z) {
         float px = pixelXFromWorld(x), py = pixelYFromWorld(z);
@@ -98,9 +98,14 @@ final class WorldMapLayout {
         float py = pixelYFromWorld(z);
         if (isWaterPixel(px, py)) return -1.18f;
 
-        float rolling = 0.48f * (float)Math.sin(px * 0.018f + py * 0.013f)
-            + 0.34f * (float)Math.cos(py * 0.024f - px * 0.016f)
-            + 0.24f * (float)Math.sin(px * 0.052f + py * 0.041f);
+        float rolling = 0.56f * (float)Math.sin(px * 0.018f + py * 0.013f)
+            + 0.39f * (float)Math.cos(py * 0.024f - px * 0.016f)
+            + 0.27f * (float)Math.sin(px * 0.052f + py * 0.041f);
+        float lowHills = 1.65f * gaussian(px, py, 532f, 249f, 112f, 72f)
+            + 1.35f * gaussian(px, py, 306f, 318f, 90f, 58f)
+            + 1.55f * gaussian(px, py, 638f, 520f, 126f, 51f);
+        float fineRelief = 0.16f * (float)Math.sin(px * 0.083f + py * 0.061f)
+            + 0.12f * (float)Math.cos(py * 0.097f - px * 0.074f);
 
         float mountain = 0f;
         for (float[] peak : MOUNTAIN_PEAKS) {
@@ -119,7 +124,7 @@ final class WorldMapLayout {
 
         float waterDistance = distanceToWaterPixel(px, py) * 0.5f;
         float valleyCut = 1.7f * (float)Math.exp(-waterDistance / 4.2f);
-        return rolling + mountain + northFoothill + southFoothill + roughness - valleyCut;
+        return rolling + lowHills + fineRelief + mountain + northFoothill + southFoothill + roughness - valleyCut;
     }
 
     private static float gaussian(float x, float y, float cx, float cy, float rx, float ry) {
@@ -194,6 +199,21 @@ final class WorldMapLayout {
         z[count] = worldZFromPixel(py);
         valid[count] = true;
         return count + 1;
+    }
+
+    private static boolean insideIrregularEllipses(float x, float y, float[][] ellipses,
+                                                   float amplitude, float phaseOffset) {
+        for (int i = 0; i < ellipses.length; i++) {
+            float[] e = ellipses[i];
+            float dx = (x - e[0]) / e[2], dy = (y - e[1]) / e[3];
+            float angle = (float)Math.atan2(dy, dx);
+            float wobble = 1f + amplitude * (
+                0.56f * (float)Math.sin(angle * 3f + phaseOffset + i * 0.7f)
+                + 0.29f * (float)Math.sin(angle * 5f - phaseOffset * 0.8f)
+                + 0.15f * (float)Math.sin(angle * 8f + i * 1.4f));
+            if (dx * dx + dy * dy <= wobble * wobble) return true;
+        }
+        return false;
     }
 
     private static boolean insideAnyEllipse(float x, float y, float[][] ellipses) {
