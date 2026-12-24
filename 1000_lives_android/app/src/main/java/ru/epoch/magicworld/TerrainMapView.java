@@ -37,6 +37,10 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private volatile ResidentSelectionListener residentSelectionListener;
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private boolean loadCompleted;
+
+    public void setResidentSelectionListener(ResidentSelectionListener listener) {
+        residentSelectionListener = listener;
+    }
     private static final float MIN_CAMERA_DISTANCE = 24f;
     private static final float HALF_WIDTH = MapGeography.MAP_WIDTH * 0.5f;
     private static final float HALF_DEPTH = MapGeography.MAP_DEPTH * 0.5f;
@@ -137,6 +141,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private float pinchDistance;
     private float twoFingerAngle;
     private boolean moved;
+    private boolean multiTouchGesture;
 
     public TerrainMapView(Context context) {
         this(context, null);
