@@ -353,8 +353,9 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
     private void registerPlayerResource(WorldResourceNode.Type type, float x, float z, float amount) {
         if (playerResourceNodes.size() >= 12_000) return;
+        float wholeUnits = Math.max(1f, Math.round(amount));
         playerResourceNodes.add(new WorldResourceNode(nextPlayerResourceId++, type,
-            x, z, amount));
+            x, z, wholeUnits));
     }
 
     public void setFirstPersonMove(float forward, float strafe) {
