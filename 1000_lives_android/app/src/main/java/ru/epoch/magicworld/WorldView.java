@@ -1,6 +1,8 @@
 package ru.epoch.magicworld;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.opengl.GLUtils;
 import android.content.SharedPreferences;
 import android.opengl.GLES20;
 import android.opengl.GLSurfaceView;
@@ -40,7 +42,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         0xff282522, 0xff754b32, 0xffd4d0e8
     };
     private static final float MAP_HALF_X = 256f;
-    private static final float MAP_HALF_Z = 256f;
+    private static final float MAP_HALF_Z = 144f;
     private static final float MAX_POPULATION = 1000f;
     private static final String[] RACES = {
         "Люди", "Эльфы", "Дворфы", "Орки", "Зверолюды", "Духи"
@@ -72,6 +74,16 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private Mesh ring;
     private Mesh ground;
     private Mesh riverWater;
+    private int mapProgram;
+    private int mapTexture;
+    private int mapPositionLocation;
+    private int mapTexCoordLocation;
+    private int mapMatrixLocation;
+    private int mapSamplerLocation;
+    private FloatBuffer mapVertexBuffer;
+    private FloatBuffer mapTexCoordBuffer;
+    private int mapVertexCount;
+    private boolean legacyMapCoordinates;
 
     private int program;
     private int positionLocation;
@@ -92,8 +104,8 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private float cameraX = 0f;
     private float cameraZ = 0f;
     private float cameraYaw = 0f;
-    private float cameraPitch = 0.68f;
-    private float cameraDistance = 98f;
+    private float cameraPitch = 1.10f;
+    private float cameraDistance = 160f;
     private float downX, downY, lastX, lastY;
     private float pinchDistance = 0f;
     private float twoFingerAngle = 0f;
@@ -111,10 +123,10 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private final ResourceNode[] oreNodes = new ResourceNode[260];
     private final int[] foodReservations = new int[600];
     private final int[] oreReservations = new int[260];
-    private final float[] waterSpotX = new float[84];
-    private final float[] waterSpotZ = new float[84];
-    private final boolean[] waterSpotValid = new boolean[84];
-    private final int[] waterReservations = new int[84];
+    private final float[] waterSpotX = new float[180];
+    private final float[] waterSpotZ = new float[180];
+    private final boolean[] waterSpotValid = new boolean[180];
+    private final int[] waterReservations = new int[180];
     private boolean obstacleGridDirty = false;
 
     public WorldView(Context context) {
@@ -194,7 +206,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             treeAmounts.append(tree[4]);
         }
 
-        prefs.edit().putInt("worldVersion", 6).putLong("day", day)
+        prefs.edit().putInt("worldVersion", 7).putLong("day", day)
             .putInt("population", agents.size()).putInt("nextAgentId", nextAgentId)
             .putString("agents", agentData.toString()).putString("foodNodes", foodData.toString())
             .putString("oreNodes", oreData.toString()).putString("treeAmounts", treeAmounts.toString())
@@ -203,305 +215,210 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     }
 
     private void loadWorld() {
-        int savedVersion = prefs.getInt("worldVersion", 0);
-        nextAgentId = Math.max(100, prefs.getInt("nextAgentId", 100));
-        cameraX = prefs.getFloat("cameraX", 0f);
-        cameraZ = prefs.getFloat("cameraZ", 0f);
-        cameraYaw = prefs.getFloat("cameraYaw", 0f);
-        cameraDistance = Math.max(18f, Math.min(340f, prefs.getFloat("cameraDistance", 180f)));
-        if (savedVersion < 4) {
-            day = 1L;
-            population = 100;
-            prefs.edit()
-                .putInt("worldVersion", 4)
-                .putLong("day", day)
-                .putInt("population", population)
-                .apply();
-        } else {
-            day = Math.max(1L, prefs.getLong("day", 1L));
-            population = Math.max(1, prefs.getInt("population", 100));
-        }
-    }
+ int savedVersion=prefs.getInt("worldVersion",0);
+ legacyMapCoordinates=savedVersion<7;
+ nextAgentId=Math.max(100,prefs.getInt("nextAgentId",100));
+ cameraX=prefs.getFloat("cameraX",0f);
+ cameraZ=prefs.getFloat("cameraZ",0f);
+ cameraYaw=prefs.getFloat("cameraYaw",0f);
+ cameraDistance=Math.max(18f,Math.min(420f,prefs.getFloat("cameraDistance",160f)));
+ if(legacyMapCoordinates){if(savedVersion==0){cameraX=WorldMapLayout.worldXFromPixel(480f);cameraZ=WorldMapLayout.worldZFromPixel(450f);}else{cameraZ*=0.5625f;}cameraDistance=160f;}
+ if(savedVersion<4){
+  day=1L;population=100;
+  prefs.edit().putInt("worldVersion",4).putLong("day",day).putInt("population",population).apply();
+ }else{
+  day=Math.max(1L,prefs.getLong("day",1L));
+  population=Math.max(1,prefs.getInt("population",100));
+ }
+}
 
     private void createAgents() {
-        agents.clear();
-        String saved = prefs.getString("agents", "");
-        if (!saved.isEmpty()) {
-            try {
-                for (String row : saved.split("\\|")) {
-                    String[] v = row.split(",");
-                    if (v.length < 17) continue;
-                    int id = Integer.parseInt(v[0]);
-                    int race = Math.max(0, Math.min(RACES.length - 1, Integer.parseInt(v[3])));
-                    int age = Math.max(0, Integer.parseInt(v[4]));
-                    int jobIndex = Math.max(0, Math.min(JOBS.length - 1, Integer.parseInt(v[5])));
-                    Agent a = new Agent(id, Float.parseFloat(v[1]), Float.parseFloat(v[2]), race, age,
-                        JOBS[jobIndex], Integer.parseInt(v[6]), Integer.parseInt(v[7]),
-                        Float.parseFloat(v[8]), Float.parseFloat(v[9]));
-                    a.female = "1".equals(v[10]);
-                    a.hunger = Float.parseFloat(v[11]);
-                    a.thirst = Float.parseFloat(v[12]);
-                    a.fatigue = Float.parseFloat(v[13]);
-                    a.health = Float.parseFloat(v[14]);
-                    a.food = Float.parseFloat(v[15]);
-                    a.ore = Float.parseFloat(v[16]);
-                    a.socialNeed = v.length > 17 ? Float.parseFloat(v[17]) : 35f;
-                    a.homeX = v.length > 18 ? Float.parseFloat(v[18]) : a.x;
-                    a.homeZ = v.length > 19 ? Float.parseFloat(v[19]) : a.z;
-                    a.failedNode = v.length > 20 ? Integer.parseInt(v[20]) : -1;
-                    a.failedNodeTimer = v.length > 21 ? Math.max(0f, Float.parseFloat(v[21])) : 0f;
-                    a.failedTargetX = v.length > 22 ? Float.parseFloat(v[22]) : a.x;
-                    a.failedTargetZ = v.length > 23 ? Float.parseFloat(v[23]) : a.z;
-                    a.failedTargetTimer = v.length > 24 ? Math.max(0f, Float.parseFloat(v[24])) : 0f;
-                    a.wood = v.length > 25 ? Math.max(0f, Float.parseFloat(v[25])) : 0f;
-                    if (v.length > 32) {
-                        a.strength = Float.parseFloat(v[26]);
-                        a.intelligence = Float.parseFloat(v[27]);
-                        a.magic = Float.parseFloat(v[28]);
-                        a.wisdom = Float.parseFloat(v[29]);
-                        a.dexterity = Float.parseFloat(v[30]);
-                        a.endurance = Float.parseFloat(v[31]);
-                        a.charisma = Float.parseFloat(v[32]);
-                    }
-                    chooseTarget(a);
-                    agents.add(a);
-                    nextAgentId = Math.max(nextAgentId, id + 1);
-                }
-            } catch (RuntimeException invalidSave) {
-                agents.clear();
-            }
-        }
-        if (!agents.isEmpty()) { population = agents.size(); return; }
-
-        Random spawnRandom = new Random(71231L);
-        // Keep the first 100 residents in a coherent central starting region.
-        // The surrounding 512 x 512 territory remains open for later exploration and settlement.
-        float spawnHalfX = Math.min(96f, MAP_HALF_X - 12f);
-        float spawnHalfZ = Math.min(72f, MAP_HALF_Z - 12f);
-        for (int i = 0; i < 100; i++) {
-            float x, z;
-            int attempts = 0;
-            do {
-                x = (spawnRandom.nextFloat() * 2f - 1f) * spawnHalfX;
-                z = (spawnRandom.nextFloat() * 2f - 1f) * spawnHalfZ;
-                attempts++;
-            } while ((Math.abs(z - riverCenterZ(x)) < 6f ||
-                nearTree(x, z, 2.4f) || nearRock(x, z, rockData.length, 1.8f)) && attempts < 50);
-            int race = spawnRandom.nextInt(RACES.length);
-            int age = 16 + spawnRandom.nextInt(50);
-            String job = JOBS[spawnRandom.nextInt(JOBS.length)];
-            Agent agent = new Agent(i, x, z, race, age, job,
-                SKIN_COLORS[race], HAIR_COLORS[spawnRandom.nextInt(HAIR_COLORS.length)],
-                0.88f + spawnRandom.nextFloat() * 0.24f,
-                0.85f + spawnRandom.nextFloat() * 0.35f);
-            agent.female = spawnRandom.nextBoolean();
-            agent.hunger = 12f + spawnRandom.nextFloat() * 24f;
-            agent.thirst = 10f + spawnRandom.nextFloat() * 25f;
-            agent.fatigue = 5f + spawnRandom.nextFloat() * 22f;
-            agent.socialNeed = 18f + spawnRandom.nextFloat() * 42f;
-            agent.homeX = x;
-            agent.homeZ = z;
-            chooseTarget(agent);
-            agents.add(agent);
-        }
-        nextAgentId = 100;
-        population = agents.size();
+ agents.clear();
+ String saved=prefs.getString("agents","");
+ if(!saved.isEmpty()){
+  try{
+   for(String row:saved.split("\\|")){
+    String[] v=row.split(",");
+    if(v.length<17)continue;
+    int id=Integer.parseInt(v[0]);
+    int race=Math.max(0,Math.min(RACES.length-1,Integer.parseInt(v[3])));
+    int age=Math.max(0,Integer.parseInt(v[4]));
+    int jobIndex=Math.max(0,Math.min(JOBS.length-1,Integer.parseInt(v[5])));
+    Agent a=new Agent(id,Float.parseFloat(v[1]),Float.parseFloat(v[2]),race,age,JOBS[jobIndex],
+      Integer.parseInt(v[6]),Integer.parseInt(v[7]),Float.parseFloat(v[8]),Float.parseFloat(v[9]));
+    a.female="1".equals(v[10]);a.hunger=Float.parseFloat(v[11]);a.thirst=Float.parseFloat(v[12]);
+    a.fatigue=Float.parseFloat(v[13]);a.health=Float.parseFloat(v[14]);
+    a.food=Float.parseFloat(v[15]);a.ore=Float.parseFloat(v[16]);
+    a.socialNeed=v.length>17?Float.parseFloat(v[17]):35f;
+    a.homeX=v.length>18?Float.parseFloat(v[18]):a.x;
+    a.homeZ=v.length>19?Float.parseFloat(v[19]):a.z;
+    a.failedNode=v.length>20?Integer.parseInt(v[20]):-1;
+    a.failedNodeTimer=v.length>21?Math.max(0f,Float.parseFloat(v[21])):0f;
+    a.failedTargetX=v.length>22?Float.parseFloat(v[22]):a.x;
+    a.failedTargetZ=v.length>23?Float.parseFloat(v[23]):a.z;
+    a.failedTargetTimer=v.length>24?Math.max(0f,Float.parseFloat(v[24])):0f;
+    a.wood=v.length>25?Math.max(0f,Float.parseFloat(v[25])):0f;
+    if(v.length>32){
+     a.strength=Float.parseFloat(v[26]);a.intelligence=Float.parseFloat(v[27]);
+     a.magic=Float.parseFloat(v[28]);a.wisdom=Float.parseFloat(v[29]);
+     a.dexterity=Float.parseFloat(v[30]);a.endurance=Float.parseFloat(v[31]);a.charisma=Float.parseFloat(v[32]);
     }
+    if(legacyMapCoordinates){a.z*=0.5625f;a.homeZ*=0.5625f;a.failedTargetZ*=0.5625f;}
+    a.z=Math.max(-MAP_HALF_Z+2f,Math.min(MAP_HALF_Z-2f,a.z));
+    a.homeZ=Math.max(-MAP_HALF_Z+2f,Math.min(MAP_HALF_Z-2f,a.homeZ));
+    chooseTarget(a);agents.add(a);nextAgentId=Math.max(nextAgentId,id+1);
+   }
+  }catch(RuntimeException invalidSave){agents.clear();}
+ }
+ if(!agents.isEmpty()){population=agents.size();return;}
+ Random spawnRandom=new Random(71231L);
+ float spawnCenterX=WorldMapLayout.worldXFromPixel(480f);
+ float spawnCenterZ=WorldMapLayout.worldZFromPixel(450f);
+ for(int i=0;i<100;i++){
+  float x,z;int attempts=0;
+  do{
+   float angle=spawnRandom.nextFloat()*(float)(Math.PI*2.0);
+   float radius=(float)Math.sqrt(spawnRandom.nextFloat())*30f;
+   x=spawnCenterX+(float)Math.cos(angle)*radius;
+   z=spawnCenterZ+(float)Math.sin(angle)*radius;
+   attempts++;
+  }while((!isWalkablePoint(x,z)||nearTree(x,z,2.4f)||nearRock(x,z,rockData.length,1.8f))&&attempts<140);
+  int race=spawnRandom.nextInt(RACES.length),age=16+spawnRandom.nextInt(50);
+  String job=JOBS[spawnRandom.nextInt(JOBS.length)];
+  Agent agent=new Agent(i,x,z,race,age,job,SKIN_COLORS[race],HAIR_COLORS[spawnRandom.nextInt(HAIR_COLORS.length)],
+   0.88f+spawnRandom.nextFloat()*0.24f,0.85f+spawnRandom.nextFloat()*0.35f);
+  agent.female=spawnRandom.nextBoolean();
+  agent.hunger=12f+spawnRandom.nextFloat()*24f;agent.thirst=10f+spawnRandom.nextFloat()*25f;
+  agent.fatigue=5f+spawnRandom.nextFloat()*22f;agent.socialNeed=18f+spawnRandom.nextFloat()*42f;
+  agent.homeX=x;agent.homeZ=z;chooseTarget(agent);agents.add(agent);
+ }
+ nextAgentId=100;population=agents.size();
+}
 
     private void createEnvironment() {
-        Random r = new Random(44221L);
-        for (int i = 0; i < treeData.length; i++) {
-            float x = 0f, z = 0f;
-            int attempts = 0;
-            boolean crowded;
-            do {
-                x = -MAP_HALF_X + 4f + r.nextFloat() * (MAP_HALF_X * 2f - 8f);
-                z = -MAP_HALF_Z + 4f + r.nextFloat() * (MAP_HALF_Z * 2f - 8f);
-                crowded = false;
-                for (int j = 0; j < i; j++) {
-                    float dx = treeData[j][0] - x;
-                    float dz = treeData[j][1] - z;
-                    if (dx * dx + dz * dz < 25f) { crowded = true; break; }
-                }
-                attempts++;
-            } while ((!BiomeMap.supports(biomeAt(x, z), BiomeMap.Resource.WOOD) ||
-                Math.abs(z - riverCenterZ(x)) < 8f || crowded) && attempts < 1200);
-            treeData[i][0] = x;
-            treeData[i][1] = z;
-            treeData[i][2] = 0.72f + r.nextFloat() * 0.95f;
-            treeData[i][3] = 8f + r.nextFloat() * 10f;
-            treeData[i][4] = treeData[i][3];
-        }
+ Random r=new Random(44221L);
+ for(int i=0;i<treeData.length;i++){
+  treeData[i][0]=0f;treeData[i][1]=0f;treeData[i][2]=0f;treeData[i][3]=0f;treeData[i][4]=0f;
+  if(i>=230)continue;
+  float x=0f,z=0f;boolean found=false;
+  for(int tries=0;tries<1800&&!found;tries++){
+   float px=r.nextFloat()*WorldMapLayout.PIXEL_WIDTH,py=r.nextFloat()*WorldMapLayout.PIXEL_HEIGHT;
+   x=WorldMapLayout.worldXFromPixel(px);z=WorldMapLayout.worldZFromPixel(py);
+   if(!WorldMapLayout.isForestWorld(x,z)||WorldMapLayout.isWaterWorld(x,z)||WorldMapLayout.isMountainWorld(x,z)||nearTree(x,z,3.8f))continue;
+   found=true;
+  }
+  if(!found)continue;
+  treeData[i][0]=x;treeData[i][1]=z;treeData[i][2]=0.78f+r.nextFloat()*0.92f;
+  treeData[i][3]=8f+r.nextFloat()*10f;treeData[i][4]=treeData[i][3];
+ }
+ String savedTrees=prefs.getString("treeAmounts","");
+ if(!savedTrees.isEmpty()&&!legacyMapCoordinates){
+  String[] amounts=savedTrees.split(",");
+  for(int i=0;i<treeData.length&&i<amounts.length;i++){
+   if(treeData[i][3]<=0f)continue;
+   try{treeData[i][4]=Math.max(0f,Math.min(treeData[i][3],Float.parseFloat(amounts[i])));}
+   catch(NumberFormatException ignored){}
+  }
+ }
+ for(int i=0;i<rockData.length;i++){
+  rockData[i][0]=0f;rockData[i][1]=0f;rockData[i][2]=0f;
+  if(i>=160)continue;
+  float x=0f,z=0f;boolean found=false;
+  for(int tries=0;tries<1200&&!found;tries++){
+   float px=r.nextFloat()*WorldMapLayout.PIXEL_WIDTH,py=r.nextFloat()*WorldMapLayout.PIXEL_HEIGHT;
+   x=WorldMapLayout.worldXFromPixel(px);z=WorldMapLayout.worldZFromPixel(py);
+   if(!WorldMapLayout.isMountainWorld(x,z)||WorldMapLayout.isWaterWorld(x,z)||nearRock(x,z,i,3.2f))continue;
+   found=true;
+  }
+  if(found){rockData[i][0]=x;rockData[i][1]=z;rockData[i][2]=0.45f+r.nextFloat()*0.95f;}
+ }
+ for(float[] h:hillData){h[0]=0f;h[1]=0f;h[2]=0f;}
+ for(float[] p:groundPatchData){p[0]=0f;p[1]=0f;p[2]=0f;p[3]=0f;}
+}
 
-        String savedTrees = prefs.getString("treeAmounts", "");
-        if (!savedTrees.isEmpty()) {
-            String[] amounts = savedTrees.split(",");
-            for (int i = 0; i < treeData.length && i < amounts.length; i++) {
-                try { treeData[i][4] = Math.max(0f, Math.min(treeData[i][3], Float.parseFloat(amounts[i]))); }
-                catch (NumberFormatException ignored) { }
-            }
-        }
-
-        for (int i = 0; i < rockData.length; i++) {
-            float x = 0f, z = 0f;
-            int attempts = 0;
-            boolean blocked;
-            do {
-                x = -MAP_HALF_X + 3f + r.nextFloat() * (MAP_HALF_X * 2f - 6f);
-                z = -MAP_HALF_Z + 3f + r.nextFloat() * (MAP_HALF_Z * 2f - 6f);
-                blocked = !BiomeMap.supports(biomeAt(x, z), BiomeMap.Resource.ORE)
-                    || nearTree(x, z, 2.8f);
-                for (int j = 0; j < i && !blocked; j++) {
-                    float dx = rockData[j][0] - x;
-                    float dz = rockData[j][1] - z;
-                    if (dx * dx + dz * dz < 8f) blocked = true;
-                }
-                attempts++;
-            } while ((Math.abs(z - riverCenterZ(x)) < 8f || blocked) && attempts < 900);
-            rockData[i][0] = x;
-            rockData[i][1] = z;
-            rockData[i][2] = 0.35f + r.nextFloat() * 0.90f;
-        }
-
-        for (int i = 0; i < hillData.length; i++) {
-            float x = 0f, z = 0f;
-            int attempts = 0;
-            do {
-                x = -MAP_HALF_X + 16f + r.nextFloat() * (MAP_HALF_X * 2f - 32f);
-                z = -MAP_HALF_Z + 12f + r.nextFloat() * (MAP_HALF_Z * 2f - 24f);
-                attempts++;
-            } while (!BiomeMap.supports(biomeAt(x, z), BiomeMap.Resource.ORE) && attempts < 400);
-            hillData[i][0] = x;
-            hillData[i][1] = z;
-            hillData[i][2] = 10f + r.nextFloat() * 16f;
-        }
-
-        for (int i = 0; i < groundPatchData.length; i++) {
-            groundPatchData[i][0] = 0f;
-            groundPatchData[i][1] = 0f;
-            groundPatchData[i][2] = 0f;
-            groundPatchData[i][3] = 0f;
-        }
-    }
-
-    private boolean nearTree(float x, float z, float distance) {
-        float limit = distance * distance;
-        for (float[] tree : treeData) {
-            if (tree[4] < 0.8f) continue;
-            float dx = tree[0] - x;
-            float dz = tree[1] - z;
-            if (dx * dx + dz * dz < limit) return true;
-        }
-        return false;
-    }
+    private boolean nearTree(float x,float z,float distance) {
+ float limit=distance*distance;
+ for(float[] t:treeData){if(t[3]<=0f||t[4]<0.8f)continue;float dx=t[0]-x,dz=t[1]-z;if(dx*dx+dz*dz<limit)return true;}
+ return false;
+}
 
     private void buildObstacleGrid() {
-        for (int x = 0; x < obstacleGrid.length; x++) {
-            for (int z = 0; z < obstacleGrid[x].length; z++) obstacleGrid[x][z].clear();
-        }
-        for (float[] tree : treeData) {
-            if (tree[4] >= 0.8f) addObstacle(tree[0], tree[1], 1.30f);
-        }
-        for (float[] rock : rockData) addObstacle(rock[0], rock[1], 0.82f);
-    }
+ for(int x=0;x<obstacleGrid.length;x++)for(int z=0;z<obstacleGrid[x].length;z++)obstacleGrid[x][z].clear();
+ for(float[] t:treeData)if(t[3]>0f&&t[4]>=0.8f)addObstacle(t[0],t[1],0.28f);
+ for(float[] r:rockData)if(r[2]>0f)addObstacle(r[0],r[1],0.82f);
+}
 
     private void addObstacle(float x, float z, float radius) {
         obstacleGrid[gridX(x)][gridZ(z)].add(new Obstacle(x, z, radius));
     }
 
-    private boolean nearRock(float x, float z, int count, float distance) {
-        float limit = distance * distance;
-        for (int i = 0; i < count; i++) {
-            float dx = rockData[i][0] - x;
-            float dz = rockData[i][1] - z;
-            if (dx * dx + dz * dz < limit) return true;
-        }
-        return false;
-    }
+    private boolean nearRock(float x,float z,int count,float distance) {
+ float limit=distance*distance;
+ for(int i=0;i<count;i++){if(rockData[i][2]<=0f)continue;float dx=rockData[i][0]-x,dz=rockData[i][1]-z;if(dx*dx+dz*dz<limit)return true;}
+ return false;
+}
 
-    private boolean nearFood(float x, float z, int count, float distance) {
-        float limit = distance * distance;
-        for (int i = 0; i < count; i++) {
-            ResourceNode node = foodNodes[i];
-            if (node == null) continue;
-            float dx = node.x - x;
-            float dz = node.z - z;
-            if (dx * dx + dz * dz < limit) return true;
-        }
-        return false;
-    }
+    private boolean nearFood(float x,float z,int count,float distance) {
+ float limit=distance*distance;
+ for(int i=0;i<count;i++){ResourceNode n=foodNodes[i];if(n==null||n.maxAmount<=0f)continue;float dx=n.x-x,dz=n.z-z;if(dx*dx+dz*dz<limit)return true;}
+ return false;
+}
 
-    private boolean nearOre(float x, float z, int count, float distance) {
-        float limit = distance * distance;
-        for (int i = 0; i < count; i++) {
-            ResourceNode node = oreNodes[i];
-            if (node == null) continue;
-            float dx = node.x - x;
-            float dz = node.z - z;
-            if (dx * dx + dz * dz < limit) return true;
-        }
-        return false;
-    }
+    private boolean nearOre(float x,float z,int count,float distance) {
+ float limit=distance*distance;
+ for(int i=0;i<count;i++){ResourceNode n=oreNodes[i];if(n==null||n.maxAmount<=0f)continue;float dx=n.x-x,dz=n.z-z;if(dx*dx+dz*dz<limit)return true;}
+ return false;
+}
 
     private void createResources() {
-        Random r = new Random(83921L);
-        String savedFood = prefs.getString("foodNodes", "");
-        String[] foodAmounts = savedFood.isEmpty() ? new String[0] : savedFood.split(",");
-        for (int i = 0; i < foodNodes.length; i++) {
-            float x = 0f, z = 0f;
-            int attempts = 0;
-            boolean blocked;
-            do {
-                x = -MAP_HALF_X + 7f + r.nextFloat() * (MAP_HALF_X * 2f - 14f);
-                z = -MAP_HALF_Z + 7f + r.nextFloat() * (MAP_HALF_Z * 2f - 14f);
-                BiomeMap.Biome biome = biomeAt(x, z);
-                blocked = !BiomeMap.supports(biome, BiomeMap.Resource.BERRIES)
-                    || nearTree(x, z, 3.2f) || nearRock(x, z, rockData.length, 2.3f)
-                    || nearFood(x, z, i, 4.0f);
-                attempts++;
-            } while (blocked && attempts < 600);
-            ResourceNode node = new ResourceNode(x, z, 12f + r.nextFloat() * 9f, 0.18f);
-            if (i < foodAmounts.length) {
-                try { node.amount = Math.max(0f, Math.min(node.maxAmount, Float.parseFloat(foodAmounts[i]))); }
-                catch (NumberFormatException ignored) { }
-            }
-            foodNodes[i] = node;
-        }
-
-        String savedOre = prefs.getString("oreNodes", "");
-        String[] oreAmounts = savedOre.isEmpty() ? new String[0] : savedOre.split(",");
-        for (int i = 0; i < oreNodes.length; i++) {
-            float x = 0f, z = 0f;
-            int attempts = 0;
-            boolean blocked;
-            do {
-                x = -MAP_HALF_X + 8f + r.nextFloat() * (MAP_HALF_X * 2f - 16f);
-                z = -MAP_HALF_Z + 8f + r.nextFloat() * (MAP_HALF_Z * 2f - 16f);
-                blocked = !BiomeMap.supports(biomeAt(x, z), BiomeMap.Resource.ORE)
-                    || nearTree(x, z, 2.8f) || nearRock(x, z, rockData.length, 2.0f)
-                    || nearOre(x, z, i, 4.5f);
-                attempts++;
-            } while (blocked && attempts < 500);
-            ResourceNode node = new ResourceNode(x, z, 18f + r.nextFloat() * 18f, 0.02f);
-            if (i < oreAmounts.length) {
-                try { node.amount = Math.max(0f, Math.min(node.maxAmount, Float.parseFloat(oreAmounts[i]))); }
-                catch (NumberFormatException ignored) { }
-            }
-            oreNodes[i] = node;
-        }
-    }
+ Random r=new Random(83921L);
+ String savedFood=prefs.getString("foodNodes","");
+ String[] foodAmounts=savedFood.isEmpty()?new String[0]:savedFood.split(",");
+ for(int i=0;i<foodNodes.length;i++){
+  if(i>=100){foodNodes[i]=new ResourceNode(0f,0f,0f,0f);continue;}
+  float x=0f,z=0f;boolean found=false;
+  for(int tries=0;tries<1000&&!found;tries++){
+   float px=r.nextFloat()*WorldMapLayout.PIXEL_WIDTH,py=r.nextFloat()*WorldMapLayout.PIXEL_HEIGHT;
+   x=WorldMapLayout.worldXFromPixel(px);z=WorldMapLayout.worldZFromPixel(py);
+   if(!WorldMapLayout.isBerryFieldWorld(x,z)||WorldMapLayout.isWaterWorld(x,z))continue;
+   if(nearTree(x,z,2f)||nearRock(x,z,rockData.length,1.6f)||nearFood(x,z,i,3.2f))continue;
+   found=true;
+  }
+  ResourceNode node=new ResourceNode(x,z,12f+r.nextFloat()*9f,0.18f);
+  if(!found)node.amount=0f;
+  if(found&&i<foodAmounts.length&&!legacyMapCoordinates){
+   try{node.amount=Math.max(0f,Math.min(node.maxAmount,Float.parseFloat(foodAmounts[i])));}
+   catch(NumberFormatException ignored){}
+  }
+  foodNodes[i]=node;
+ }
+ String savedOre=prefs.getString("oreNodes","");
+ String[] oreAmounts=savedOre.isEmpty()?new String[0]:savedOre.split(",");
+ for(int i=0;i<oreNodes.length;i++){
+  if(i>=48){oreNodes[i]=new ResourceNode(0f,0f,0f,0f);continue;}
+  float x=0f,z=0f;boolean found=false;
+  for(int tries=0;tries<1200&&!found;tries++){
+   float px=r.nextFloat()*WorldMapLayout.PIXEL_WIDTH,py=r.nextFloat()*WorldMapLayout.PIXEL_HEIGHT;
+   x=WorldMapLayout.worldXFromPixel(px);z=WorldMapLayout.worldZFromPixel(py);
+   if(!WorldMapLayout.isMountainWorld(x,z)||WorldMapLayout.isWaterWorld(x,z))continue;
+   if(nearTree(x,z,2.2f)||nearRock(x,z,rockData.length,1.6f)||nearOre(x,z,i,3.6f))continue;
+   found=true;
+  }
+  ResourceNode node=new ResourceNode(x,z,18f+r.nextFloat()*18f,0.02f);
+  if(!found)node.amount=0f;
+  if(found&&i<oreAmounts.length&&!legacyMapCoordinates){
+   try{node.amount=Math.max(0f,Math.min(node.maxAmount,Float.parseFloat(oreAmounts[i])));}
+   catch(NumberFormatException ignored){}
+  }
+  oreNodes[i]=node;
+ }
+}
 
     private float riverCenterZ(float x) {
         return 0.17f * x + 5.1f * (float)Math.sin(x * 0.034f) + 2.2f * (float)Math.sin(x * 0.091f + 0.7f);
     }
 
-    private BiomeMap.Biome biomeAt(float x, float z) {
-        float mountainNoise = valueNoise(x * 0.0038f + 32f, z * 0.0038f - 19f);
-        float vegetationNoise = valueNoise(x * 0.0060f - 13f, z * 0.0060f + 44f);
-        float moistureNoise = valueNoise(x * 0.0055f + 81f, z * 0.0055f + 11f);
-        return BiomeMap.classify(mountainNoise, vegetationNoise, moistureNoise,
-            Math.abs(z - riverCenterZ(x)));
-    }
+    private BiomeMap.Biome biomeAt(float x,float z){return WorldMapLayout.biomeAtWorld(x,z);}
 
     private float latticeNoise(int x, int z) {
         int n = x * 374761393 + z * 668265263;
@@ -526,33 +443,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         return top + (bottom - top) * fz;
     }
 
-    private float terrainHeight(float x, float z) {
-        float broad = valueNoise(x * 0.026f + 12f, z * 0.026f - 7f) * 2.4f;
-        float middle = valueNoise(x * 0.071f - 4f, z * 0.071f + 19f) * 1.15f;
-        float detail = valueNoise(x * 0.19f + 31f, z * 0.19f - 13f) * 0.34f;
-        float mountainNoise = valueNoise(x * 0.0038f + 32f, z * 0.0038f - 19f);
-        float mountainStrength = BiomeMap.mountainStrength(mountainNoise);
-        float ridgedNoise = 1f - Math.abs(valueNoise(x * 0.021f + 7f, z * 0.021f - 53f));
-        float mountainRelief = mountainStrength * (2.5f + (float)Math.pow(ridgedNoise, 2.8f) * 13f);
-        float ridges = 0f;
-        for (float[] hill : hillData) {
-            float dx = x - hill[0];
-            float dz = z - hill[1];
-            float radius = 9.5f + hill[2] * 0.72f;
-            float d2 = (dx * dx + dz * dz) / (radius * radius);
-            if (d2 < 7f) {
-                ridges += hill[2] * 0.68f * (float)Math.exp(-d2 * 0.82f);
-            }
-        }
-        float rolling = 0.55f * (float)Math.sin(x * 0.043f + z * 0.018f)
-            + 0.36f * (float)Math.cos(z * 0.052f - x * 0.021f);
-        float riverDistance = Math.abs(z - riverCenterZ(x));
-        float bankFade = Math.max(0.10f, Math.min(1f, riverDistance / 14f));
-        float land = (broad + middle + detail + ridges + rolling + mountainRelief) * bankFade;
-        // A shallow carved channel keeps the water ribbon above the terrain without z-fighting.
-        float channel = 1.70f * (float)Math.exp(-(riverDistance * riverDistance) / 14f);
-        return land - channel;
-    }
+    private float terrainHeight(float x,float z){return WorldMapLayout.terrainHeight(x,z);}
 
     private float[] terrainColor(float x, float z, float height, float riverDistance) {
         float variation = valueNoise(x * 0.12f, z * 0.12f) * 0.035f;
@@ -597,17 +488,16 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     }
 
     private void chooseTarget(Agent a) {
-        // Residents explore around their home area instead of drifting aimlessly across the whole map.
-        float angle = random.nextFloat() * (float)(Math.PI * 2.0);
-        float distance = 9f + random.nextFloat() * 25f;
-        a.targetX = Math.max(-MAP_HALF_X + 5f, Math.min(MAP_HALF_X - 5f,
-            a.homeX + (float)Math.cos(angle) * distance));
-        a.targetZ = Math.max(-MAP_HALF_Z + 5f, Math.min(MAP_HALF_Z - 5f,
-            a.homeZ + (float)Math.sin(angle) * distance));
-        a.targetNode = -1;
-        a.state = "Исследует";
-        setTravelDecisionWindow(a);
-    }
+ float tx=a.homeX,tz=a.homeZ;boolean found=false;
+ for(int k=0;k<32;k++){
+  float angle=random.nextFloat()*(float)(Math.PI*2.0),distance=7f+random.nextFloat()*24f;
+  float x=Math.max(-MAP_HALF_X+5f,Math.min(MAP_HALF_X-5f,a.homeX+(float)Math.cos(angle)*distance));
+  float z=Math.max(-MAP_HALF_Z+5f,Math.min(MAP_HALF_Z-5f,a.homeZ+(float)Math.sin(angle)*distance));
+  if(isWalkablePoint(x,z)){tx=x;tz=z;found=true;break;}
+ }
+ a.targetX=found?tx:a.homeX;a.targetZ=found?tz:a.homeZ;a.targetNode=-1;a.state="Исследует";
+ setTravelDecisionWindow(a);
+}
 
     private boolean isWaterState(String state) {
         return "Идёт к воде".equals(state) || "Ищет воду".equals(state) || "Пьёт".equals(state);
@@ -621,78 +511,42 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     }
 
     private void buildWaterSpots() {
-        int index = 0;
-        for (float x = -MAP_HALF_X + 10f; x <= MAP_HALF_X - 10f; x += 12f) {
-            float center = riverCenterZ(x);
-            for (int side = 0; side < 2; side++) {
-                float z = center + (side == 0 ? -5.7f : 5.7f);
-                waterSpotX[index] = x;
-                waterSpotZ[index] = z;
-                waterSpotValid[index] = isWalkablePoint(x, z);
-                index++;
-            }
-        }
-        while (index < waterSpotX.length) {
-            waterSpotValid[index] = false;
-            index++;
-        }
-    }
+ for(int i=0;i<waterSpotValid.length;i++)waterSpotValid[i]=false;
+ WorldMapLayout.fillWaterSpots(waterSpotX,waterSpotZ,waterSpotValid);
+ for(int i=0;i<waterSpotValid.length;i++)if(waterSpotValid[i])
+  waterSpotValid[i]=isWalkablePoint(waterSpotX[i],waterSpotZ[i]);
+}
 
     private void assignWaterTarget(Agent a) {
-        releaseSocialReservation(a);
-        releaseResourceReservation(a);
-        releaseWaterReservation(a);
-        float bestScore = Float.MAX_VALUE;
-        int bestSpot = -1;
-        for (int i = 0; i < waterSpotX.length; i++) {
-            if (!waterSpotValid[i]) continue;
-            float dx = waterSpotX[i] - a.x;
-            float dz = waterSpotZ[i] - a.z;
-            float score = dx * dx + dz * dz;
-            int occupied = Math.max(0, waterReservations[i] - (a.waterSpot == i ? 1 : 0));
-            score += occupied * 1050f;
-            if (a.failedTargetTimer > 0f) {
-                float fx = a.failedTargetX - waterSpotX[i];
-                float fz = a.failedTargetZ - waterSpotZ[i];
-                if (fx * fx + fz * fz < 100f) score += 3200f;
-            }
-            if (score < bestScore) {
-                bestScore = score;
-                bestSpot = i;
-            }
-        }
-        a.waterSpot = bestSpot;
-        if (bestSpot >= 0) waterReservations[bestSpot]++;
-        a.targetNode = -1;
-        if (bestSpot >= 0) {
-            a.targetX = waterSpotX[bestSpot];
-            a.targetZ = waterSpotZ[bestSpot];
-        } else {
-            a.targetX = a.x;
-            a.targetZ = riverCenterZ(a.x) + ((a.id & 1) == 0 ? -5.7f : 5.7f);
-        }
-        a.state = "Идёт к воде";
-        setTravelDecisionWindow(a);
-    }
+ releaseSocialReservation(a);releaseResourceReservation(a);releaseWaterReservation(a);
+ float bestScore=Float.MAX_VALUE;int best=-1;
+ for(int i=0;i<waterSpotX.length;i++){
+  if(!waterSpotValid[i]||!landLineClear(a.x,a.z,waterSpotX[i],waterSpotZ[i]))continue;
+  float dx=waterSpotX[i]-a.x,dz=waterSpotZ[i]-a.z,d2=dx*dx+dz*dz;
+  if(d2>82f*82f)continue;
+  int occupied=Math.max(0,waterReservations[i]-(a.waterSpot==i?1:0));
+  float score=d2+occupied*1050f;
+  if(a.failedTargetTimer>0f){float fx=a.failedTargetX-waterSpotX[i],fz=a.failedTargetZ-waterSpotZ[i];if(fx*fx+fz*fz<100f)score+=3200f;}
+  if(score<bestScore){bestScore=score;best=i;}
+ }
+ a.waterSpot=best;if(best>=0)waterReservations[best]++;
+ a.targetNode=-1;
+ if(best>=0){a.targetX=waterSpotX[best];a.targetZ=waterSpotZ[best];a.state="Идёт к воде";setTravelDecisionWindow(a);}
+ else{a.targetX=a.x;a.targetZ=a.z;a.state="Ищет воду";a.aiTimer=4.5f;}
+}
 
-    private boolean isWalkablePoint(float x, float z) {
-        if (x < -MAP_HALF_X + 2.5f || x > MAP_HALF_X - 2.5f ||
-            z < -MAP_HALF_Z + 2.5f || z > MAP_HALF_Z - 2.5f ||
-            Math.abs(z - riverCenterZ(x)) < 4.8f) return false;
-        int cellX = gridX(x);
-        int cellZ = gridZ(z);
-        for (int gx = Math.max(0, cellX - 1); gx <= Math.min(obstacleGrid.length - 1, cellX + 1); gx++) {
-            for (int gz = Math.max(0, cellZ - 1); gz <= Math.min(obstacleGrid[0].length - 1, cellZ + 1); gz++) {
-                for (Obstacle obstacle : obstacleGrid[gx][gz]) {
-                    float dx = x - obstacle.x;
-                    float dz = z - obstacle.z;
-                    float clearance = obstacle.radius + 1.25f;
-                    if (dx * dx + dz * dz < clearance * clearance) return false;
-                }
-            }
-        }
-        return true;
-    }
+    private boolean isWalkablePoint(float x,float z) {
+ if(x < -MAP_HALF_X+2.5f||x>MAP_HALF_X-2.5f||z < -MAP_HALF_Z+2.5f||z>MAP_HALF_Z-2.5f||
+    WorldMapLayout.isWaterWorld(x,z))return false;
+ int cx=gridX(x),cz=gridZ(z);
+ for(int gx=Math.max(0,cx-1);gx<=Math.min(obstacleGrid.length-1,cx+1);gx++)
+  for(int gz=Math.max(0,cz-1);gz<=Math.min(obstacleGrid[0].length-1,cz+1);gz++)
+   for(Obstacle o:obstacleGrid[gx][gz]){
+    float dx=x-o.x,dz=z-o.z,clear=o.radius+0.72f;
+    if(dx*dx+dz*dz<clear*clear)return false;
+   }
+ return true;
+}
 
     private void chooseEscapeTarget(Agent a) {
         float bestScore = Float.MAX_VALUE;
@@ -733,98 +587,75 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         setTravelDecisionWindow(a);
     }
 
-    private int bestFoodNode(Agent a) {
-        int best = -1;
-        float bestScore = Float.MAX_VALUE;
-        for (int i = 0; i < foodNodes.length; i++) {
-            ResourceNode node = foodNodes[i];
-            if (node == null || node.amount < 0.7f || !isWalkablePoint(node.x, node.z)) continue;
-            if (a.failedNodeTimer > 0f && a.failedNode == i) continue;
-            float dx = node.x - a.x;
-            float dz = node.z - a.z;
-            float distance = (float)Math.sqrt(dx * dx + dz * dz);
-            int assigned = foodReservations[i];
-            if (a.targetNode == i && isFoodState(a.state)) assigned = Math.max(0, assigned - 1);
-            boolean failedNearby = false;
-            if (a.failedTargetTimer > 0f) {
-                float fx = node.x - a.failedTargetX;
-                float fz = node.z - a.failedTargetZ;
-                failedNearby = fx * fx + fz * fz < 36f;
-            }
-            float score = ResidentAI.targetCost(distance, assigned, node.amount, a.diligence, failedNearby);
-            if (score < bestScore) {
-                bestScore = score;
-                best = i;
-            }
+        private boolean landLineClear(float fromX,float fromZ,float toX,float toZ) {
+        float dx=toX-fromX,dz=toZ-fromZ;
+        float distance=(float)Math.sqrt(dx*dx+dz*dz);
+        int steps=Math.max(1,(int)Math.ceil(distance/1.5f));
+        for(int i=1;i<steps;i++) {
+            float t=i/(float)steps;
+            if(WorldMapLayout.isWaterWorld(fromX+dx*t,fromZ+dz*t)) return false;
         }
-        return best;
+        return true;
     }
+
+private int bestFoodNode(Agent a) {
+ int best=-1;float bestScore=Float.MAX_VALUE;
+ for(int i=0;i<foodNodes.length;i++){
+  ResourceNode n=foodNodes[i];
+  if(n==null||n.maxAmount<=0f||n.amount<0.7f||!isWalkablePoint(n.x,n.z)||!landLineClear(a.x,a.z,n.x,n.z))continue;
+  if(a.failedNodeTimer>0f&&a.failedNode==i)continue;
+  float dx=n.x-a.x,dz=n.z-a.z,dist=(float)Math.sqrt(dx*dx+dz*dz);
+  float hx=n.x-a.homeX,hz=n.z-a.homeZ,homeDist=(float)Math.sqrt(hx*hx+hz*hz);
+  if(!ResidentAI.withinLocalRange(dist,58f)||!ResidentAI.withinLocalRange(homeDist,72f))continue;
+  int assigned=foodReservations[i];
+  if(a.targetNode==i&&isFoodState(a.state))assigned=Math.max(0,assigned-1);
+  boolean failed=false;
+  if(a.failedTargetTimer>0f){float fx=n.x-a.failedTargetX,fz=n.z-a.failedTargetZ;failed=fx*fx+fz*fz<36f;}
+  float score=ResidentAI.targetCost(dist,assigned,n.amount,a.diligence,failed);
+  if(score<bestScore){bestScore=score;best=i;}
+ }
+ return best;
+}
 
     private int bestOreNode(Agent a) {
-        int best = -1;
-        float bestScore = Float.MAX_VALUE;
-        for (int i = 0; i < oreNodes.length; i++) {
-            ResourceNode node = oreNodes[i];
-            if (node == null || node.amount < 1f || !isWalkablePoint(node.x, node.z)) continue;
-            if (a.failedNodeTimer > 0f && a.failedNode == i) continue;
-            float dx = node.x - a.x;
-            float dz = node.z - a.z;
-            float distance = (float)Math.sqrt(dx * dx + dz * dz);
-            int assigned = oreReservations[i];
-            if (a.targetNode == i && ("Идёт к руде".equals(a.state) || "Добывает руду".equals(a.state))) {
-                assigned = Math.max(0, assigned - 1);
-            }
-            boolean failedNearby = false;
-            if (a.failedTargetTimer > 0f) {
-                float fx = node.x - a.failedTargetX;
-                float fz = node.z - a.failedTargetZ;
-                failedNearby = fx * fx + fz * fz < 36f;
-            }
-            float score = ResidentAI.targetCost(distance, assigned, node.amount, a.diligence, failedNearby);
-            if (score < bestScore) {
-                bestScore = score;
-                best = i;
-            }
-        }
-        return best;
-    }
+ int best=-1;float bestScore=Float.MAX_VALUE;
+ for(int i=0;i<oreNodes.length;i++){
+  ResourceNode n=oreNodes[i];
+  if(n==null||n.maxAmount<=0f||n.amount<1f||!isWalkablePoint(n.x,n.z)||!landLineClear(a.x,a.z,n.x,n.z))continue;
+  if(a.failedNodeTimer>0f&&a.failedNode==i)continue;
+  float dx=n.x-a.x,dz=n.z-a.z,dist=(float)Math.sqrt(dx*dx+dz*dz);
+  float hx=n.x-a.homeX,hz=n.z-a.homeZ,homeDist=(float)Math.sqrt(hx*hx+hz*hz);
+  if(!ResidentAI.withinLocalRange(dist,82f)||!ResidentAI.withinLocalRange(homeDist,100f))continue;
+  int assigned=oreReservations[i];
+  if(a.targetNode==i&&("Идёт к руде".equals(a.state)||"Добывает руду".equals(a.state)))assigned=Math.max(0,assigned-1);
+  boolean failed=false;
+  if(a.failedTargetTimer>0f){float fx=n.x-a.failedTargetX,fz=n.z-a.failedTargetZ;failed=fx*fx+fz*fz<36f;}
+  float score=ResidentAI.targetCost(dist,assigned,n.amount,a.diligence,failed);
+  if(score<bestScore){bestScore=score;best=i;}
+ }
+ return best;
+}
 
     private int bestTreeIndex(Agent a) {
-        int best = -1;
-        float bestScore = Float.MAX_VALUE;
-        float bestX = a.x;
-        float bestZ = a.z;
-        for (int i = 0; i < treeData.length; i++) {
-            float[] tree = treeData[i];
-            if (tree[4] < 0.8f) continue;
-            float radius = 3.2f + tree[2] * 0.35f;
-            for (int side = 0; side < 8; side++) {
-                float angle = side * (float)(Math.PI * 2.0 / 8.0);
-                float x = tree[0] + (float)Math.cos(angle) * radius;
-                float z = tree[1] + (float)Math.sin(angle) * radius;
-                if (!isWalkablePoint(x, z)) continue;
-                float dx = x - a.x;
-                float dz = z - a.z;
-                float distance = (float)Math.sqrt(dx * dx + dz * dz);
-                float score = distance + treeReservations[i] * 24f
-                    - Math.min(12f, tree[4]) * 0.7f - a.diligence * 5f;
-                if (a.failedTargetTimer > 0f) {
-                    float fx = x - a.failedTargetX;
-                    float fz = z - a.failedTargetZ;
-                    if (fx * fx + fz * fz < 36f) score += 180f;
-                }
-                if (score < bestScore) {
-                    bestScore = score;
-                    best = i;
-                    bestX = x;
-                    bestZ = z;
-                }
-            }
-        }
-        a.plannedTreeX = bestX;
-        a.plannedTreeZ = bestZ;
-        return best;
-    }
+ int best=-1;float bestScore=Float.MAX_VALUE,bestX=a.x,bestZ=a.z;
+ for(int i=0;i<treeData.length;i++){
+  float[] t=treeData[i];
+  if(t[3]<=0f||t[4]<0.8f)continue;
+  float radius=1.18f+t[2]*0.02f;
+  for(int side=0;side<8;side++){
+   float angle=side*(float)(Math.PI*2.0/8.0);
+   float x=t[0]+(float)Math.cos(angle)*radius,z=t[1]+(float)Math.sin(angle)*radius;
+   if(!isWalkablePoint(x,z)||!landLineClear(a.x,a.z,x,z))continue;
+   float dx=x-a.x,dz=z-a.z,dist=(float)Math.sqrt(dx*dx+dz*dz);
+   float hx=x-a.homeX,hz=z-a.homeZ,homeDist=(float)Math.sqrt(hx*hx+hz*hz);
+   if(!ResidentAI.withinLocalRange(dist,54f)||!ResidentAI.withinLocalRange(homeDist,68f))continue;
+   float score=dist+treeReservations[i]*24f-Math.min(12f,t[4])*0.7f-a.diligence*5f;
+   if(a.failedTargetTimer>0f){float fx=x-a.failedTargetX,fz=z-a.failedTargetZ;if(fx*fx+fz*fz<36f)score+=180f;}
+   if(score<bestScore){bestScore=score;best=i;bestX=x;bestZ=z;}
+  }
+ }
+ a.plannedTreeX=bestX;a.plannedTreeZ=bestZ;return best;
+}
 
     private Agent findSocialPartner(Agent a) {
         Agent best = null;
@@ -993,8 +824,8 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 return;
             case STUDY:
                 int index = Math.floorMod(a.id + (int)day, 12);
-                a.targetX = -44f + index * 8f + (random.nextFloat() - 0.5f) * 3f;
-                a.targetZ = -26f + (index % 3) * 5.2f + (random.nextFloat() - 0.5f) * 3f;
+                a.targetX = WorldMapLayout.worldXFromPixel(824f + (index % 4) * 42f);
+                a.targetZ = WorldMapLayout.worldZFromPixel(54f + (index / 4) * 47f);
                 a.targetNode = -1;
                 a.state = "Идёт к кристаллам";
                 setTravelDecisionWindow(a);
@@ -1126,6 +957,9 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                         a.wood = Math.min(20f, a.wood + harvested);
                         if (treeData[a.targetTree][4] < 0.8f) obstacleGridDirty = true;
                         if (treeData[a.targetTree][4] >= 0.8f && a.wood < 16f) {
+                            float towardX=treeData[a.targetTree][0]-a.x;
+                            float towardZ=treeData[a.targetTree][1]-a.z;
+                            a.facing=(float)Math.atan2(-towardX,-towardZ);
                             a.actionTimer = 2.2f;
                         } else chooseAndLockGoal(a);
                     } else chooseAndLockGoal(a);
@@ -1150,7 +984,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             float dz = a.targetZ - a.z;
             float distance = (float)Math.sqrt(dx * dx + dz * dz);
 
-            if (distance > 0.86f) {
+            float arrivalTolerance = "Идёт к дереву".equals(a.state) ? 0.18f : 0.86f;\n            if (distance > arrivalTolerance) {
                 float repelX = 0f;
                 float repelZ = 0f;
                 int cellX = gridX(a.x);
@@ -1256,6 +1090,9 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                     } else chooseAndLockGoal(a);
                 } else if ("Идёт к дереву".equals(a.state)) {
                     if (a.targetTree >= 0 && a.targetTree < treeData.length && treeData[a.targetTree][4] >= 0.8f) {
+                        float towardX=treeData[a.targetTree][0]-a.x;
+                        float towardZ=treeData[a.targetTree][1]-a.z;
+                        a.facing=(float)Math.atan2(-towardX,-towardZ);
                         a.state = "Рубит дерево";
                         a.actionTimer = 2.2f;
                     } else chooseAndLockGoal(a);
@@ -1352,6 +1189,11 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 }
             }
 
+            for(float probe=1f;probe<=3.8f;probe+=0.7f){
+                if(WorldMapLayout.isWaterWorld(a.x+dirX*probe,a.z+dirZ*probe)){
+                    safetyMargin=Math.min(safetyMargin,-4.5f);break;
+                }
+            }
             float alignment = preferredX * dirX + preferredZ * dirZ;
             float turnPenalty = Math.abs(offset) * 0.42f;
             float score = ResidentAI.steeringScore(alignment, turnPenalty, safetyMargin);
@@ -1556,8 +1398,14 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         cone = createCone(16);
         cylinder = createCylinder(14);
         ring = createRing(36);
-        ground = createGround(MAP_HALF_X, MAP_HALF_Z, 320);
-        riverWater = createRiverMesh(512);
+
+        mapProgram = createMapTextureProgram();
+        mapPositionLocation = GLES20.glGetAttribLocation(mapProgram, "aPosition");
+        mapTexCoordLocation = GLES20.glGetAttribLocation(mapProgram, "aTexCoord");
+        mapMatrixLocation = GLES20.glGetUniformLocation(mapProgram, "uMVP");
+        mapSamplerLocation = GLES20.glGetUniformLocation(mapProgram, "uTexture");
+        createMapSurface(192);
+        uploadWorldMapTexture();
         lastFrameNs = System.nanoTime();
     }
 
@@ -1603,17 +1451,18 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     }
 
     private void drawWorld() {
-        draw(ground, 0xff496b4d, 0f, 0f, 0f, 1f, 1f, 1f, 0f);
+        drawMapTexture();
         // Terrain colour variation is baked into the high-density ground mesh.
         // Mountain relief is part of the ground geometry, not overlapping cone props.
         // A winding river follows the terrain across the enlarged map.
         // Smooth continuous water ribbon above the carved riverbed.
-        draw(riverWater, 0xff367d9e, 0f, 0f, 0f, 1f, 1f, 1f, 0f);
+        
 
 
 
         // Forests are scattered across the map, leaving natural clearings.
         for (float[] t : treeData) {
+            if (t[3] <= 0f) continue;
             float x = t[0];
             if (!nearCamera(x, t[1])) continue;
             float z = t[1];
@@ -1635,6 +1484,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
 
         // Stones and small rocky outcrops.
         for (float[] rock : rockData) {
+            if (rock[2] <= 0f) continue;
             float x = rock[0];
             if (!nearCamera(x, rock[1])) continue;
             float z = rock[1];
@@ -1645,8 +1495,8 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
 
         // Sparse magical crystal fields, not buildings or settlements.
         for (int i = 0; i < 12; i++) {
-            float x = -44f + i * 8f;
-            float z = -26f + (i % 3) * 5.2f;
+            float x = WorldMapLayout.worldXFromPixel(824f + (i % 4) * 42f);
+            float z = WorldMapLayout.worldZFromPixel(54f + (i / 4) * 47f);
             float base = terrainHeight(x,z);
             draw(cone, 0xff8069b9, x, base, z, 0.38f, 1.25f, 0.38f, i * 17f);
             draw(cone, 0xffbba5ef, x + 0.30f, base, z + 0.18f,
@@ -1856,6 +1706,105 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         draw(cube, color, (x1+x2)*0.5f, 0.055f, (z1+z2)*0.5f,
             len, 0.035f, thickness, angle);
     }
+
+    private void createMapSurface(int segments) {
+        int grid = segments + 1;
+        float[] points = new float[grid * grid * 3];
+        float[] tex = new float[grid * grid * 2];
+        for (int z = 0; z <= segments; z++) {
+            for (int x = 0; x <= segments; x++) {
+                float wx = -MAP_HALF_X + 2f * MAP_HALF_X * x / segments;
+                float wz = -MAP_HALF_Z + 2f * MAP_HALF_Z * z / segments;
+                int i = z * grid + x;
+                points[i * 3] = wx;
+                points[i * 3 + 1] = terrainHeight(wx, wz);
+                points[i * 3 + 2] = wz;
+                tex[i * 2] = x / (float)segments;
+                tex[i * 2 + 1] = z / (float)segments;
+            }
+        }
+        float[] vertices = new float[segments * segments * 18];
+        float[] coords = new float[segments * segments * 12];
+        int out = 0;
+        for (int z = 0; z < segments; z++) {
+            for (int x = 0; x < segments; x++) {
+                int a = z * grid + x, b = a + 1, c = a + grid, d = c + 1;
+                out = appendMapVertex(vertices, coords, out, points, tex, a);
+                out = appendMapVertex(vertices, coords, out, points, tex, c);
+                out = appendMapVertex(vertices, coords, out, points, tex, b);
+                out = appendMapVertex(vertices, coords, out, points, tex, b);
+                out = appendMapVertex(vertices, coords, out, points, tex, c);
+                out = appendMapVertex(vertices, coords, out, points, tex, d);
+            }
+        }
+        mapVertexBuffer = directFloatBuffer(vertices);
+        mapTexCoordBuffer = directFloatBuffer(coords);
+        mapVertexCount = vertices.length / 3;
+    }
+
+    private int appendMapVertex(float[] vertices, float[] coords, int out,
+                                float[] points, float[] tex, int source) {
+        System.arraycopy(points, source * 3, vertices, out * 3, 3);
+        System.arraycopy(tex, source * 2, coords, out * 2, 2);
+        return out + 1;
+    }
+
+    private FloatBuffer directFloatBuffer(float[] values) {
+        ByteBuffer bytes = ByteBuffer.allocateDirect(values.length * 4).order(ByteOrder.nativeOrder());
+        FloatBuffer buffer = bytes.asFloatBuffer();
+        buffer.put(values);
+        buffer.position(0);
+        return buffer;
+    }
+
+    private void uploadWorldMapTexture() {
+        Bitmap bitmap = WorldMapTexture.create(1024, 576);
+        int[] textures = new int[1];
+        GLES20.glGenTextures(1, textures, 0);
+        mapTexture = textures[0];
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, mapTexture);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
+        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0);
+        bitmap.recycle();
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0);
+    }
+
+    private void drawMapTexture() {
+        if (mapProgram == 0 || mapTexture == 0 || mapVertexBuffer == null) return;
+        Matrix.setIdentityM(model, 0);
+        Matrix.multiplyMM(mvp, 0, viewProjection, 0, model, 0);
+        GLES20.glUseProgram(mapProgram);
+        GLES20.glUniformMatrix4fv(mapMatrixLocation, 1, false, mvp, 0);
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, mapTexture);
+        GLES20.glUniform1i(mapSamplerLocation, 0);
+        mapVertexBuffer.position(0);
+        mapTexCoordBuffer.position(0);
+        GLES20.glEnableVertexAttribArray(mapPositionLocation);
+        GLES20.glVertexAttribPointer(mapPositionLocation, 3, GLES20.GL_FLOAT, false, 12, mapVertexBuffer);
+        GLES20.glEnableVertexAttribArray(mapTexCoordLocation);
+        GLES20.glVertexAttribPointer(mapTexCoordLocation, 2, GLES20.GL_FLOAT, false, 8, mapTexCoordBuffer);
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, mapVertexCount);
+        GLES20.glDisableVertexAttribArray(mapPositionLocation);
+        GLES20.glDisableVertexAttribArray(mapTexCoordLocation);
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0);
+    }
+
+    private int createMapTextureProgram() {
+ String vertex="attribute vec4 aPosition;\n"+"attribute vec2 aTexCoord;\n"+
+  "uniform mat4 uMVP;\n"+"varying vec2 vTexCoord;\n"+
+  "void main(){ gl_Position=uMVP*aPosition; vTexCoord=aTexCoord; }";
+ String fragment="precision mediump float;\n"+"uniform sampler2D uTexture;\n"+
+  "varying vec2 vTexCoord;\n"+"void main(){ gl_FragColor=texture2D(uTexture,vTexCoord); }";
+ int vs=compileShader(GLES20.GL_VERTEX_SHADER,vertex),fs=compileShader(GLES20.GL_FRAGMENT_SHADER,fragment);
+ int p=GLES20.glCreateProgram();GLES20.glAttachShader(p,vs);GLES20.glAttachShader(p,fs);GLES20.glLinkProgram(p);
+ int[] status=new int[1];GLES20.glGetProgramiv(p,GLES20.GL_LINK_STATUS,status,0);
+ if(status[0]==0){String err=GLES20.glGetProgramInfoLog(p);GLES20.glDeleteProgram(p);throw new RuntimeException("Map texture shader link failed: "+err);}
+ GLES20.glDeleteShader(vs);GLES20.glDeleteShader(fs);return p;
+}
 
     private void draw(Mesh mesh, int color, float x, float y, float z,
                       float sx, float sy, float sz, float rotationY) {
@@ -2318,7 +2267,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                     float nextAngle = pointerAngle(event);
                     if (pinchDistance > 0f && nextDistance > 0f) {
                         cameraDistance *= pinchDistance / nextDistance;
-                        cameraDistance = Math.max(18f, Math.min(340f, cameraDistance));
+                        cameraDistance = Math.max(18f, Math.min(420f, cameraDistance));
                     }
                     float delta = nextAngle - twoFingerAngle;
                     while (delta > Math.PI) delta -= (float)(Math.PI * 2.0);

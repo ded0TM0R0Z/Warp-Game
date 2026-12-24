@@ -42,6 +42,13 @@ public class ResidentAITest {
     }
 
     @Test
+    public void resourceTargetsStayInsideTheLocalWorkArea() {
+        assertTrue(ResidentAI.withinLocalRange(38f, 64f));
+        assertTrue(!ResidentAI.withinLocalRange(88f, 64f));
+        assertTrue(!ResidentAI.withinLocalRange(-1f, 64f));
+    }
+
+    @Test
     public void targetCostIncreasesWithCrowding() {
         float open = ResidentAI.targetCost(20f, 0, 5f, 0.5f, false);
         float crowded = ResidentAI.targetCost(20f, 3, 5f, 0.5f, false);

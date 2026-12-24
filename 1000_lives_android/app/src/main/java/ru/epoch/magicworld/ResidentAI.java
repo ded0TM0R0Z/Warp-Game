@@ -173,6 +173,10 @@ final class ResidentAI {
         return bestGoal;
     }
 
+    static boolean withinLocalRange(float distance, float maxDistance) {
+        return distance >= 0f && maxDistance >= 0f && distance <= maxDistance;
+    }
+
     static float targetCost(
         float distance,
         int nearbyWorkers,
