@@ -58,7 +58,8 @@ public class RpgSystemsTest {
         assertEquals(1,inventory.add(ItemCatalog.get("healing_potion"),1));
         ItemUseService.UseResult result=new ItemUseService().use("healing_potion",inventory,character);
         assertTrue(result.used);
-        assertEquals(100,character.getCurrentHealth());\n        assertEquals(30,result.healthRestored);
+        assertEquals(100,character.getCurrentHealth());
+        assertEquals(30,result.healthRestored);
         assertEquals(0,inventory.count("healing_potion"));
     }
 
