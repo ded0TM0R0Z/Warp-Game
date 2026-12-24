@@ -97,12 +97,18 @@ public class ResidentSimulationCoreTest {
         assertEquals(100f, sim.relationship(child.id(), father.id()), 0.001f);
         assertTrue("a newborn should begin as a child", child.isChild());
         boolean birthRecorded = false;
+        boolean pregnancyRecorded = false;
         for (WorldHistoryLog.Event event : sim.history().snapshot()) {
             if (event.type == WorldHistoryLog.Type.BIRTH
                 && event.subjectId == child.id() && event.relatedId == mother.id()) {
                 birthRecorded = true;
             }
+            if (event.type == WorldHistoryLog.Type.PREGNANCY_STARTED
+                && event.subjectId == mother.id() && event.relatedId == father.id()) {
+                pregnancyRecorded = true;
+            }
         }
+        assertTrue("pregnancy should be recorded in world history", pregnancyRecorded);
         assertTrue("family birth should be recorded in world history", birthRecorded);
 
         child.setPosition(mother.x() + 40f, mother.z());
