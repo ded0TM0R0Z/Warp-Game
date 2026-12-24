@@ -1,0 +1,55 @@
+package ru.epoch.magicworld;
+
+import org.junit.Test;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+public class WildlifePredatorSimulationTest {
+    @Test public void predatorPacksSpawnOnSafeTerrainAndRemainFinite() {
+        WildlifeSimulation wildlife = new WildlifeSimulation(MapGeography.SEED);
+        assertEquals(8, wildlife.predatorCount());
+        for (int i = 0; i < wildlife.predatorCount(); i++) {
+            assertTrue(WildlifeSimulation.isSafePosition(
+                wildlife.predatorX(i), wildlife.predatorZ(i)));
+            assertTrue(wildlife.predatorRadius(i) >= 0.82f);
+            assertTrue(wildlife.predatorRadius(i) <= 0.98f);
+        }
+
+        wildlife.update(1_000L);
+        for (long time = 1_180L; time <= 61_000L; time += 180L) {
+            wildlife.update(time);
+        }
+        for (int i = 0; i < wildlife.predatorCount(); i++) {
+            assertTrue("predators must avoid unsafe terrain",
+                WildlifeSimulation.isSafePosition(
+                    wildlife.predatorX(i), wildlife.predatorZ(i)));
+            assertFalse(Float.isNaN(wildlife.predatorX(i)));
+            assertFalse(Float.isInfinite(wildlife.predatorZ(i)));
+        }
+    }
+
+    @Test public void successfulHuntRemovesPreyAndRecordsPredation() {
+        WildlifeSimulation wildlife = new WildlifeSimulation(MapGeography.SEED);
+        long preyId = wildlife.id(0);
+        long predatorId = wildlife.predatorId(0);
+        assertTrue(wildlife.killByPredator(preyId, predatorId));
+        assertFalse(wildlife.isPreyAlive(preyId));
+        boolean predationRecorded = false;
+        boolean preyDeathRecorded = false;
+        for (WorldHistoryLog.Event event : wildlife.history().snapshot()) {
+            if (event.type == WorldHistoryLog.Type.PREDATION
+                && event.subjectId == predatorId && event.relatedId == preyId) {
+                predationRecorded = true;
+            }
+            if (event.type == WorldHistoryLog.Type.WILDLIFE_DEATH
+                && event.subjectId == preyId && event.relatedId == predatorId) {
+                preyDeathRecorded = true;
+            }
+        }
+        assertTrue("the food chain event should be recorded", predationRecorded);
+        assertTrue("the prey death should identify its predator", preyDeathRecorded);
+        assertFalse("a second predator cannot kill an already dead animal",
+            wildlife.killByPredator(preyId, predatorId + 1L));
+    }
+}
