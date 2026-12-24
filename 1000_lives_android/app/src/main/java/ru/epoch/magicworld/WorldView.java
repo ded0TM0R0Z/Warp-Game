@@ -580,6 +580,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             }
         }
         a.waterSpot = bestSpot;
+        if (bestSpot >= 0) waterReservations[bestSpot]++;
         a.targetNode = -1;
         if (bestSpot >= 0) {
             a.targetX = waterSpotX[bestSpot];
@@ -709,15 +710,22 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private Agent findSocialPartner(Agent a) {
         Agent best = null;
         float bestScore = 22f * 22f;
-        for (Agent candidate : agents) {
-            if (candidate == a || candidate.age < 10 || isActionState(candidate.state) ||
-                candidate.socialPartnerId >= 0 || ((candidate.age < 12) != (a.age < 12))) continue;
-            float dx = candidate.x - a.x;
-            float dz = candidate.z - a.z;
-            float d2 = dx * dx + dz * dz;
-            if (d2 < bestScore && (candidate.socialNeed > 28f || candidate.state.startsWith("Исслед"))) {
-                best = candidate;
-                bestScore = d2;
+        int cellX = gridX(a.x);
+        int cellZ = gridZ(a.z);
+        // 22 units fit inside a three-cell search radius; avoid scanning the whole population.
+        for (int gx = Math.max(0, cellX - 3); gx <= Math.min(agentGrid.length - 1, cellX + 3); gx++) {
+            for (int gz = Math.max(0, cellZ - 3); gz <= Math.min(agentGrid[0].length - 1, cellZ + 3); gz++) {
+                for (Agent candidate : agentGrid[gx][gz]) {
+                    if (candidate == a || candidate.age < 10 || isActionState(candidate.state) ||
+                        candidate.socialPartnerId >= 0 || ((candidate.age < 12) != (a.age < 12))) continue;
+                    float dx = candidate.x - a.x;
+                    float dz = candidate.z - a.z;
+                    float d2 = dx * dx + dz * dz;
+                    if (d2 < bestScore && (candidate.socialNeed > 28f || candidate.state.startsWith("Исслед"))) {
+                        best = candidate;
+                        bestScore = d2;
+                    }
+                }
             }
         }
         return best;
@@ -770,6 +778,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             case FIND_FOOD:
                 if (foodIndex >= 0) {
                     a.targetNode = foodIndex;
+                    foodReservations[foodIndex]++;
                     a.targetX = foodNodes[foodIndex].x;
                     a.targetZ = foodNodes[foodIndex].z;
                     a.state = "Идёт за пищей";
@@ -810,6 +819,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             case MINE:
                 if (oreIndex >= 0) {
                     a.targetNode = oreIndex;
+                    oreReservations[oreIndex]++;
                     a.targetX = oreNodes[oreIndex].x;
                     a.targetZ = oreNodes[oreIndex].z;
                     a.state = "Идёт к руде";
@@ -999,6 +1009,9 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                     moveX /= len;
                     moveZ /= len;
                 }
+                float steeringAngle = chooseSteeringAngle(a, moveX, moveZ, cellX, cellZ);
+                moveX = (float)Math.cos(steeringAngle);
+                moveZ = (float)Math.sin(steeringAngle);
                 float pace = (0.82f + (a.race % 3) * 0.07f) * (1f - a.fatigue * 0.0018f);
                 float step = Math.min(distance, dt * pace);
                 float nextX = a.x + moveX * step;
@@ -1091,6 +1104,66 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         if (a.fatigue > 99f) a.health -= dt * 0.12f;
         if (a.age > 85) a.health -= dt * 0.018f;
         a.health = Math.max(0f, Math.min(100f, a.health));
+    }
+
+    private float chooseSteeringAngle(Agent a, float preferredX, float preferredZ,
+                                       int cellX, int cellZ) {
+        float baseAngle = (float)Math.atan2(preferredZ, preferredX);
+        final float[] offsets = {-1.57f, -1.05f, -0.52f, 0f, 0.52f, 1.05f, 1.57f};
+        float bestAngle = baseAngle;
+        float bestScore = -Float.MAX_VALUE;
+
+        for (float offset : offsets) {
+            float angle = baseAngle + offset;
+            float dirX = (float)Math.cos(angle);
+            float dirZ = (float)Math.sin(angle);
+            float safetyMargin = 100f;
+
+            // Measure clearance to the entire short forward segment, not just the next frame.
+            for (int gx = Math.max(0, cellX - 2); gx <= Math.min(obstacleGrid.length - 1, cellX + 2); gx++) {
+                for (int gz = Math.max(0, cellZ - 2); gz <= Math.min(obstacleGrid[0].length - 1, cellZ + 2); gz++) {
+                    for (Obstacle obstacle : obstacleGrid[gx][gz]) {
+                        float ox = obstacle.x - a.x;
+                        float oz = obstacle.z - a.z;
+                        float along = Math.max(0f, Math.min(3.2f, ox * dirX + oz * dirZ));
+                        float nearX = ox - dirX * along;
+                        float nearZ = oz - dirZ * along;
+                        float distance = (float)Math.sqrt(nearX * nearX + nearZ * nearZ);
+                        safetyMargin = Math.min(safetyMargin, distance - obstacle.radius - 1.25f);
+                    }
+                }
+            }
+
+            // Preserve a small personal space around other residents at the predicted position.
+            float checkX = a.x + dirX * 1.35f;
+            float checkZ = a.z + dirZ * 1.35f;
+            for (int gx = Math.max(0, cellX - 1); gx <= Math.min(agentGrid.length - 1, cellX + 1); gx++) {
+                for (int gz = Math.max(0, cellZ - 1); gz <= Math.min(agentGrid[0].length - 1, cellZ + 1); gz++) {
+                    for (Agent other : agentGrid[gx][gz]) {
+                        if (other == a) continue;
+                        float dx = checkX - other.x;
+                        float dz = checkZ - other.z;
+                        float distance = (float)Math.sqrt(dx * dx + dz * dz);
+                        safetyMargin = Math.min(safetyMargin, distance - 0.95f);
+                    }
+                }
+            }
+
+            float alignment = preferredX * dirX + preferredZ * dirZ;
+            float turnPenalty = Math.abs(offset) * 0.42f;
+            float score = ResidentAI.steeringScore(alignment, turnPenalty, safetyMargin);
+
+            float edgeX = a.x + dirX * 2.5f;
+            float edgeZ = a.z + dirZ * 2.5f;
+            if (edgeX < -MAP_HALF_X + 3f || edgeX > MAP_HALF_X - 3f ||
+                edgeZ < -MAP_HALF_Z + 3f || edgeZ > MAP_HALF_Z - 3f) score -= 18f;
+
+            if (score > bestScore) {
+                bestScore = score;
+                bestAngle = angle;
+            }
+        }
+        return bestAngle;
     }
 
     private int gridX(float x) {
