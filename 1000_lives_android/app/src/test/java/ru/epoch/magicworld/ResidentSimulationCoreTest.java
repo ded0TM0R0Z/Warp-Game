@@ -137,6 +137,36 @@ public class ResidentSimulationCoreTest {
         assertEquals(1, additionalChildren);
     }
 
+    @Test public void pregnancyKeepsTheConceptionFatherIdentity() {
+        ResidentSimulationCore sim = new ResidentSimulationCore();
+        ResidentProfile mother = new ResidentProfile(1L, ResidentProfile.Sex.FEMALE,
+            25f * 365.25f, ResidentProfile.Profession.NONE, 0f, 0f, 3L);
+        ResidentProfile father = new ResidentProfile(2L, ResidentProfile.Sex.MALE,
+            26f * 365.25f, ResidentProfile.Profession.NONE, 1f, 0f, 4L);
+        ResidentProfile newPartner = new ResidentProfile(3L, ResidentProfile.Sex.MALE,
+            27f * 365.25f, ResidentProfile.Profession.NONE, 2f, 0f, 5L);
+        mother.setNeeds(10f, 10f, 10f, 95f);
+        father.setNeeds(10f, 10f, 10f, 95f);
+        sim.addResident(mother);
+        sim.addResident(father);
+        for (int i = 0; i < 4; i++) sim.advance(8f);
+
+        sim.addResident(newPartner);
+        mother.setPartnerId(newPartner.id());
+        father.setPartnerId(-1L);
+        newPartner.setPartnerId(mother.id());
+        for (int i = 0; i < 8; i++) sim.advance(8f);
+
+        ResidentProfile child = null;
+        for (ResidentProfile resident : sim.residents()) {
+            if (resident.hasParents()) { child = resident; break; }
+        }
+        assertTrue("pregnancy should complete after the conception partner changes", child != null);
+        assertEquals(mother.id(), child.motherId());
+        assertEquals("lineage must retain the father present at conception",
+            father.id(), child.fatherId());
+    }
+
     @Test public void pregnancyIsCancelledAndRecordedIfTheFatherDies() {
         ResidentSimulationCore sim = new ResidentSimulationCore();
         ResidentProfile mother = new ResidentProfile(1L, ResidentProfile.Sex.FEMALE,
