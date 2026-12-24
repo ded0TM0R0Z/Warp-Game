@@ -143,6 +143,19 @@ final class RpgPlaySession {
         return lastMessage;
     }
 
+    boolean isSpellUnlocked(MagicSystem.Skill skill) {
+        return skill != null && profile.getMagic().getRank(skill) > 0;
+    }
+
+    String spellName(MagicSystem.Skill skill) {
+        MagicSystem.Spell spell = MagicSystem.getSpell(skill);
+        return spell == null ? "ЗАКЛИНАНИЕ" : spell.name;
+    }
+
+    int spellRank(MagicSystem.Skill skill) {
+        return skill == null ? 0 : profile.getMagic().getRank(skill);
+    }
+
     private void finishEncounter(CombatSystem.Result result) {
         combat.awardExperienceForDefeat(profile.asFighter(), result, 80);
         LootTable.GrantResult drops = LootTable.grant(
