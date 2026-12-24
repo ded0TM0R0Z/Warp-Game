@@ -149,6 +149,12 @@ final class ResidentAI {
             || "Собирает".equals(state) || "Ест".equals(state);
     }
 
+    static boolean shouldReprioritizeForHunger(
+        float hunger, float threshold, boolean foodGoal, boolean waterGoal, boolean fallbackActive
+    ) {
+        return hunger >= threshold && !foodGoal && !waterGoal && !fallbackActive;
+    }
+
     static boolean shouldReplan(float decisionTimer, boolean actionActive) {
         return decisionTimer <= 0f && !actionActive;
     }
