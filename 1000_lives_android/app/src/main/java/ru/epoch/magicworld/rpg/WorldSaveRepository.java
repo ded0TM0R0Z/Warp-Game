@@ -26,18 +26,35 @@ public final class WorldSaveRepository {
     public LoadResult load(){
         try{
             String raw=storage.read(SAVE_KEY);
-            if(raw!=null&&!raw.trim().isEmpty())return new LoadResult(WorldSaveData.fromJson(raw),null,null);
+            String currentError=null;
+            if(raw!=null&&!raw.trim().isEmpty()){
+                try{
+                    return new LoadResult(WorldSaveData.fromJson(raw),null,null);
+                }catch(JSONException invalidCurrentSave){
+                    currentError="Текущее сохранение повреждено";
+                }
+            }
             String legacy=storage.read(LEGACY_SAVE_KEY);
-            if(legacy==null||legacy.trim().isEmpty())return new LoadResult(null,"Сохранение не найдено",null);
-            WorldSaveData migrated=WorldSaveData.fromJson(legacy);
+            if(legacy==null||legacy.trim().isEmpty()){
+                return new LoadResult(null,currentError==null?"Сохранение не найдено":
+                    "Повреждённое или несовместимое сохранение",null);
+            }
+            WorldSaveData migrated;
+            try{
+                migrated=WorldSaveData.fromJson(legacy);
+            }catch(JSONException invalidLegacySave){
+                return new LoadResult(null,"Повреждённое или несовместимое сохранение",null);
+            }
             try{
                 storage.writeAtomically(SAVE_KEY,migrated.toJson());
-                return new LoadResult(migrated,null,null);
+                return new LoadResult(migrated,null,currentError==null?null:
+                    "Текущее сохранение повреждено; восстановлена предыдущая копия");
             }catch(Exception migrationError){
-                return new LoadResult(migrated,null,"Сохранение загружено, но обновлённую копию записать не удалось");
+                return new LoadResult(migrated,null,currentError==null?
+                    "Сохранение загружено, но обновлённую копию записать не удалось":
+                    "Текущее сохранение повреждено; предыдущая копия загружена, но не мигрирована");
             }
-        }catch(JSONException e){return new LoadResult(null,"Повреждённое или несовместимое сохранение",null);}
-        catch(Exception e){return new LoadResult(null,"Не удалось прочитать сохранение",null);}
+        }catch(Exception e){return new LoadResult(null,"Не удалось прочитать сохранение",null);}
     }
     public void delete()throws Exception{
         storage.delete(SAVE_KEY);
