@@ -2,6 +2,7 @@ package ru.epoch.magicworld;
 
 import org.junit.Test;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertEquals;
 
 public class WildlifeSimulationTest {
     @Test
@@ -78,8 +79,16 @@ public class WildlifeSimulationTest {
             if (wildlife.motherId(i) < 0L) continue;
             newborns++;
             assertTrue("newborn identity must be unique", wildlife.id(i) != wildlife.motherId(i));
-            assertTrue("offspring must remain in the mother's herd",
-                wildlife.herdId(i) >= 0 && wildlife.herdId(i) < 8);
+            int motherIndex = -1;
+            for (int candidate = 0; candidate < wildlife.count(); candidate++) {
+                if (wildlife.id(candidate) == wildlife.motherId(i)) {
+                    motherIndex = candidate;
+                    break;
+                }
+            }
+            assertTrue("living mother should remain addressable", motherIndex >= 0);
+            assertEquals("offspring must stay in the mother's herd",
+                wildlife.herdId(motherIndex), wildlife.herdId(i));
             assertTrue("offspring retain a smaller body scale", wildlife.radius(i) < 0.52f);
         }
         assertTrue("successful births should preserve parent links", newborns > 0);
