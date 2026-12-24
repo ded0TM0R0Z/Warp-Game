@@ -260,23 +260,65 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         }
         for (int i = 0; i < hillData.length; i++) {
             double angle = (Math.PI * 2.0 * i / hillData.length) + (r.nextFloat() - 0.5f) * 0.28f;
-            float distance = 31f + r.nextFloat() * 18f;
+            float distance = 62f + r.nextFloat() * 37f;
             hillData[i][0] = (float)Math.cos(angle) * distance;
             hillData[i][1] = (float)Math.sin(angle) * distance * 0.72f;
-            hillData[i][2] = 5f + r.nextFloat() * 8f;
+            hillData[i][2] = 8f + r.nextFloat() * 14f;
+        }
+        for (int i = 0; i < groundPatchData.length; i++) {
+            float x = -MAP_HALF_X + r.nextFloat() * MAP_HALF_X * 2f;
+            float z = -MAP_HALF_Z + r.nextFloat() * MAP_HALF_Z * 2f;
+            groundPatchData[i][0] = x;
+            groundPatchData[i][1] = z;
+            groundPatchData[i][2] = 4f + r.nextFloat() * 11f;
+            groundPatchData[i][3] = r.nextFloat();
+        }
+    }
+
+    private void createResources() {
+        Random r = new Random(83921L);
+        String savedFood = prefs.getString("foodNodes", "");
+        String[] foodAmounts = savedFood.isEmpty() ? new String[0] : savedFood.split(",");
+        for (int i = 0; i < foodNodes.length; i++) {
+            float x, z;
+            int attempts = 0;
+            do {
+                x = -MAP_HALF_X + 7f + r.nextFloat() * (MAP_HALF_X * 2f - 14f);
+                z = -MAP_HALF_Z + 7f + r.nextFloat() * (MAP_HALF_Z * 2f - 14f);
+                attempts++;
+            } while (Math.abs(z - riverCenterZ(x)) < 6f && attempts < 60);
+            ResourceNode node = new ResourceNode(x, z, 12f + r.nextFloat() * 9f, 0.13f);
+            if (i < foodAmounts.length) {
+                try { node.amount = Math.max(0f, Math.min(node.maxAmount, Float.parseFloat(foodAmounts[i]))); }
+                catch (NumberFormatException ignored) { }
+            }
+            foodNodes[i] = node;
+        }
+        String savedOre = prefs.getString("oreNodes", "");
+        String[] oreAmounts = savedOre.isEmpty() ? new String[0] : savedOre.split(",");
+        for (int i = 0; i < oreNodes.length; i++) {
+            float x = -MAP_HALF_X + 8f + r.nextFloat() * (MAP_HALF_X * 2f - 16f);
+            float z = -MAP_HALF_Z + 8f + r.nextFloat() * (MAP_HALF_Z * 2f - 16f);
+            ResourceNode node = new ResourceNode(x, z, 18f + r.nextFloat() * 18f, 0.015f);
+            if (i < oreAmounts.length) {
+                try { node.amount = Math.max(0f, Math.min(node.maxAmount, Float.parseFloat(oreAmounts[i]))); }
+                catch (NumberFormatException ignored) { }
+            }
+            oreNodes[i] = node;
         }
     }
 
     private float riverCenterZ(float x) {
-        return 0.29f * x - 1.5f * (float)Math.sin(x * 0.055f);
+        return 0.17f * x + 5.1f * (float)Math.sin(x * 0.034f) + 2.2f * (float)Math.sin(x * 0.091f + 0.7f);
     }
 
     private float terrainHeight(float x, float z) {
-        float naturalRelief = 0.22f * (float)Math.sin(x * 0.075f) * (float)Math.cos(z * 0.085f)
-            + 0.13f * (float)Math.sin((x + z) * 0.13f)
-            + 0.09f * (float)Math.cos(z * 0.19f - x * 0.035f);
+        float naturalRelief = 0.75f * (float)Math.sin(x * 0.031f) * (float)Math.cos(z * 0.037f)
+            + 0.42f * (float)Math.sin((x + z) * 0.061f)
+            + 0.26f * (float)Math.cos(z * 0.092f - x * 0.025f)
+            + 0.18f * (float)Math.sin(x * 0.17f + z * 0.13f);
         // Flatten the riverbed so the water ribbon stays visible above the terrain.
-        float riverFade = Math.min(1f, Math.abs(z - riverCenterZ(x)) / 4.5f);
+        float riverFade = Math.min(1f, Math.abs(z - riverCenterZ(x)) / 6f);
         return naturalRelief * riverFade;
     }
 
@@ -309,7 +351,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         cone = createCone(16);
         cylinder = createCylinder(14);
         ring = createRing(36);
-        ground = createGround(MAP_HALF_X, MAP_HALF_Z, 76);
+        ground = createGround(MAP_HALF_X, MAP_HALF_Z, 128);
         lastFrameNs = System.nanoTime();
     }
 
