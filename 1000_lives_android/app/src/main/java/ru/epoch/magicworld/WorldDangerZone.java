@@ -1,6 +1,6 @@
 package ru.epoch.magicworld;
 
-/** Lightweight hazard volume used by resident perception and flee planning. */
+/** Lightweight hazard volume shared by resident and wildlife perception. */
 public final class WorldDangerZone {
     private final long id;
     private final float x;
