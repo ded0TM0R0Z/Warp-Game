@@ -1,6 +1,7 @@
 package ru.epoch.magicworld;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
@@ -50,6 +51,14 @@ public final class MainActivity extends Activity {
     private FrameLayout firstPersonOverlay;
     private JoystickView joystick;
     private RpgPlaySession rpgSession;
+    private TextView attackButton;
+    private TextView spellSlotOneButton;
+    private TextView spellSlotTwoButton;
+    private TextView jumpButton;
+    private TextView utilityToggle;
+    private LinearLayout utilityActions;
+    private ru.epoch.magicworld.rpg.MagicSystem.Skill spellSlotOne;
+    private ru.epoch.magicworld.rpg.MagicSystem.Skill spellSlotTwo;
     private static final float[] TIME_SPEEDS = {
         0f, 0.5f, 1f, 2f, 4f, 8f, 16f, 32f, 50f, 100f
     };
@@ -216,7 +225,7 @@ public final class MainActivity extends Activity {
                 dp(245), dp(66), Gravity.TOP | Gravity.START);
         logParams.setMargins(dp(10), dp(112), dp(8), dp(4));
         firstPersonOverlay.addView(combatLog, logParams);
-        combatLog.setText("Левый стик — ходьба. Свайп справа — обзор. Красная сфера — тренировочная цель.");
+        combatLog.setText("Стик слева — движение. Свайп справа — обзор. Удерживайте плюс заклинания, чтобы сменить его.");
 
         TextView crosshair = new TextView(this);
         crosshair.setText("+");
@@ -228,26 +237,73 @@ public final class MainActivity extends Activity {
                 dp(34), dp(34), Gravity.CENTER);
         firstPersonOverlay.addView(crosshair, crosshairParams);
 
+        // Fixed-position joystick: its base never follows the finger.
         joystick = new JoystickView(this, (forward, strafe) -> {
             if (mapView != null) mapView.setMovementInput(forward, strafe);
         });
         FrameLayout.LayoutParams joystickParams = new FrameLayout.LayoutParams(
                 dp(142), dp(142), Gravity.BOTTOM | Gravity.START);
-        joystickParams.setMargins(dp(12), dp(8), dp(8), dp(14));
+        joystickParams.setMargins(dp(18), dp(8), dp(8), dp(18));
         firstPersonOverlay.addView(joystick, joystickParams);
 
-        LinearLayout actions = new LinearLayout(this);
-        actions.setOrientation(LinearLayout.VERTICAL);
-        actions.setPadding(dp(4), dp(4), dp(4), dp(4));
-        actions.setBackground(roundedBackground(0x99131d17, 0x66536c54));
-        String[] labels = {"УДАР", "ВЕТЕР", "РАЗЛОМ", "МОЛНИЯ", "ЗЕЛЬЕ HP", "ЗЕЛЬЕ MP",
-                "КРАФТ", "ФОКУС", "ОТРАВА", "РЕГЕН", "ОРУЖИЕ", "БРОНЯ",
-                "СУМКА", "УРОН", "СИЛА +", "ВЕТЕР +", "РАЗЛОМ +", "МОЛНИЯ +", "СОХРАНИТЬ"};
+        attackButton = createCombatButton("АТАКА", true);
+        attackButton.setContentDescription("Физическая атака");
+        attackButton.setOnClickListener(v -> runRpgAction(rpgSession.attack()));
+        FrameLayout.LayoutParams attackParams = new FrameLayout.LayoutParams(
+                dp(88), dp(88), Gravity.BOTTOM | Gravity.END);
+        attackParams.setMargins(dp(4), dp(4), dp(18), dp(18));
+        firstPersonOverlay.addView(attackButton, attackParams);
+
+        spellSlotOneButton = createCombatButton("+", false);
+        spellSlotOneButton.setContentDescription("Выбрать или применить первое заклинание");
+        spellSlotOneButton.setOnClickListener(v -> {
+            if (spellSlotOne == null) chooseSpellForSlot(0);
+            else runRpgAction(rpgSession.cast(spellSlotOne));
+        });
+        spellSlotOneButton.setOnLongClickListener(v -> {
+            chooseSpellForSlot(0);
+            return true;
+        });
+        FrameLayout.LayoutParams spellOneParams = new FrameLayout.LayoutParams(
+                dp(62), dp(62), Gravity.BOTTOM | Gravity.END);
+        spellOneParams.setMargins(dp(4), dp(4), dp(118), dp(25));
+        firstPersonOverlay.addView(spellSlotOneButton, spellOneParams);
+
+        spellSlotTwoButton = createCombatButton("+", false);
+        spellSlotTwoButton.setContentDescription("Выбрать или применить второе заклинание");
+        spellSlotTwoButton.setOnClickListener(v -> {
+            if (spellSlotTwo == null) chooseSpellForSlot(1);
+            else runRpgAction(rpgSession.cast(spellSlotTwo));
+        });
+        spellSlotTwoButton.setOnLongClickListener(v -> {
+            chooseSpellForSlot(1);
+            return true;
+        });
+        FrameLayout.LayoutParams spellTwoParams = new FrameLayout.LayoutParams(
+                dp(62), dp(62), Gravity.BOTTOM | Gravity.END);
+        spellTwoParams.setMargins(dp(4), dp(4), dp(190), dp(25));
+        firstPersonOverlay.addView(spellSlotTwoButton, spellTwoParams);
+
+        jumpButton = createCombatButton("ПРЫЖОК", false);
+        jumpButton.setTextSize(9f);
+        jumpButton.setContentDescription("Прыжок");
+        jumpButton.setOnClickListener(v -> {
+            if (mapView != null) mapView.requestJump();
+        });
+        FrameLayout.LayoutParams jumpParams = new FrameLayout.LayoutParams(
+                dp(58), dp(58), Gravity.BOTTOM | Gravity.END);
+        jumpParams.setMargins(dp(4), dp(4), dp(30), dp(116));
+        firstPersonOverlay.addView(jumpButton, jumpParams);
+
+        utilityActions = new LinearLayout(this);
+        utilityActions.setOrientation(LinearLayout.VERTICAL);
+        utilityActions.setPadding(dp(4), dp(4), dp(4), dp(4));
+        utilityActions.setBackground(roundedBackground(0xee131d17, 0xff536c54));
+        utilityActions.setVisibility(View.GONE);
+        String[] labels = {"ЗЕЛЬЕ HP", "ЗЕЛЬЕ MP", "КРАФТ", "ФОКУС", "ОТРАВА",
+                "РЕГЕН", "ОРУЖИЕ", "БРОНЯ", "СУМКА", "УРОН", "СИЛА +",
+                "ВЕТЕР +", "РАЗЛОМ +", "МОЛНИЯ +", "СОХРАНИТЬ"};
         Runnable[] actionsRun = {
-                () -> runRpgAction(rpgSession.attack()),
-                () -> runRpgAction(rpgSession.cast(ru.epoch.magicworld.rpg.MagicSystem.Skill.WIND_SPIRIT)),
-                () -> runRpgAction(rpgSession.cast(ru.epoch.magicworld.rpg.MagicSystem.Skill.EARTHEN_RIFT)),
-                () -> runRpgAction(rpgSession.cast(ru.epoch.magicworld.rpg.MagicSystem.Skill.CHAIN_LIGHTNING)),
                 () -> runRpgAction(rpgSession.useHealingPotion()),
                 () -> runRpgAction(rpgSession.useManaPotion()),
                 () -> runRpgAction(rpgSession.craftHealingPotion()),
@@ -270,24 +326,35 @@ public final class MainActivity extends Activity {
             LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, dp(32));
             rowParams.bottomMargin = dp(2);
-            actions.addView(row, rowParams);
+            utilityActions.addView(row, rowParams);
             for (int column = 0; column < 3; column++) {
                 int index = i + column;
                 if (index >= labels.length) break;
-                final Runnable action = actionsRun[index];
                 TextView button = createMenuAction(labels[index]);
                 button.setTextSize(8f);
                 LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(
                         0, dp(32), 1f);
                 if (column < 2) buttonParams.rightMargin = dp(2);
                 row.addView(button, buttonParams);
-                button.setOnClickListener(v -> action.run());
+                button.setOnClickListener(v -> actionsRun[index].run());
             }
         }
-        FrameLayout.LayoutParams actionParams = new FrameLayout.LayoutParams(
-                dp(218), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.END);
-        actionParams.setMargins(dp(4), dp(4), dp(8), dp(10));
-        firstPersonOverlay.addView(actions, actionParams);
+        FrameLayout.LayoutParams utilityParams = new FrameLayout.LayoutParams(
+                dp(226), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.END | Gravity.CENTER_VERTICAL);
+        utilityParams.setMargins(dp(4), dp(4), dp(10), dp(4));
+        firstPersonOverlay.addView(utilityActions, utilityParams);
+
+        utilityToggle = createMenuAction("ДЕЙСТВИЯ");
+        utilityToggle.setTextSize(10f);
+        FrameLayout.LayoutParams utilityToggleParams = new FrameLayout.LayoutParams(
+                dp(92), dp(36), Gravity.TOP | Gravity.END);
+        utilityToggleParams.setMargins(dp(4), dp(58), dp(10), dp(4));
+        firstPersonOverlay.addView(utilityToggle, utilityToggleParams);
+        utilityToggle.setOnClickListener(v -> {
+            boolean visible = utilityActions.getVisibility() == View.VISIBLE;
+            utilityActions.setVisibility(visible ? View.GONE : View.VISIBLE);
+            utilityToggle.setText(visible ? "ДЕЙСТВИЯ" : "ЗАКРЫТЬ");
+        });
 
         TextView leave = createMenuAction("КАРТА");
         leave.setTextSize(12f);
@@ -296,7 +363,112 @@ public final class MainActivity extends Activity {
         leaveParams.setMargins(dp(4), dp(10), dp(10), dp(4));
         firstPersonOverlay.addView(leave, leaveParams);
         leave.setOnClickListener(v -> setFirstPersonMode(false));
+
+        loadSpellSlots();
         updateRpgHud();
+        updateSpellSlotButtons();
+    }
+
+    private TextView createCombatButton(String label, boolean primary) {
+        TextView button = new TextView(this);
+        button.setText(label);
+        button.setTextColor(0xfff1f5ee);
+        button.setTextSize(primary ? 12f : 10f);
+        button.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        button.setGravity(Gravity.CENTER);
+        GradientDrawable background = new GradientDrawable();
+        background.setShape(GradientDrawable.OVAL);
+        background.setColor(primary ? 0xee416b43 : 0xe927382d);
+        background.setStroke(Math.max(1, dp(2)), primary ? 0xffb5d19b : 0xff82977b);
+        button.setBackground(background);
+        button.setElevation(dp(5));
+        return button;
+    }
+
+    private void loadSpellSlots() {
+        android.content.SharedPreferences prefs = getSharedPreferences(
+                "1000_lives_combat_layout", MODE_PRIVATE);
+        spellSlotOne = readSpellSlot(prefs.getString("slot_one", null));
+        spellSlotTwo = readSpellSlot(prefs.getString("slot_two", null));
+        if (spellSlotOne != null && spellSlotOne == spellSlotTwo) spellSlotTwo = null;
+    }
+
+    private ru.epoch.magicworld.rpg.MagicSystem.Skill readSpellSlot(String name) {
+        if (name == null || name.isEmpty()) return null;
+        try {
+            ru.epoch.magicworld.rpg.MagicSystem.Skill skill =
+                    ru.epoch.magicworld.rpg.MagicSystem.Skill.valueOf(name);
+            return rpgSession.isSpellUnlocked(skill) ? skill : null;
+        } catch (IllegalArgumentException invalid) {
+            return null;
+        }
+    }
+
+    private void saveSpellSlots() {
+        getSharedPreferences("1000_lives_combat_layout", MODE_PRIVATE).edit()
+                .putString("slot_one", spellSlotOne == null ? "" : spellSlotOne.name())
+                .putString("slot_two", spellSlotTwo == null ? "" : spellSlotTwo.name())
+                .apply();
+    }
+
+    private void chooseSpellForSlot(int slot) {
+        java.util.ArrayList<ru.epoch.magicworld.rpg.MagicSystem.Skill> choices =
+                new java.util.ArrayList<>();
+        java.util.ArrayList<String> names = new java.util.ArrayList<>();
+        for (ru.epoch.magicworld.rpg.MagicSystem.Skill skill
+                : ru.epoch.magicworld.rpg.MagicSystem.Skill.values()) {
+            if (!rpgSession.isSpellUnlocked(skill)) continue;
+            choices.add(skill);
+            names.add(rpgSession.spellName(skill) + " · ранг " + rpgSession.spellRank(skill));
+        }
+        if (choices.isEmpty()) {
+            new AlertDialog.Builder(this).setTitle("Заклинания")
+                    .setMessage("Сначала изучите хотя бы одно заклинание.")
+                    .setPositiveButton("ПОНЯТНО", null).show();
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("Выбрать заклинание")
+                .setItems(names.toArray(new String[0]), (dialog, which) -> {
+                    ru.epoch.magicworld.rpg.MagicSystem.Skill selected = choices.get(which);
+                    ru.epoch.magicworld.rpg.MagicSystem.Skill other =
+                            slot == 0 ? spellSlotTwo : spellSlotOne;
+                    if (selected == other) {
+                        runRpgAction("Это заклинание уже стоит во второй ячейке.");
+                        return;
+                    }
+                    if (slot == 0) spellSlotOne = selected;
+                    else spellSlotTwo = selected;
+                    saveSpellSlots();
+                    updateSpellSlotButtons();
+                    runRpgAction("В ячейку добавлено: " + rpgSession.spellName(selected) + ".");
+                })
+                .setNegativeButton("ОТМЕНА", null)
+                .show();
+    }
+
+    private String spellButtonLabel(ru.epoch.magicworld.rpg.MagicSystem.Skill skill) {
+        if (skill == null) return "+";
+        switch (skill) {
+            case WIND_SPIRIT: return "ВЕТЕР";
+            case EARTHEN_RIFT: return "РАЗЛОМ";
+            case CHAIN_LIGHTNING: return "МОЛНИЯ";
+            default: return "+";
+        }
+    }
+
+    private void updateSpellSlotButtons() {
+        if (spellSlotOneButton != null) {
+            spellSlotOneButton.setText(spellButtonLabel(spellSlotOne));
+            spellSlotOneButton.setContentDescription(spellSlotOne == null
+                    ? "Выбрать первое заклинание"
+                    : "Применить " + rpgSession.spellName(spellSlotOne) + "; удерживайте для замены");
+        }
+        if (spellSlotTwoButton != null) {
+            spellSlotTwoButton.setText(spellButtonLabel(spellSlotTwo));
+            spellSlotTwoButton.setContentDescription(spellSlotTwo == null
+                    ? "Выбрать второе заклинание"
+                    : "Применить " + rpgSession.spellName(spellSlotTwo) + "; удерживайте для замены");
+        }
     }
 
     private void setFirstPersonMode(boolean enabled) {
