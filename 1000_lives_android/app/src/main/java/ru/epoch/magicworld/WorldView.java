@@ -65,6 +65,8 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private int positionLocation;
     private int matrixLocation;
     private int colorLocation;
+    private int colorAttributeLocation;
+    private int vertexColorFlagLocation;
     private int width;
     private int height;
 
@@ -259,11 +261,16 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             rockData[i][2] = 0.35f + r.nextFloat() * 1.15f;
         }
         for (int i = 0; i < hillData.length; i++) {
-            double angle = (Math.PI * 2.0 * i / hillData.length) + (r.nextFloat() - 0.5f) * 0.28f;
-            float distance = 62f + r.nextFloat() * 37f;
-            hillData[i][0] = (float)Math.cos(angle) * distance;
-            hillData[i][1] = (float)Math.sin(angle) * distance * 0.72f;
-            hillData[i][2] = 8f + r.nextFloat() * 14f;
+            float x, z;
+            int attempts = 0;
+            do {
+                x = -MAP_HALF_X + 16f + r.nextFloat() * (MAP_HALF_X * 2f - 32f);
+                z = -MAP_HALF_Z + 12f + r.nextFloat() * (MAP_HALF_Z * 2f - 24f);
+                attempts++;
+            } while (Math.abs(z - riverCenterZ(x)) < 17f && attempts < 80);
+            hillData[i][0] = x;
+            hillData[i][1] = z;
+            hillData[i][2] = 7.5f + r.nextFloat() * 8.5f;
         }
         for (int i = 0; i < groundPatchData.length; i++) {
             float x = -MAP_HALF_X + r.nextFloat() * MAP_HALF_X * 2f;
@@ -312,168 +319,395 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         return 0.17f * x + 5.1f * (float)Math.sin(x * 0.034f) + 2.2f * (float)Math.sin(x * 0.091f + 0.7f);
     }
 
+    private float latticeNoise(int x, int z) {
+        int n = x * 374761393 + z * 668265263;
+        n = (n ^ (n >>> 13)) * 1274126177;
+        n ^= n >>> 16;
+        return ((n & 0x7fffffff) / 1073741823.5f) - 1f;
+    }
+
+    private float valueNoise(float x, float z) {
+        int ix = (int)Math.floor(x);
+        int iz = (int)Math.floor(z);
+        float fx = x - ix;
+        float fz = z - iz;
+        fx = fx * fx * (3f - 2f * fx);
+        fz = fz * fz * (3f - 2f * fz);
+        float a = latticeNoise(ix, iz);
+        float b = latticeNoise(ix + 1, iz);
+        float c = latticeNoise(ix, iz + 1);
+        float d = latticeNoise(ix + 1, iz + 1);
+        float top = a + (b - a) * fx;
+        float bottom = c + (d - c) * fx;
+        return top + (bottom - top) * fz;
+    }
+
     private float terrainHeight(float x, float z) {
-        float naturalRelief = 0.75f * (float)Math.sin(x * 0.031f) * (float)Math.cos(z * 0.037f)
-            + 0.42f * (float)Math.sin((x + z) * 0.061f)
-            + 0.26f * (float)Math.cos(z * 0.092f - x * 0.025f)
-            + 0.18f * (float)Math.sin(x * 0.17f + z * 0.13f);
-        // Flatten the riverbed so the water ribbon stays visible above the terrain.
-        float riverFade = Math.min(1f, Math.abs(z - riverCenterZ(x)) / 6f);
-        return naturalRelief * riverFade;
+        float broad = valueNoise(x * 0.026f + 12f, z * 0.026f - 7f) * 2.4f;
+        float middle = valueNoise(x * 0.071f - 4f, z * 0.071f + 19f) * 1.15f;
+        float detail = valueNoise(x * 0.19f + 31f, z * 0.19f - 13f) * 0.34f;
+        float ridges = 0f;
+        for (float[] hill : hillData) {
+            float dx = x - hill[0];
+            float dz = z - hill[1];
+            float radius = 9.5f + hill[2] * 0.72f;
+            float d2 = (dx * dx + dz * dz) / (radius * radius);
+            if (d2 < 7f) {
+                ridges += hill[2] * 0.68f * (float)Math.exp(-d2 * 0.82f);
+            }
+        }
+        float rolling = 0.55f * (float)Math.sin(x * 0.043f + z * 0.018f)
+            + 0.36f * (float)Math.cos(z * 0.052f - x * 0.021f);
+        float riverDistance = Math.abs(z - riverCenterZ(x));
+        float bankFade = Math.max(0.10f, Math.min(1f, riverDistance / 14f));
+        return (broad + middle + detail + ridges + rolling) * bankFade;
+    }
+
+    private float[] terrainColor(float x, float z, float height, float riverDistance) {
+        float variation = valueNoise(x * 0.12f, z * 0.12f) * 0.035f;
+        float r, g, b;
+        if (riverDistance < 5f) {
+            r = 0.43f; g = 0.39f; b = 0.27f;
+        } else if (height > 9f) {
+            r = 0.37f; g = 0.39f; b = 0.35f;
+        } else if (height > 5f) {
+            r = 0.34f; g = 0.43f; b = 0.31f;
+        } else {
+            r = 0.25f; g = 0.39f; b = 0.24f;
+        }
+        float shade = Math.max(0.72f, Math.min(1.13f, 0.94f + variation - height * 0.004f));
+        return new float[] {
+            Math.max(0f, Math.min(1f, r * shade)),
+            Math.max(0f, Math.min(1f, g * shade)),
+            Math.max(0f, Math.min(1f, b * shade)),
+            1f
+        };
     }
 
     private void chooseTarget(Agent a) {
-        float x, z;
-        int attempts = 0;
-        do {
-            x = (random.nextFloat() * 2f - 1f) * (MAP_HALF_X - 5f);
-            z = (random.nextFloat() * 2f - 1f) * (MAP_HALF_Z - 5f);
-            attempts++;
-        } while (Math.abs(z - riverCenterZ(x)) < 5f && attempts < 40);
-        a.targetX = x;
-        a.targetZ = z;
+        float angle = random.nextFloat() * (float)(Math.PI * 2.0);
+        float distance = 14f + random.nextFloat() * 24f;
+        a.targetX = Math.max(-MAP_HALF_X + 5f, Math.min(MAP_HALF_X - 5f,
+            a.x + (float)Math.cos(angle) * distance));
+        a.targetZ = Math.max(-MAP_HALF_Z + 5f, Math.min(MAP_HALF_Z - 5f,
+            a.z + (float)Math.sin(angle) * distance));
         a.targetNode = -1;
-        a.state = "Исследует";
+        a.state = "Путешествует";
+        a.aiTimer = 8f + random.nextFloat() * 5f;
+    }
+
+    private boolean isWaterState(String state) {
+        return "Идёт к воде".equals(state) || "Ищет воду".equals(state) || "Пьёт".equals(state);
+    }
+
+    private boolean isActionState(String state) {
+        return "Пьёт".equals(state) || "Ест".equals(state) || "Собирает".equals(state)
+            || "Добывает руду".equals(state) || "Отдыхает".equals(state)
+            || "Общается".equals(state) || "Медитирует".equals(state);
+    }
+
+    private void assignWaterTarget(Agent a) {
+        float bestScore = Float.MAX_VALUE;
+        float bestX = a.x;
+        float bestZ = riverCenterZ(a.x);
+        float side = (a.id % 2 == 0) ? -3.1f : 3.1f;
+        for (float x = -MAP_HALF_X + 8f; x <= MAP_HALF_X - 8f; x += 6f) {
+            float z = riverCenterZ(x) + side;
+            float dx = x - a.x;
+            float dz = z - a.z;
+            float score = dx * dx + dz * dz;
+            int crowd = 0;
+            for (Agent other : agents) {
+                if (other == a || !isWaterState(other.state)) continue;
+                float ox = other.targetX - x;
+                float oz = other.targetZ - z;
+                if (ox * ox + oz * oz < 25f) crowd++;
+            }
+            score += crowd * 42f;
+            if (score < bestScore) {
+                bestScore = score;
+                bestX = x;
+                bestZ = z;
+            }
+        }
+        a.targetX = bestX;
+        a.targetZ = bestZ;
+        a.targetNode = -1;
+        a.state = "Идёт к воде";
+        a.aiTimer = 12f;
+    }
+
+    private int bestFoodNode(Agent a) {
+        int best = -1;
+        float bestScore = Float.MAX_VALUE;
+        for (int i = 0; i < foodNodes.length; i++) {
+            ResourceNode node = foodNodes[i];
+            if (node == null || node.amount < 0.7f) continue;
+            float dx = node.x - a.x;
+            float dz = node.z - a.z;
+            float score = dx * dx + dz * dz - node.amount * 0.45f;
+            int assigned = 0;
+            for (Agent other : agents) {
+                if (other != a && other.targetNode == i &&
+                    ("Идёт за пищей".equals(other.state) || "Собирает".equals(other.state))) assigned++;
+            }
+            score += assigned * 28f;
+            if (score < bestScore) {
+                bestScore = score;
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    private int bestOreNode(Agent a) {
+        int best = -1;
+        float bestScore = Float.MAX_VALUE;
+        for (int i = 0; i < oreNodes.length; i++) {
+            ResourceNode node = oreNodes[i];
+            if (node == null || node.amount < 1f) continue;
+            float dx = node.x - a.x;
+            float dz = node.z - a.z;
+            float score = dx * dx + dz * dz - node.amount * 0.25f;
+            int assigned = 0;
+            for (Agent other : agents) {
+                if (other != a && other.targetNode == i &&
+                    ("Идёт к руде".equals(other.state) || "Добывает руду".equals(other.state))) assigned++;
+            }
+            score += assigned * 45f;
+            if (score < bestScore) {
+                bestScore = score;
+                best = i;
+            }
+        }
+        return best;
     }
 
     private void chooseAgentGoal(Agent a) {
         if (a.thirst > 48f) {
-            a.state = "Ищет воду";
-            a.targetX = Math.max(-MAP_HALF_X + 3f, Math.min(MAP_HALF_X - 3f, a.x));
-            a.targetZ = riverCenterZ(a.targetX);
+            assignWaterTarget(a);
+            return;
+        }
+
+        if (a.hunger > 57f && a.food >= 1f) {
+            a.food -= 1f;
+            a.hunger = Math.max(0f, a.hunger - 48f);
+            a.state = "Ест";
+            a.actionTimer = 2.0f;
             a.targetNode = -1;
             return;
         }
-        if (a.hunger > 46f) {
-            int best = -1;
-            float bestDistance = Float.MAX_VALUE;
-            for (int i = 0; i < foodNodes.length; i++) {
-                ResourceNode node = foodNodes[i];
-                if (node == null || node.amount < 0.8f) continue;
-                float dx = node.x - a.x, dz = node.z - a.z;
-                float d = dx * dx + dz * dz;
-                if (d < bestDistance) { bestDistance = d; best = i; }
-            }
+
+        if (a.hunger > 57f || (a.job.equals("Собиратель") && a.food < 1.5f)) {
+            int best = bestFoodNode(a);
             if (best >= 0) {
                 a.targetNode = best;
                 a.targetX = foodNodes[best].x;
                 a.targetZ = foodNodes[best].z;
-                a.state = "Ищет пищу";
+                a.state = "Идёт за пищей";
+                a.aiTimer = 12f;
                 return;
             }
         }
-        if (a.fatigue > 82f) {
-            a.state = "Отдыхает";
+
+        if (a.fatigue > 78f) {
             a.targetX = a.x;
             a.targetZ = a.z;
             a.targetNode = -1;
+            a.state = "Отдыхает";
+            a.actionTimer = 7f + random.nextFloat() * 4f;
             return;
         }
-        if ((a.id + day) % 4 == 0) {
-            int best = -1;
-            float bestDistance = Float.MAX_VALUE;
-            for (int i = 0; i < oreNodes.length; i++) {
-                ResourceNode node = oreNodes[i];
-                if (node == null || node.amount < 1f) continue;
-                float dx = node.x - a.x, dz = node.z - a.z;
-                float d = dx * dx + dz * dz;
-                if (d < bestDistance) { bestDistance = d; best = i; }
-            }
-            if (best >= 0 && bestDistance < 900f) {
+
+        if ((a.job.equals("Ремесленник") || a.job.equals("Хранитель")) &&
+            (a.ore < 4f || random.nextFloat() < 0.20f)) {
+            int best = bestOreNode(a);
+            if (best >= 0) {
                 a.targetNode = best;
                 a.targetX = oreNodes[best].x;
                 a.targetZ = oreNodes[best].z;
-                a.state = "Добывает руду";
+                a.state = "Идёт к руде";
+                a.aiTimer = 14f;
                 return;
             }
         }
+
+        if (a.job.equals("Маг")) {
+            int index = Math.floorMod(a.id + (int)day, 12);
+            a.targetX = -44f + index * 8f + (random.nextFloat() - 0.5f) * 3f;
+            a.targetZ = -26f + (index % 3) * 5.2f + (random.nextFloat() - 0.5f) * 3f;
+            a.targetNode = -1;
+            a.state = "Идёт к кристаллам";
+            a.aiTimer = 16f;
+            return;
+        }
+
+        if (a.job.equals("Охотник") || a.job.equals("Следопыт")) {
+            int index = random.nextInt(treeData.length);
+            a.targetX = treeData[index][0] + (random.nextFloat() - 0.5f) * 5f;
+            a.targetZ = treeData[index][1] + (random.nextFloat() - 0.5f) * 5f;
+            a.targetNode = -1;
+            a.state = "Патрулирует";
+            a.aiTimer = 15f;
+            return;
+        }
+
+        Agent partner = null;
+        float nearest = 3.1f * 3.1f;
+        for (Agent candidate : agents) {
+            if (candidate == a || isActionState(candidate.state)) continue;
+            float dx = candidate.x - a.x;
+            float dz = candidate.z - a.z;
+            float d = dx * dx + dz * dz;
+            if (d < nearest) {
+                nearest = d;
+                partner = candidate;
+            }
+        }
+        if (partner != null && random.nextFloat() < 0.32f) {
+            a.targetX = partner.x;
+            a.targetZ = partner.z;
+            a.targetNode = -1;
+            a.state = "Идёт общаться";
+            a.aiTimer = 8f;
+            return;
+        }
+
         chooseTarget(a);
-        a.state = a.job.equals("Собиратель") ? "Собирает" :
-            a.job.equals("Охотник") ? "Разведывает лес" :
-            a.job.equals("Ремесленник") ? "Ищет материалы" :
-            a.job.equals("Маг") ? "Изучает магию" : "Исследует";
+        if (a.job.equals("Собиратель")) a.state = "Ищет заросли";
+        else if (a.job.equals("Ремесленник")) a.state = "Ищет материалы";
+        else if (a.job.equals("Хранитель")) a.state = "Обходит местность";
+        else if (a.job.equals("Маг")) a.state = "Изучает магию";
     }
 
     private void updateAgent(Agent a, float dt) {
-        a.hunger = Math.min(100f, a.hunger + dt * 0.52f);
-        a.thirst = Math.min(100f, a.thirst + dt * 0.92f);
-        a.actionTimer = Math.max(0f, a.actionTimer - dt);
+        a.hunger = Math.min(100f, a.hunger + dt * 0.18f);
+        a.thirst = Math.min(100f, a.thirst + dt * 0.24f);
         a.aiTimer -= dt;
 
-        boolean performingAction = ("Ест".equals(a.state) || "Работает".equals(a.state)) && a.actionTimer > 0f;
-        if (a.aiTimer <= 0f && !performingAction) {
+        if (a.thirst > 64f && !isWaterState(a.state) && !isActionState(a.state)) {
+            assignWaterTarget(a);
+        } else if (a.hunger > 78f && !"Идёт за пищей".equals(a.state) &&
+            !"Собирает".equals(a.state) && !"Ест".equals(a.state) && !isWaterState(a.state) &&
+            !isActionState(a.state)) {
             chooseAgentGoal(a);
-            a.aiTimer = 0.55f + (a.id % 5) * 0.12f;
         }
 
-        if ("Отдыхает".equals(a.state)) {
-            a.fatigue = Math.max(0f, a.fatigue - dt * 9f);
-            a.animation += dt * 0.35f;
-            if (a.fatigue < 28f) chooseAgentGoal(a);
+        if (isActionState(a.state)) {
+            a.actionTimer = Math.max(0f, a.actionTimer - dt);
+            a.animation += dt * (("Отдыхает".equals(a.state) || "Медитирует".equals(a.state)) ? 0.9f : 3.2f);
+
+            if ("Пьёт".equals(a.state)) {
+                a.thirst = Math.max(0f, a.thirst - dt * 52f);
+                if (a.actionTimer <= 0f) chooseAgentGoal(a);
+            } else if ("Ест".equals(a.state)) {
+                if (a.actionTimer <= 0f) chooseAgentGoal(a);
+            } else if ("Собирает".equals(a.state)) {
+                if (a.actionTimer <= 0f) {
+                    if (a.targetNode >= 0 && a.targetNode < foodNodes.length &&
+                        foodNodes[a.targetNode] != null && foodNodes[a.targetNode].amount > 0.4f) {
+                        ResourceNode node = foodNodes[a.targetNode];
+                        node.amount = Math.max(0f, node.amount - 1.4f);
+                        a.food = Math.min(8f, a.food + 1.5f);
+                        if (a.hunger > 42f && a.food >= 1f) {
+                            a.food -= 1f;
+                            a.hunger = Math.max(0f, a.hunger - 43f);
+                            a.state = "Ест";
+                            a.actionTimer = 1.8f;
+                        } else chooseAgentGoal(a);
+                    } else chooseAgentGoal(a);
+                }
+            } else if ("Добывает руду".equals(a.state)) {
+                if (a.actionTimer <= 0f) {
+                    if (a.targetNode >= 0 && a.targetNode < oreNodes.length &&
+                        oreNodes[a.targetNode] != null && oreNodes[a.targetNode].amount >= 1f) {
+                        ResourceNode node = oreNodes[a.targetNode];
+                        node.amount = Math.max(0f, node.amount - 1.3f);
+                        a.ore += 1.3f;
+                    }
+                    chooseAgentGoal(a);
+                }
+            } else if ("Отдыхает".equals(a.state)) {
+                a.fatigue = Math.max(0f, a.fatigue - dt * 10f);
+                if (a.fatigue < 26f || a.actionTimer <= 0f) chooseAgentGoal(a);
+            } else if ("Общается".equals(a.state)) {
+                if (a.actionTimer <= 0f) chooseAgentGoal(a);
+            } else if ("Медитирует".equals(a.state)) {
+                a.fatigue = Math.max(0f, a.fatigue - dt * 2.2f);
+                if (a.actionTimer <= 0f) chooseAgentGoal(a);
+            }
         } else {
             float dx = a.targetX - a.x;
             float dz = a.targetZ - a.z;
             float distance = (float)Math.sqrt(dx * dx + dz * dz);
-            if (distance > 0.72f) {
-                float repelX = 0f, repelZ = 0f;
+
+            if (distance > 0.86f) {
+                float repelX = 0f;
+                float repelZ = 0f;
                 for (Agent other : agents) {
                     if (other == a) continue;
-                    float sx = a.x - other.x, sz = a.z - other.z;
+                    float sx = a.x - other.x;
+                    float sz = a.z - other.z;
                     float d2 = sx * sx + sz * sz;
-                    if (d2 > 0.0001f && d2 < 0.72f) {
+                    if (d2 > 0.0001f && d2 < 2.25f) {
                         float inv = 1f / (float)Math.sqrt(d2);
-                        repelX += sx * inv;
-                        repelZ += sz * inv;
+                        float weight = (1.5f - (float)Math.sqrt(d2)) / 1.5f;
+                        repelX += sx * inv * weight;
+                        repelZ += sz * inv * weight;
                     }
                 }
-                float moveX = dx / distance + repelX * 0.11f;
-                float moveZ = dz / distance + repelZ * 0.11f;
+                float moveX = dx / distance + repelX * 0.34f;
+                float moveZ = dz / distance + repelZ * 0.34f;
                 float len = (float)Math.sqrt(moveX * moveX + moveZ * moveZ);
-                if (len > 0.001f) { moveX /= len; moveZ /= len; }
-                float pace = (0.62f + (a.race % 3) * 0.055f) * (1f - a.fatigue * 0.0025f);
+                if (len > 0.001f) {
+                    moveX /= len;
+                    moveZ /= len;
+                }
+                float pace = (0.82f + (a.race % 3) * 0.07f) * (1f - a.fatigue * 0.0018f);
                 float step = Math.min(distance, dt * pace);
-                a.x = Math.max(-MAP_HALF_X + 2f, Math.min(MAP_HALF_X - 2f, a.x + moveX * step));
-                a.z = Math.max(-MAP_HALF_Z + 2f, Math.min(MAP_HALF_Z - 2f, a.z + moveZ * step));
+                float nextX = a.x + moveX * step;
+                float nextZ = a.z + moveZ * step;
+                a.x = Math.max(-MAP_HALF_X + 2f, Math.min(MAP_HALF_X - 2f, nextX));
+                a.z = Math.max(-MAP_HALF_Z + 2f, Math.min(MAP_HALF_Z - 2f, nextZ));
                 a.facing = (float)Math.atan2(moveX, moveZ);
-                a.fatigue = Math.min(100f, a.fatigue + dt * 0.65f);
-                a.animation += dt * 5.2f;
+                a.fatigue = Math.min(100f, a.fatigue + dt * 0.20f);
+                a.animation += dt * 6.0f;
             } else {
-                if ("Ищет воду".equals(a.state)) {
-                    a.thirst = Math.max(0f, a.thirst - dt * 30f);
-                    if (a.thirst < 12f) chooseAgentGoal(a);
-                } else if ("Ищет пищу".equals(a.state)) {
-                    if (a.actionTimer <= 0f && a.targetNode >= 0 && a.targetNode < foodNodes.length) {
-                        ResourceNode node = foodNodes[a.targetNode];
-                        if (node != null && node.amount >= 0.8f) {
-                            node.amount = Math.max(0f, node.amount - 1.1f);
-                            a.hunger = Math.max(0f, a.hunger - 43f);
-                            a.food += 1f;
-                            a.state = "Ест";
-                            a.actionTimer = 3.2f;
-                        } else chooseAgentGoal(a);
-                    }
-                } else if ("Добывает руду".equals(a.state)) {
-                    if (a.actionTimer <= 0f && a.targetNode >= 0 && a.targetNode < oreNodes.length) {
-                        ResourceNode node = oreNodes[a.targetNode];
-                        if (node != null && node.amount >= 1f) {
-                            node.amount = Math.max(0f, node.amount - 1f);
-                            a.ore += 1f;
-                            a.state = "Работает";
-                            a.actionTimer = 4f;
-                        } else chooseAgentGoal(a);
-                    }
-                } else if ("Ест".equals(a.state) || "Работает".equals(a.state)) {
-                    if (a.actionTimer <= 0f) chooseAgentGoal(a);
+                if ("Идёт к воде".equals(a.state) || "Ищет воду".equals(a.state)) {
+                    a.state = "Пьёт";
+                    a.actionTimer = 2.6f;
+                } else if ("Идёт за пищей".equals(a.state)) {
+                    if (a.targetNode >= 0 && a.targetNode < foodNodes.length &&
+                        foodNodes[a.targetNode] != null && foodNodes[a.targetNode].amount > 0.4f) {
+                        a.state = "Собирает";
+                        a.actionTimer = 2.6f;
+                    } else chooseAgentGoal(a);
+                } else if ("Идёт к руде".equals(a.state)) {
+                    if (a.targetNode >= 0 && a.targetNode < oreNodes.length &&
+                        oreNodes[a.targetNode] != null && oreNodes[a.targetNode].amount > 0.8f) {
+                        a.state = "Добывает руду";
+                        a.actionTimer = 3.6f;
+                    } else chooseAgentGoal(a);
+                } else if ("Идёт к кристаллам".equals(a.state)) {
+                    a.state = "Медитирует";
+                    a.actionTimer = 4.2f;
+                } else if ("Идёт общаться".equals(a.state)) {
+                    a.state = "Общается";
+                    a.actionTimer = 3.2f;
+                } else if ("Путешествует".equals(a.state) || "Патрулирует".equals(a.state) ||
+                    "Ищет заросли".equals(a.state) || "Ищет материалы".equals(a.state) ||
+                    "Обходит местность".equals(a.state) || "Изучает магию".equals(a.state)) {
+                    chooseAgentGoal(a);
                 } else {
                     chooseAgentGoal(a);
                 }
             }
         }
 
-        if (!"Отдыхает".equals(a.state)) a.fatigue = Math.max(0f, a.fatigue - dt * 0.06f);
-        if (a.hunger > 87f) a.health -= dt * (a.hunger - 82f) * 0.035f;
-        if (a.thirst > 82f) a.health -= dt * (a.thirst - 78f) * 0.055f;
-        if (a.fatigue > 98f) a.health -= dt * 0.3f;
+        if (!"Отдыхает".equals(a.state)) a.fatigue = Math.max(0f, a.fatigue - dt * 0.025f);
+        if (a.hunger > 94f) a.health -= dt * (a.hunger - 90f) * 0.018f;
+        if (a.thirst > 94f) a.health -= dt * (a.thirst - 90f) * 0.032f;
+        if (a.fatigue > 99f) a.health -= dt * 0.12f;
         if (a.age > 85) a.health -= dt * 0.018f;
         a.health = Math.max(0f, Math.min(100f, a.health));
     }
@@ -565,12 +799,14 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         positionLocation = GLES20.glGetAttribLocation(program, "aPosition");
         matrixLocation = GLES20.glGetUniformLocation(program, "uMVP");
         colorLocation = GLES20.glGetUniformLocation(program, "uColor");
+        colorAttributeLocation = GLES20.glGetAttribLocation(program, "aColor");
+        vertexColorFlagLocation = GLES20.glGetUniformLocation(program, "uUseVertexColor");
         cube = createCube();
         sphere = createSphere(12, 16);
         cone = createCone(16);
         cylinder = createCylinder(14);
         ring = createRing(36);
-        ground = createGround(MAP_HALF_X, MAP_HALF_Z, 128);
+        ground = createGround(MAP_HALF_X, MAP_HALF_Z, 192);
         lastFrameNs = System.nanoTime();
     }
 
@@ -617,25 +853,8 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
 
     private void drawWorld() {
         draw(ground, 0xff496b4d, 0f, 0f, 0f, 1f, 1f, 1f, 0f);
-        int[] patchColors = {0xff57764b, 0xff405d43, 0xff68744d, 0xff746b4b};
-        for (float[] patch : groundPatchData) {
-            float px = patch[0], pz = patch[1], radius = patch[2];
-            if (!nearCamera(px, pz)) continue;
-            int color = patchColors[Math.min(3, (int)(patch[3] * 4f))];
-            draw(sphere, color, px, terrainHeight(px, pz) + 0.018f, pz,
-                radius, 0.035f, radius * (0.55f + patch[3] * 0.35f), patch[3] * 80f);
-        }
-
-        // Natural wilderness with distinct resource zones; no prebuilt settlements.
-        for (float[] h : hillData) {
-            if (!nearCamera(h[0], h[1])) continue;
-            float base = terrainHeight(h[0], h[1]);
-            draw(cone, 0xff52645c, h[0], base, h[1], h[2] * 0.78f,
-                h[2], h[2] * 0.72f, (h[0] + h[1]) * 2.1f);
-            draw(cone, 0xff6d796c, h[0] - 1.4f, base + h[2] * 0.50f, h[1] - 0.8f,
-                h[2] * 0.38f, h[2] * 0.50f, h[2] * 0.35f, 0f);
-        }
-
+        // Terrain colour variation is baked into the high-density ground mesh.
+        // Mountain relief is part of the ground geometry, not overlapping cone props.
         // A winding river follows the terrain across the enlarged map.
         float previousX = -MAP_HALF_X;
         float previousZ = riverCenterZ(previousX);
@@ -705,75 +924,116 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
 
     private void drawAgent(Agent a) {
         float base = terrainHeight(a.x, a.z);
-        float walk = (float)Math.sin(a.animation);
-        float bob = Math.abs(walk) * 0.045f;
+        float phase = a.animation;
+        boolean walking = !isActionState(a.state);
+        float stride = walking ? (float)Math.sin(phase) * 0.22f : 0f;
+        float bob = walking ? Math.abs((float)Math.sin(phase)) * 0.035f : 0f;
         float h = a.stature;
         float w = a.build;
         float yaw = (float)Math.toDegrees(a.facing);
         int clothes = RACE_COLORS[a.race];
-        int darkClothes = clothes ^ 0x001b1b1b;
-        float legSwing = walk * 0.18f;
-        float armSwing = -walk * 0.16f;
+        int trim = (clothes & 0xff000000) | (((clothes >> 16) & 255) * 3 / 4 << 16)
+            | (((clothes >> 8) & 255) * 3 / 4 << 8) | ((clothes & 255) * 3 / 4);
+        float leftHandY = 0.55f * h;
+        float rightHandY = 0.55f * h;
+        float leftHandZ = 0f;
+        float rightHandZ = 0f;
 
-        draw(sphere, 0x70101915, a.x, base + 0.03f, a.z,
-            0.34f*w, 0.026f, 0.27f*w, 0f);
-        if (a.id == selected) {
-            draw(ring, 0xffffd77b, a.x, base + 0.075f, a.z, 0.82f, 1f, 0.82f, 0f);
+        if ("Ест".equals(a.state)) {
+            leftHandY = rightHandY = 0.99f * h;
+            leftHandZ = rightHandZ = -0.10f * h;
+        } else if ("Пьёт".equals(a.state)) {
+            leftHandY = rightHandY = 0.91f * h;
+            leftHandZ = rightHandZ = -0.16f * h;
+        } else if ("Собирает".equals(a.state)) {
+            rightHandY = 0.40f * h + Math.abs((float)Math.sin(phase * 2f)) * 0.10f * h;
+            rightHandZ = 0.10f * h;
+            leftHandY = 0.50f * h;
+            leftHandZ = 0.06f * h;
+        } else if ("Добывает руду".equals(a.state)) {
+            rightHandY = 1.14f * h + Math.max(0f, (float)Math.sin(phase * 2f)) * 0.12f * h;
+            rightHandZ = -0.08f * h;
+            leftHandY = 0.76f * h;
+            leftHandZ = -0.08f * h;
+        } else if ("Общается".equals(a.state)) {
+            rightHandY = 0.90f * h + Math.max(0f, (float)Math.sin(phase * 1.8f)) * 0.12f * h;
+            leftHandY = 0.82f * h;
+        } else if ("Медитирует".equals(a.state)) {
+            leftHandY = rightHandY = 0.70f * h;
         }
 
-        // Separated limbs, boots and layered clothing give each resident a readable silhouette.
-        draw(cylinder, 0xff3d342d, a.x - 0.12f*w, base + 0.03f,
-            a.z + legSwing, 0.105f*w, 0.36f*h, 0.105f*w, yaw);
-        draw(cylinder, 0xff3d342d, a.x + 0.12f*w, base + 0.03f,
-            a.z - legSwing, 0.105f*w, 0.36f*h, 0.105f*w, yaw);
-        draw(sphere, 0xff282923, a.x - 0.12f*w, base + 0.08f, a.z + legSwing - 0.10f,
-            0.13f*w, 0.08f, 0.20f*w, yaw);
-        draw(sphere, 0xff282923, a.x + 0.12f*w, base + 0.08f, a.z - legSwing - 0.10f,
-            0.13f*w, 0.08f, 0.20f*w, yaw);
-        draw(sphere, clothes, a.x, base + 0.68f*h + bob, a.z,
-            0.29f*w, 0.39f*h, 0.23f*w, yaw);
-        draw(cylinder, 0xff9b794b, a.x, base + 0.42f*h + bob, a.z,
-            0.29f*w, 0.065f*h, 0.24f*w, yaw);
-        draw(sphere, darkClothes, a.x, base + 0.35f*h + bob, a.z,
-            0.25f*w, 0.19f*h, 0.20f*w, yaw);
+        draw(sphere, 0x66101915, a.x, base + 0.035f, a.z,
+            0.34f*w, 0.025f, 0.27f*w, 0f);
+        if (a.id == selected) {
+            draw(ring, 0xffffd77b, a.x, base + 0.085f, a.z, 0.88f, 1f, 0.88f, 0f);
+        }
 
-        draw(sphere, clothes, a.x - 0.30f*w, base + 0.82f*h + bob, a.z + armSwing,
-            0.13f*w, 0.17f*h, 0.13f*w, yaw);
-        draw(sphere, clothes, a.x + 0.30f*w, base + 0.82f*h + bob, a.z - armSwing,
-            0.13f*w, 0.17f*h, 0.13f*w, yaw);
-        draw(cylinder, a.skin, a.x - 0.32f*w, base + 0.55f*h + bob, a.z + armSwing,
-            0.075f*w, 0.29f*h, 0.075f*w, yaw);
-        draw(cylinder, a.skin, a.x + 0.32f*w, base + 0.55f*h + bob, a.z - armSwing,
-            0.075f*w, 0.29f*h, 0.075f*w, yaw);
-        draw(sphere, a.skin, a.x - 0.32f*w, base + 0.51f*h + bob, a.z + armSwing,
-            0.085f*w, 0.085f*h, 0.085f*w, yaw);
-        draw(sphere, a.skin, a.x + 0.32f*w, base + 0.51f*h + bob, a.z - armSwing,
-            0.085f*w, 0.085f*h, 0.085f*w, yaw);
+        // Legs are separated from the torso and drawn as rounded, overlapping segments.
+        float leftLegZ = a.z + stride * 0.55f;
+        float rightLegZ = a.z - stride * 0.55f;
+        draw(sphere, trim, a.x - 0.13f*w, base + 0.27f*h + bob, leftLegZ,
+            0.105f*w, 0.24f*h, 0.11f*w, yaw);
+        draw(sphere, trim, a.x + 0.13f*w, base + 0.27f*h + bob, rightLegZ,
+            0.105f*w, 0.24f*h, 0.11f*w, yaw);
+        draw(sphere, 0xff302c28, a.x - 0.13f*w, base + 0.055f*h, leftLegZ - 0.06f*h,
+            0.13f*w, 0.065f*h, 0.19f*w, yaw);
+        draw(sphere, 0xff302c28, a.x + 0.13f*w, base + 0.055f*h, rightLegZ - 0.06f*h,
+            0.13f*w, 0.065f*h, 0.19f*w, yaw);
 
-        draw(sphere, a.skin, a.x, base + 1.08f*h + bob, a.z,
+        // Waist, torso and shoulder pieces.
+        draw(sphere, trim, a.x, base + 0.51f*h + bob, a.z,
+            0.25f*w, 0.13f*h, 0.20f*w, yaw);
+        draw(sphere, clothes, a.x, base + 0.77f*h + bob, a.z,
+            0.29f*w, 0.29f*h, 0.225f*w, yaw);
+        draw(sphere, 0xff9b794b, a.x, base + 0.56f*h + bob, a.z,
+            0.255f*w, 0.055f*h, 0.205f*w, yaw);
+
+        // Upper arms remain outside the torso; forearms animate toward the active task.
+        float shoulderY = base + 0.88f*h + bob;
+        float lShoulderX = a.x - 0.31f*w;
+        float rShoulderX = a.x + 0.31f*w;
+        float lHandX = a.x - 0.38f*w;
+        float rHandX = a.x + 0.38f*w;
+        float armBob = walking ? -stride * 0.28f : 0f;
+        float lY = base + leftHandY + bob + armBob;
+        float rY = base + rightHandY + bob - armBob;
+        draw(sphere, clothes, lShoulderX, base + 0.83f*h + bob, a.z - stride * 0.35f,
+            0.13f*w, 0.20f*h, 0.13f*w, yaw);
+        draw(sphere, clothes, rShoulderX, base + 0.83f*h + bob, a.z + stride * 0.35f,
+            0.13f*w, 0.20f*h, 0.13f*w, yaw);
+        draw(sphere, a.skin, lHandX, (shoulderY + lY) * 0.5f, a.z + leftHandZ,
+            0.085f*w, Math.max(0.09f*h, Math.abs(shoulderY - lY) * 0.48f), 0.085f*w, yaw);
+        draw(sphere, a.skin, rHandX, (shoulderY + rY) * 0.5f, a.z + rightHandZ,
+            0.085f*w, Math.max(0.09f*h, Math.abs(shoulderY - rY) * 0.48f), 0.085f*w, yaw);
+        draw(sphere, a.skin, lHandX, lY, a.z + leftHandZ,
+            0.09f*w, 0.075f*h, 0.09f*w, yaw);
+        draw(sphere, a.skin, rHandX, rY, a.z + rightHandZ,
+            0.09f*w, 0.075f*h, 0.09f*w, yaw);
+
+        draw(sphere, a.skin, a.x, base + 1.10f*h + bob, a.z,
             0.17f*h, 0.18f*h, 0.16f*h, yaw);
-        draw(sphere, a.hair, a.x, base + 1.20f*h + bob, a.z + 0.025f,
+        draw(sphere, a.hair, a.x, base + 1.22f*h + bob, a.z + 0.025f,
             0.18f*h, 0.085f*h, 0.17f*h, yaw);
-        draw(sphere, 0xff292a27, a.x - 0.065f*h, base + 1.10f*h + bob, a.z - 0.145f*h,
+        draw(sphere, 0xff292a27, a.x - 0.065f*h, base + 1.11f*h + bob, a.z - 0.145f*h,
             0.022f*h, 0.026f*h, 0.014f*h, yaw);
-        draw(sphere, 0xff292a27, a.x + 0.065f*h, base + 1.10f*h + bob, a.z - 0.145f*h,
+        draw(sphere, 0xff292a27, a.x + 0.065f*h, base + 1.11f*h + bob, a.z - 0.145f*h,
             0.022f*h, 0.026f*h, 0.014f*h, yaw);
 
         if (a.race == 1 || a.race == 4) {
-            draw(cone, a.skin, a.x - 0.15f*h, base + 1.08f*h + bob,
+            draw(cone, a.skin, a.x - 0.15f*h, base + 1.09f*h + bob,
                 a.z, 0.055f*h, 0.23f*h, 0.055f*h, -20f + yaw);
-            draw(cone, a.skin, a.x + 0.15f*h, base + 1.08f*h + bob,
+            draw(cone, a.skin, a.x + 0.15f*h, base + 1.09f*h + bob,
                 a.z, 0.055f*h, 0.23f*h, 0.055f*h, 20f + yaw);
         }
         if (a.race == 3) {
-            draw(cone, 0xffd8d0bb, a.x - 0.09f*h, base + 0.96f*h + bob,
+            draw(cone, 0xffd8d0bb, a.x - 0.09f*h, base + 0.97f*h + bob,
                 a.z - 0.13f*h, 0.045f*h, 0.12f*h, 0.045f*h, yaw);
-            draw(cone, 0xffd8d0bb, a.x + 0.09f*h, base + 0.96f*h + bob,
+            draw(cone, 0xffd8d0bb, a.x + 0.09f*h, base + 0.97f*h + bob,
                 a.z - 0.13f*h, 0.045f*h, 0.12f*h, 0.045f*h, yaw);
         }
         if (a.race == 5) {
-            draw(sphere, 0x706d9fdb, a.x, base + 0.68f*h + bob, a.z,
-                0.35f*w, 0.48f*h, 0.29f*w, 0f);
+            draw(sphere, 0x55749fdb, a.x, base + 0.72f*h + bob, a.z,
+                0.34f*w, 0.43f*h, 0.28f*w, 0f);
         }
     }
 
@@ -799,22 +1059,36 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         GLES20.glUniformMatrix4fv(matrixLocation, 1, false, mvp, 0);
         GLES20.glUniform4f(colorLocation,
             ColorPart.red(color), ColorPart.green(color), ColorPart.blue(color), ColorPart.alpha(color));
+        GLES20.glUniform1f(vertexColorFlagLocation, mesh.colors == null ? 0f : 1f);
         mesh.vertices.position(0);
         GLES20.glEnableVertexAttribArray(positionLocation);
         GLES20.glVertexAttribPointer(positionLocation, 3, GLES20.GL_FLOAT, false, 12, mesh.vertices);
+        if (mesh.colors != null) {
+            mesh.colors.position(0);
+            GLES20.glEnableVertexAttribArray(colorAttributeLocation);
+            GLES20.glVertexAttribPointer(colorAttributeLocation, 4, GLES20.GL_FLOAT, false, 16, mesh.colors);
+        } else {
+            GLES20.glDisableVertexAttribArray(colorAttributeLocation);
+            GLES20.glVertexAttrib4f(colorAttributeLocation, 1f, 1f, 1f, 1f);
+        }
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, mesh.vertexCount);
         GLES20.glDisableVertexAttribArray(positionLocation);
+        if (mesh.colors != null) GLES20.glDisableVertexAttribArray(colorAttributeLocation);
     }
 
     private int createProgram() {
         String vertex =
             "attribute vec4 aPosition;\n" +
+            "attribute vec4 aColor;\n" +
             "uniform mat4 uMVP;\n" +
-            "void main(){ gl_Position = uMVP * aPosition; }";
+            "uniform vec4 uColor;\n" +
+            "uniform float uUseVertexColor;\n" +
+            "varying vec4 vColor;\n" +
+            "void main(){ gl_Position = uMVP * aPosition; vColor = mix(uColor, aColor, uUseVertexColor); }";
         String fragment =
             "precision mediump float;\n" +
-            "uniform vec4 uColor;\n" +
-            "void main(){ gl_FragColor = uColor; }";
+            "varying vec4 vColor;\n" +
+            "void main(){ gl_FragColor = vColor; }";
         int vs = compileShader(GLES20.GL_VERTEX_SHADER, vertex);
         int fs = compileShader(GLES20.GL_FRAGMENT_SHADER, fragment);
         int p = GLES20.glCreateProgram();
@@ -934,30 +1208,49 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     }
 
     private Mesh createGround(float rx, float rz, int segments) {
-        ArrayList<Float> v = new ArrayList<>();
+        ArrayList<Float> vertices = new ArrayList<>();
+        ArrayList<Float> colors = new ArrayList<>();
         float stepX = (2f * rx) / segments;
         float stepZ = (2f * rz) / segments;
         float[][][] points = new float[segments + 1][segments + 1][3];
+        float[][][] vertexColors = new float[segments + 1][segments + 1][4];
+
         for (int z = 0; z <= segments; z++) {
             for (int x = 0; x <= segments; x++) {
                 float wx = -rx + x * stepX;
                 float wz = -rz + z * stepZ;
+                float h = terrainHeight(wx, wz);
                 points[z][x][0] = wx;
-                points[z][x][1] = terrainHeight(wx, wz);
+                points[z][x][1] = h;
                 points[z][x][2] = wz;
+                vertexColors[z][x] = terrainColor(wx, wz, h, Math.abs(wz - riverCenterZ(wx)));
             }
         }
+
         for (int z = 0; z < segments; z++) {
             for (int x = 0; x < segments; x++) {
                 float[] p00 = points[z][x];
                 float[] p10 = points[z][x+1];
                 float[] p01 = points[z+1][x];
                 float[] p11 = points[z+1][x+1];
-                addTriangle(v, p00, p01, p10);
-                addTriangle(v, p10, p01, p11);
+                addColoredTriangle(vertices, colors, p00, vertexColors[z][x],
+                    p01, vertexColors[z+1][x], p10, vertexColors[z][x+1]);
+                addColoredTriangle(vertices, colors, p10, vertexColors[z][x+1],
+                    p01, vertexColors[z+1][x], p11, vertexColors[z+1][x+1]);
             }
         }
-        return mesh(v);
+        return mesh(vertices, colors);
+    }
+
+    private void addColoredTriangle(ArrayList<Float> vertices, ArrayList<Float> colors,
+                                    float[] a, float[] ca, float[] b, float[] cb,
+                                    float[] c, float[] cc) {
+        vertices.add(a[0]); vertices.add(a[1]); vertices.add(a[2]);
+        vertices.add(b[0]); vertices.add(b[1]); vertices.add(b[2]);
+        vertices.add(c[0]); vertices.add(c[1]); vertices.add(c[2]);
+        for (float value : ca) colors.add(value);
+        for (float value : cb) colors.add(value);
+        for (float value : cc) colors.add(value);
     }
 
     private void addQuad(ArrayList<Float> v, float[] f) {
@@ -976,13 +1269,27 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     }
 
     private Mesh mesh(ArrayList<Float> values) {
+        return mesh(values, null);
+    }
+
+    private Mesh mesh(ArrayList<Float> values, ArrayList<Float> colorValues) {
         float[] data = new float[values.size()];
         for (int i = 0; i < values.size(); i++) data[i] = values.get(i);
         ByteBuffer bb = ByteBuffer.allocateDirect(data.length * 4).order(ByteOrder.nativeOrder());
         FloatBuffer fb = bb.asFloatBuffer();
         fb.put(data);
         fb.position(0);
-        return new Mesh(fb, data.length / 3);
+
+        FloatBuffer colorBuffer = null;
+        if (colorValues != null) {
+            float[] colorData = new float[colorValues.size()];
+            for (int i = 0; i < colorValues.size(); i++) colorData[i] = colorValues.get(i);
+            ByteBuffer cb = ByteBuffer.allocateDirect(colorData.length * 4).order(ByteOrder.nativeOrder());
+            colorBuffer = cb.asFloatBuffer();
+            colorBuffer.put(colorData);
+            colorBuffer.position(0);
+        }
+        return new Mesh(fb, data.length / 3, colorBuffer);
     }
 
     private void notifyListener() {
@@ -1077,7 +1384,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                     float delta = nextAngle - twoFingerAngle;
                     while (delta > Math.PI) delta -= (float)(Math.PI * 2.0);
                     while (delta < -Math.PI) delta += (float)(Math.PI * 2.0);
-                    cameraYaw -= delta * 1.12f;
+                    cameraYaw += delta * 1.12f;
                     pinchDistance = nextDistance;
                     twoFingerAngle = nextAngle;
                     touchMoved = true;
@@ -1197,10 +1504,15 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
 
     private static class Mesh {
         final FloatBuffer vertices;
+        final FloatBuffer colors;
         final int vertexCount;
         Mesh(FloatBuffer vertices, int vertexCount) {
+            this(vertices, vertexCount, null);
+        }
+        Mesh(FloatBuffer vertices, int vertexCount, FloatBuffer colors) {
             this.vertices = vertices;
             this.vertexCount = vertexCount;
+            this.colors = colors;
         }
     }
 
