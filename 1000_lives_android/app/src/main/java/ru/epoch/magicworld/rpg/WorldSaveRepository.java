@@ -57,8 +57,9 @@ public final class WorldSaveRepository {
         }catch(Exception e){return new LoadResult(null,"Не удалось прочитать сохранение",null);}
     }
     public void delete()throws Exception{
-        storage.delete(SAVE_KEY);
+        // Remove the fallback first; if that fails, the current save remains intact.
         storage.delete(LEGACY_SAVE_KEY);
+        storage.delete(SAVE_KEY);
     }
     public static boolean restoreInventory(WorldSaveData data,Inventory inventory,ItemResolver resolver){
         if(data==null||inventory==null||resolver==null)throw new IllegalArgumentException("Restore arguments are required");
