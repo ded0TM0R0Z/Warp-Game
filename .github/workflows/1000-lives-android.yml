@@ -8,6 +8,7 @@ on:
       - "1000_lives_android/**"
       - ".github/workflows/1000-lives-android.yml"
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches:
       - main
     paths:
