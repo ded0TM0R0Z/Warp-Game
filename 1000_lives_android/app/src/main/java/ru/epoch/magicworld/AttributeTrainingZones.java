@@ -78,7 +78,7 @@ public final class AttributeTrainingZones {
 
         // Wisdom: quiet contemplation starts early; the ancient monolith is an advanced site.
         zones.add(new Zone("wisdom_mat", "Коврик у озера", Attribute.WISDOM, 1,
-            -130f*s, 52f*s + 13f, 4.0f, 0.5f, 0,
+            -130f*s, 52f*s + 16f, 4.0f, 0.5f, 0,
             "Начальная медитация у воды."));
         zones.add(new Zone("wisdom_sakura", "Сакура мудреца", Attribute.WISDOM, 5,
             -130f*s, 52f*s, 9.0f, 3.0f, 0,
