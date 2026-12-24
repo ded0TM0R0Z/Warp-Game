@@ -90,6 +90,7 @@ public class ResidentSimulationCoreTest {
             }
         }
         assertTrue("a stable compatible couple should eventually have a child", child != null);
+        assertEquals(3, sim.population());
         assertEquals(mother.id(), child.motherId());
         assertEquals(father.id(), child.fatherId());
         assertEquals(100f, sim.relationship(child.id(), mother.id()), 0.001f);
