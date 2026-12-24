@@ -35,19 +35,20 @@ public final class MainActivity extends Activity {
     private boolean meditating;
     private TextView meditationToggle;
     private TextView progressionStatus;
+    private FrameLayout deathOverlay;
+    private boolean deathShown;
     private final Runnable progressionTick = new Runnable() {
         @Override public void run() {
-            if (mapView != null && mapView.isFirstPersonEnabled() && playerProfile != null) {
+            if (playerProfile != null && !playerProfile.getCharacter().isAlive()) showDeathScreen();
+            if (mapView != null && mapView.isFirstPersonEnabled() && playerProfile != null
+                    && playerProfile.getCharacter().isAlive()) {
                 AttributeTrainingZones.Zone zone = AttributeTrainingZones.at(
                     mapView.getPlayerX(), mapView.getPlayerZ());
                 PlayerProgressionSystem.Update update = progressionSystem.advance(
                     playerProfile, zone, meditating, SystemClock.elapsedRealtime());
                 showProgressionMessage(update.message);
                 if (update.changed && playerInfoPanel != null) playerInfoPanel.refreshContent();
-                if (update.died) {
-                    meditating = false;
-                    if (meditationToggle != null) meditationToggle.setText("МЕДИТАЦИЯ");
-                }
+                if (update.died) showDeathScreen();
             } else {
                 progressionSystem.reset();
                 showProgressionMessage("");
@@ -407,6 +408,34 @@ public final class MainActivity extends Activity {
         FrameLayout.LayoutParams panelParams = new FrameLayout.LayoutParams(
             panelWidth, panelHeight, Gravity.CENTER);
         root.addView(playerInfoPanel, panelParams);
+
+        deathOverlay = new FrameLayout(this);
+        deathOverlay.setBackgroundColor(0xb9000000);
+        LinearLayout deathCard = createMenuPanel();
+        deathCard.setGravity(Gravity.CENTER);
+        TextView deathTitle = createMenuHeading("ВЫ ПОГИБЛИ");
+        deathTitle.setTextSize(22f);
+        deathCard.addView(deathTitle, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(54)));
+        TextView deathDescription = new TextView(this);
+        deathDescription.setText("Ваш путь временно окончен.\nВозрождение вернёт вас в лес.");
+        deathDescription.setTextColor(0xffcbd6c8);
+        deathDescription.setTextSize(13f);
+        deathDescription.setGravity(Gravity.CENTER);
+        deathCard.addView(deathDescription, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(70)));
+        TextView respawn = createMenuAction("ВОЗРОДИТЬСЯ");
+        LinearLayout.LayoutParams respawnParams = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(48));
+        respawnParams.topMargin = dp(12);
+        deathCard.addView(respawn, respawnParams);
+        respawn.setOnClickListener(v -> respawnPlayer());
+        FrameLayout.LayoutParams deathCardParams = new FrameLayout.LayoutParams(
+            dp(300), dp(240), Gravity.CENTER);
+        deathOverlay.addView(deathCard, deathCardParams);
+        deathOverlay.setVisibility(View.GONE);
+        root.addView(deathOverlay, new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
     }
 
     private TextView createHoldButton(String label, Runnable onDown, Runnable onUp) {
@@ -476,6 +505,48 @@ public final class MainActivity extends Activity {
             progressionStatus.setText(message);
             progressionStatus.setVisibility(View.VISIBLE);
         }
+    }
+
+    private void showDeathScreen() {
+        if (deathShown) return;
+        deathShown = true;
+        meditating = false;
+        progressionSystem.reset();
+        if (meditationToggle != null) meditationToggle.setText("МЕДИТАЦИЯ");
+        if (mapView != null) mapView.setFirstPersonMove(0f, 0f);
+        if (firstPersonControls != null) firstPersonControls.setVisibility(View.GONE);
+        if (firstPersonHandsView != null) firstPersonHandsView.setVisibility(View.GONE);
+        if (firstPersonControls != null) {
+            View actionPad = (View) firstPersonControls.getTag();
+            if (actionPad != null) actionPad.setVisibility(View.GONE);
+        }
+        if (playerInfoPanel != null) playerInfoPanel.setVisibility(View.GONE);
+        if (residentInfoPanel != null) residentInfoPanel.setVisibility(View.GONE);
+        if (menuDock != null) menuDock.setVisibility(View.GONE);
+        if (deathOverlay != null) deathOverlay.setVisibility(View.VISIBLE);
+        showProgressionMessage("");
+    }
+
+    private void respawnPlayer() {
+        if (playerProfile == null || mapView == null) return;
+        playerProfile.getCharacter().respawn();
+        deathShown = false;
+        meditating = false;
+        progressionSystem.reset();
+        mapView.respawnAtForest();
+        if (firstPersonToggle != null) firstPersonToggle.setText("ВЕРНУТЬ КАРТУ");
+        if (firstPersonControls != null) firstPersonControls.setVisibility(View.VISIBLE);
+        if (firstPersonHandsView != null) firstPersonHandsView.setVisibility(View.VISIBLE);
+        if (firstPersonControls != null) {
+            View actionPad = (View) firstPersonControls.getTag();
+            if (actionPad != null) actionPad.setVisibility(View.VISIBLE);
+        }
+        if (playerProfileToggle != null) playerProfileToggle.setVisibility(View.VISIBLE);
+        if (menuDock != null) menuDock.setVisibility(View.GONE);
+        if (deathOverlay != null) deathOverlay.setVisibility(View.GONE);
+        if (playerInfoPanel != null) playerInfoPanel.refreshContent();
+        showProgressionMessage("Вы возродились в лесу.");
+        uiHandler.postDelayed(this::savePlayerProfile, 250L);
     }
 
     private LinearLayout createMenuPanel() {
