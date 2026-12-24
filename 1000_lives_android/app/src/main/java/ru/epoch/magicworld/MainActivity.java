@@ -204,6 +204,7 @@ public final class MainActivity extends Activity {
         topRow.addView(firstPersonToggle, new LinearLayout.LayoutParams(dp(150), dp(42)));
 
         playerProfileToggle = createMenuAction("ПЕРСОНАЖ");
+        playerProfileToggle.setVisibility(View.GONE);
         playerProfileToggle.setOnClickListener(v -> {
             if (playerInfoPanel != null) {
                 playerInfoPanel.setVisibility(playerInfoPanel.getVisibility() == View.VISIBLE
