@@ -35,13 +35,13 @@ public final class MagicSystem {
     public long getRemainingCooldown(Skill skill,long nowMs){return Math.max(0,(readyAt.containsKey(skill)?readyAt.get(skill):0L)-nowMs);}
     public CastResult cast(Skill skill,RpgCharacter caster,int targetsHit,long nowMs){
         Spell spell=SPELLS.get(skill);
-        if(spell==null||caster==null)return new CastResult(false,"Некорректное заклинание",0);
+        if(spell==null||caster==null)return new CastResult(false,"Некорректное заклинание",0,0);
         int rank=getRank(skill);
-        if(rank==0)return new CastResult(false,"Навык не изучен",0);
-        if(nowMs<0)return new CastResult(false,"Некорректное время",0);
-        if(getRemainingCooldown(skill,nowMs)>0)return new CastResult(false,"Навык перезаряжается",0);
-        if(targetsHit<1||targetsHit>spell.targets)return new CastResult(false,"Недопустимое число целей",0);
-        if(!caster.spendMana(spell.manaCost))return new CastResult(false,"Недостаточно маны",0);
+        if(rank==0)return new CastResult(false,"Навык не изучен",0,0);
+        if(nowMs<0)return new CastResult(false,"Некорректное время",0,0);
+        if(getRemainingCooldown(skill,nowMs)>0)return new CastResult(false,"Навык перезаряжается",0,0);
+        if(targetsHit<1||targetsHit>spell.targets)return new CastResult(false,"Недопустимое число целей",0,0);
+        if(!caster.spendMana(spell.manaCost))return new CastResult(false,"Недостаточно маны",0,0);
         readyAt.put(skill,nowMs+spell.cooldownMs);
         int damage=(spell.basePower+(rank-1)*spell.basePower/2+caster.spellPower())*targetsHit;
         return new CastResult(true,"Успешно",damage);
