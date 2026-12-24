@@ -1024,13 +1024,13 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         Agent a = null;
         for (Agent candidate : agents) if (candidate.id == selected) { a = candidate; break; }
         if (a == null) {
-            return "НАБЛЮДЕНИЕ\\nКоснись жителя на карте, чтобы открыть его профиль.";
+            return "НАБЛЮДЕНИЕ\nКоснись жителя на карте, чтобы открыть его профиль.";
         }
-        return "ЖИТЕЛЬ #" + (a.id + 1) + "  •  " + (a.female ? "Женщина" : "Мужчина") + "\\n" +
-            RACES[a.race] + "  •  " + a.age + " лет\\n" +
-            a.job + "  •  " + a.state + "\\n" +
-            "Здоровье " + (int)a.health + "%  •  Сытость " + (int)(100f - a.hunger) + "%\\n" +
-            "Жажда " + (int)a.thirst + "%  •  Усталость " + (int)a.fatigue + "%\\n" +
+        return "ЖИТЕЛЬ #" + (a.id + 1) + "  •  " + (a.female ? "Женщина" : "Мужчина") + "\n" +
+            RACES[a.race] + "  •  " + a.age + " лет\n" +
+            a.job + "  •  " + a.state + "\n" +
+            "Здоровье " + (int)a.health + "%  •  Сытость " + (int)(100f - a.hunger) + "%\n" +
+            "Жажда " + (int)a.thirst + "%  •  Усталость " + (int)a.fatigue + "%\n" +
             "Запасы: руда " + (int)a.ore + "  •  пища " + (int)a.food;
     }
 
