@@ -440,7 +440,7 @@ public final class ResidentSimulationCore {
         Long previousDanger = perceivedDanger.put(resident.id(), danger.id());
         if (previousDanger == null || previousDanger.longValue() != danger.id()) {
             history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.DANGER_AVOIDED,
-                resident.id(), danger.id(), "Житель заметил опасность и отступает");
+                resident.id(), danger.id(), "Житель заметил " + danger.label() + " и отступает");
         }
         float dx = resident.x() - danger.x();
         float dz = resident.z() - danger.z();
