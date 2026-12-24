@@ -609,6 +609,12 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         }
     }
 
+    private boolean nearCamera(float x, float z) {
+        float dx = x - cameraX, dz = z - cameraZ;
+        float range = cameraDistance * 0.92f + 18f;
+        return dx * dx + dz * dz <= range * range;
+    }
+
     private void drawWorld() {
         draw(ground, 0xff496b4d, 0f, 0f, 0f, 1f, 1f, 1f, 0f);
         int[] patchColors = {0xff57764b, 0xff405d43, 0xff68744d, 0xff746b4b};
