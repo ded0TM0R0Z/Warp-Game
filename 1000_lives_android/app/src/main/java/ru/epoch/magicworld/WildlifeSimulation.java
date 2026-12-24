@@ -32,7 +32,9 @@ final class WildlifeSimulation {
     private final float[] herdCenterZ = new float[HERD_COUNT];
     private final int[] herdPopulation = new int[HERD_COUNT];
     private final Random random;
+    private final WorldHistoryLog history = new WorldHistoryLog(1024);
     private int count;
+    private double worldTimeSeconds;
     private long nextAnimalId = 1L;
     private long lastUpdateRealtimeMs = Long.MIN_VALUE;
 
@@ -42,6 +44,8 @@ final class WildlifeSimulation {
     }
 
     int count() { return count; }
+    WorldHistoryLog history() { return history; }
+    long worldTimeSeconds() { return (long)worldTimeSeconds; }
     float x(int index) { return animals[index].x; }
     float z(int index) { return animals[index].z; }
     float radius(int index) { return animals[index].radius; }
@@ -176,6 +180,7 @@ final class WildlifeSimulation {
         lastUpdateRealtimeMs = realtimeNowMs;
         float deltaSeconds = Math.max(0f, Math.min(0.18f, elapsed / 1000f));
         if (deltaSeconds <= 0f) return;
+        worldTimeSeconds += deltaSeconds;
         rebuildHerdCenters();
         for (int i = 0; i < count; i++) updateAnimal(i, deltaSeconds);
         compactDeadAnimals();
@@ -195,6 +200,8 @@ final class WildlifeSimulation {
         }
         if (animal.health <= 0f) {
             animal.alive = false;
+            history.add((long)worldTimeSeconds, WorldHistoryLog.Type.WILDLIFE_DEATH,
+                animal.id, animal.motherId, "Животное погибло");
             return;
         }
         if (animal.ageSeconds < 52f && animal.motherId >= 0L) {
@@ -420,6 +427,8 @@ final class WildlifeSimulation {
             newborn.state = RESTING;
             newborn.stateTimer = 12f + random.nextFloat() * 8f;
             mother.foodReserve = Math.max(0f, mother.foodReserve - 18f);
+            history.add((long)worldTimeSeconds, WorldHistoryLog.Type.WILDLIFE_BIRTH,
+                newborn.id, mother.id, "Родилось животное вида " + newborn.species);
             return;
         }
         mother.pregnancyTimer = 8f;
