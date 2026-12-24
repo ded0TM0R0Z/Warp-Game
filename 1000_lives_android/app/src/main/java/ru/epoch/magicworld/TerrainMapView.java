@@ -49,8 +49,12 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private Chunk[] chunks;
     private GpuMesh bankMesh;
     private GpuMesh waterMesh;
-    private GpuMesh animalSphereMesh;
+    private static final int ANIMAL_MODEL_COUNT = 4;
+    private final GpuMesh[] animalMeshes = new GpuMesh[ANIMAL_MODEL_COUNT];
     private WildlifeSimulation wildlife;
+    private float[] animalLastX;
+    private float[] animalLastZ;
+    private float[] animalYaw;
     private final float[] animalModel = new float[16];
     private final float[] animalMvp = new float[16];
 
@@ -226,7 +230,9 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         reportLoadProgress(8, "Расчёт высот и биомов");
         buildHeightAndBiomeMaps();
         wildlife = new WildlifeSimulation(MapGeography.SEED);
-        animalSphereMesh = upload(createAnimalSphereMesh());
+        for (int i = 0; i < animalMeshes.length; i++) {
+            animalMeshes[i] = upload(createAnimalMesh(i));
+        }
         reportLoadProgress(17, "Построение рельефа");
         buildNormals();
         reportLoadProgress(23, "Подготовка лесов и природных объектов");
@@ -631,7 +637,8 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     }
 
     private void appendSpruce(FloatBuilder out, float x, float base, float z, float size, Random random) {
-        float h = (7.4f + random.nextFloat() * 3f) * size, trunk = h * 0.90f;
+        float h = TreeSpecies.heightFor(TreeSpecies.SPRUCE, random.nextFloat()) * size;
+        float trunk = h * 0.76f;
         int bark = random.nextBoolean() ? 0xff62482f : 0xff76583a;
         int low = random.nextBoolean() ? 0xff244b31 : 0xff2d5937;
         int mid = random.nextBoolean() ? 0xff2f6039 : 0xff386c40;
@@ -1158,63 +1165,132 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     }
 
     private void drawWildlife(long realtimeNowMs) {
-        if (wildlife == null || animalSphereMesh == null) return;
+        if (wildlife == null) return;
         wildlife.update(realtimeNowMs);
-        for (int i = 0; i < wildlife.count(); i++) {
+        int count = wildlife.count();
+        if (animalLastX == null || animalLastX.length != count) {
+            animalLastX = new float[count];
+            animalLastZ = new float[count];
+            animalYaw = new float[count];
+            for (int i = 0; i < count; i++) {
+                animalLastX[i] = wildlife.x(i);
+                animalLastZ[i] = wildlife.z(i);
+                animalYaw[i] = (float)(i * 2.3999632);
+            }
+        }
+        for (int i = 0; i < count; i++) {
             float x = wildlife.x(i);
             float z = wildlife.z(i);
             float radius = wildlife.radius(i);
+            float dx = x - animalLastX[i];
+            float dz = z - animalLastZ[i];
+            if (dx * dx + dz * dz > 0.0004f) animalYaw[i] = (float)Math.atan2(dz, dx);
+            animalLastX[i] = x;
+            animalLastZ[i] = z;
             float ground = renderedTerrainHeight(x, z);
+            if (!isSphereVisible(x, ground + radius * 0.85f, z, radius * 2.0f)) continue;
 
             Matrix.setIdentityM(animalModel, 0);
-            Matrix.translateM(animalModel, 0, x, ground + radius, z);
+            Matrix.translateM(animalModel, 0, x, ground, z);
+            Matrix.rotateM(animalModel, 0, (float)-Math.toDegrees(animalYaw[i]), 0f, 1f, 0f);
             Matrix.scaleM(animalModel, 0, radius, radius, radius);
             Matrix.multiplyMM(animalMvp, 0, viewProjection, 0, animalModel, 0);
             GLES20.glUniformMatrix4fv(matrixUniform, 1, false, animalMvp, 0);
 
-            float[] tint = ANIMAL_TINTS[wildlife.colorIndex(i) % ANIMAL_TINTS.length];
+            int modelIndex = Math.floorMod(wildlife.colorIndex(i), animalMeshes.length);
+            GpuMesh model = animalMeshes[modelIndex];
+            if (model == null) continue;
+            float[] tint = ANIMAL_TINTS[modelIndex];
             GLES20.glUniform4f(tintUniform, tint[0], tint[1], tint[2], tint[3]);
-            drawMesh(animalSphereMesh);
+            drawMesh(model);
         }
         GLES20.glUniform4f(tintUniform, 1f, 1f, 1f, 1f);
     }
 
-    private FloatBuilder createAnimalSphereMesh() {
-        FloatBuilder sphere = new FloatBuilder(6000);
-        final int rings = 8;
-        final int sectors = 12;
+    /** Four shared low-poly silhouettes; every animal remains one draw call. */
+    private FloatBuilder createAnimalMesh(int species) {
+        FloatBuilder mesh = new FloatBuilder(12000);
+        float bodyX = species == 1 ? 0.68f : (species == 2 ? 0.56f : 0.62f);
+        float bodyY = species == 1 ? 0.34f : (species == 3 ? 0.25f : 0.29f);
+        float bodyZ = species == 1 ? 0.37f : (species == 2 ? 0.30f : 0.27f);
+        float legHeight = species == 1 ? 0.17f : (species == 0 ? 0.27f : 0.22f);
+        float legWidth = species == 1 ? 0.105f : 0.075f;
+
+        appendAnimalEllipsoid(mesh, -0.02f, legHeight + bodyY, 0f,
+            bodyX, bodyY, bodyZ);
+        if (species == 0) {
+            // Deer-like: raised neck, narrow head and tall ears.
+            appendAnimalEllipsoid(mesh, 0.48f, 0.67f, 0f, 0.20f, 0.31f, 0.18f);
+            appendAnimalEllipsoid(mesh, 0.70f, 0.88f, 0f, 0.23f, 0.17f, 0.17f);
+            appendAnimalEllipsoid(mesh, 0.83f, 1.01f, -0.12f, 0.045f, 0.14f, 0.045f);
+            appendAnimalEllipsoid(mesh, 0.83f, 1.01f, 0.12f, 0.045f, 0.14f, 0.045f);
+            appendAnimalEllipsoid(mesh, -0.70f, legHeight + bodyY + 0.04f, 0f, 0.25f, 0.07f, 0.07f);
+        } else if (species == 1) {
+            // Boar-like: low, heavy body, broad head and short legs.
+            appendAnimalEllipsoid(mesh, 0.50f, legHeight + bodyY + 0.02f, 0f, 0.28f, 0.25f, 0.25f);
+            appendAnimalEllipsoid(mesh, 0.77f, legHeight + bodyY - 0.01f, 0f, 0.27f, 0.13f, 0.15f);
+            appendAnimalEllipsoid(mesh, -0.72f, legHeight + bodyY + 0.05f, 0f, 0.14f, 0.12f, 0.12f);
+            appendAnimalEllipsoid(mesh, 0.58f, legHeight + bodyY + 0.28f, -0.17f, 0.07f, 0.12f, 0.06f);
+            appendAnimalEllipsoid(mesh, 0.58f, legHeight + bodyY + 0.28f, 0.17f, 0.07f, 0.12f, 0.06f);
+        } else if (species == 2) {
+            // Goat-like: compact frame, raised muzzle and short swept horns.
+            appendAnimalEllipsoid(mesh, 0.47f, legHeight + bodyY + 0.16f, 0f, 0.19f, 0.24f, 0.17f);
+            appendAnimalEllipsoid(mesh, 0.70f, legHeight + bodyY + 0.30f, 0f, 0.21f, 0.16f, 0.16f);
+            appendAnimalEllipsoid(mesh, 0.52f, legHeight + bodyY + 0.48f, -0.13f, 0.045f, 0.15f, 0.045f);
+            appendAnimalEllipsoid(mesh, 0.52f, legHeight + bodyY + 0.48f, 0.13f, 0.045f, 0.15f, 0.045f);
+            appendAnimalEllipsoid(mesh, -0.69f, legHeight + bodyY + 0.05f, 0f, 0.20f, 0.07f, 0.07f);
+        } else {
+            // Fox-like: lean body, pointed muzzle and large brush tail.
+            appendAnimalEllipsoid(mesh, 0.48f, legHeight + bodyY + 0.06f, 0f, 0.20f, 0.19f, 0.16f);
+            appendAnimalEllipsoid(mesh, 0.73f, legHeight + bodyY + 0.13f, 0f, 0.23f, 0.13f, 0.12f);
+            appendAnimalEllipsoid(mesh, -0.78f, legHeight + bodyY + 0.10f, 0f, 0.36f, 0.16f, 0.16f);
+            appendAnimalEllipsoid(mesh, -1.02f, legHeight + bodyY + 0.08f, 0f, 0.16f, 0.13f, 0.13f);
+            appendAnimalEllipsoid(mesh, 0.72f, legHeight + bodyY + 0.35f, -0.11f, 0.045f, 0.13f, 0.045f);
+            appendAnimalEllipsoid(mesh, 0.72f, legHeight + bodyY + 0.35f, 0.11f, 0.045f, 0.13f, 0.045f);
+        }
+
+        float frontLegX = 0.39f, rearLegX = -0.39f, sideZ = 0.19f;
+        appendAnimalEllipsoid(mesh, frontLegX, legHeight * 0.5f, -sideZ, legWidth, legHeight * 0.75f, legWidth);
+        appendAnimalEllipsoid(mesh, frontLegX, legHeight * 0.5f, sideZ, legWidth, legHeight * 0.75f, legWidth);
+        appendAnimalEllipsoid(mesh, rearLegX, legHeight * 0.5f, -sideZ, legWidth, legHeight * 0.75f, legWidth);
+        appendAnimalEllipsoid(mesh, rearLegX, legHeight * 0.5f, sideZ, legWidth, legHeight * 0.75f, legWidth);
+        return mesh;
+    }
+
+    private static void appendAnimalEllipsoid(FloatBuilder out, float cx, float cy, float cz,
+                                               float sx, float sy, float sz) {
+        final int rings = 6;
+        final int sectors = 8;
         for (int ring = 0; ring < rings; ring++) {
             float phi0 = (float)(-Math.PI * 0.5 + Math.PI * ring / rings);
             float phi1 = (float)(-Math.PI * 0.5 + Math.PI * (ring + 1) / rings);
             for (int sector = 0; sector < sectors; sector++) {
                 float theta0 = (float)(Math.PI * 2.0 * sector / sectors);
                 float theta1 = (float)(Math.PI * 2.0 * (sector + 1) / sectors);
-                float[] p00 = spherePoint(phi0, theta0);
-                float[] p01 = spherePoint(phi0, theta1);
-                float[] p10 = spherePoint(phi1, theta0);
-                float[] p11 = spherePoint(phi1, theta1);
-                appendSphereVertex(sphere, p00);
-                appendSphereVertex(sphere, p10);
-                appendSphereVertex(sphere, p11);
-                appendSphereVertex(sphere, p00);
-                appendSphereVertex(sphere, p11);
-                appendSphereVertex(sphere, p01);
+                appendAnimalVertex(out, cx, cy, cz, sx, sy, sz, phi0, theta0);
+                appendAnimalVertex(out, cx, cy, cz, sx, sy, sz, phi1, theta0);
+                appendAnimalVertex(out, cx, cy, cz, sx, sy, sz, phi1, theta1);
+                appendAnimalVertex(out, cx, cy, cz, sx, sy, sz, phi0, theta0);
+                appendAnimalVertex(out, cx, cy, cz, sx, sy, sz, phi1, theta1);
+                appendAnimalVertex(out, cx, cy, cz, sx, sy, sz, phi0, theta1);
             }
         }
-        return sphere;
     }
 
-    private static float[] spherePoint(float latitude, float longitude) {
+    private static void appendAnimalVertex(FloatBuilder out, float cx, float cy, float cz,
+                                           float sx, float sy, float sz,
+                                           float latitude, float longitude) {
         float horizontal = (float)Math.cos(latitude);
-        return new float[] {
-            horizontal * (float)Math.cos(longitude),
-            (float)Math.sin(latitude),
-            horizontal * (float)Math.sin(longitude)
-        };
-    }
-
-    private static void appendSphereVertex(FloatBuilder out, float[] p) {
-        out.vertex(p[0], p[1], p[2], p[0], p[1], p[2], 0xffffffff);
+        float nx = horizontal * (float)Math.cos(longitude);
+        float ny = (float)Math.sin(latitude);
+        float nz = horizontal * (float)Math.sin(longitude);
+        float normalX = nx / sx;
+        float normalY = ny / sy;
+        float normalZ = nz / sz;
+        float length = Math.max(0.0001f, (float)Math.sqrt(
+            normalX * normalX + normalY * normalY + normalZ * normalZ));
+        out.vertex(cx + nx * sx, cy + ny * sy, cz + nz * sz,
+            normalX / length, normalY / length, normalZ / length, 0xffffffff);
     }
 
     private boolean isVisible(Chunk chunk) {
@@ -1223,6 +1299,17 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             float distance = frustum[p] * chunk.x + frustum[p + 1] * chunk.y
                 + frustum[p + 2] * chunk.z + frustum[p + 3];
             if (distance < -chunk.radius) return false;
+        }
+        return true;
+    }
+
+    /** Frustum-culls wildlife using a conservative bound around the complete silhouette. */
+    private boolean isSphereVisible(float x, float y, float z, float radius) {
+        for (int i = 0; i < 6; i++) {
+            int p = i * 4;
+            float distance = frustum[p] * x + frustum[p + 1] * y
+                + frustum[p + 2] * z + frustum[p + 3];
+            if (distance < -radius) return false;
         }
         return true;
     }
