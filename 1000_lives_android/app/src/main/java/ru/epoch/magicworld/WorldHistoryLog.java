@@ -7,7 +7,7 @@ import java.util.List;
 
 /** Bounded event history; prevents an unbounded log from growing with simulation time. */
 public final class WorldHistoryLog {
-    public enum Type { BIRTH, DEATH, WILDLIFE_BIRTH, WILDLIFE_DEATH, PREGNANCY_STARTED, PREGNANCY_LOST, PROFESSION_ACQUIRED, PREDATION, PREDATOR_DEATH, RESOURCE_FOUND, RESOURCE_DEPLETED, SOCIAL_BOND, SOCIAL_CONFLICT, DANGER_AVOIDED, SETTLEMENT }
+    public enum Type { BIRTH, DEATH, WILDLIFE_BIRTH, WILDLIFE_DEATH, PREGNANCY_STARTED, PREGNANCY_LOST, PROFESSION_ACQUIRED, PROFESSION_INHERITED, PREDATION, PREDATOR_DEATH, RESOURCE_FOUND, RESOURCE_DEPLETED, SOCIAL_BOND, SOCIAL_CONFLICT, DANGER_AVOIDED, SETTLEMENT }
     public static final class Event {
         public final long worldTimeSeconds;
         public final Type type;
