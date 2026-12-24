@@ -1,6 +1,7 @@
 package ru.epoch.magicworld;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -22,6 +23,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import ru.epoch.magicworld.rpg.MagicSystem;
 import ru.epoch.magicworld.rpg.RpgProfile;
 import ru.epoch.magicworld.rpg.WorldSaveData;
 import ru.epoch.magicworld.rpg.WorldSaveRepository;
@@ -34,6 +36,9 @@ public final class MainActivity extends Activity {
     private final PlayerProgressionSystem progressionSystem = new PlayerProgressionSystem();
     private boolean meditating;
     private TextView meditationToggle;
+    private final TextView[] spellSlotViews = new TextView[2];
+    private final MagicSystem.Skill[] equippedSpells = new MagicSystem.Skill[2];
+    private SharedPreferences spellSlotPreferences;
     private TextView progressionStatus;
     private FrameLayout deathOverlay;
     private boolean deathShown;
@@ -340,6 +345,33 @@ public final class MainActivity extends Activity {
         LinearLayout actionPad = new LinearLayout(this);
         actionPad.setOrientation(LinearLayout.VERTICAL);
         actionPad.setGravity(Gravity.CENTER);
+        LinearLayout spellRow = new LinearLayout(this);
+        spellRow.setOrientation(LinearLayout.HORIZONTAL);
+        spellRow.setGravity(Gravity.CENTER);
+        for (int i = 0; i < spellSlotViews.length; i++) {
+            final int slot = i;
+            TextView spellSlot = createMenuAction("+");
+            spellSlot.setTextSize(11f);
+            spellSlot.setGravity(Gravity.CENTER);
+            spellSlotViews[i] = spellSlot;
+            spellSlot.setOnClickListener(v -> {
+                if (equippedSpells[slot] == null) showSpellSelection(slot);
+                else castEquippedSpell(slot);
+            });
+            spellSlot.setOnLongClickListener(v -> {
+                showSpellSelection(slot);
+                return true;
+            });
+            LinearLayout.LayoutParams slotParams = new LinearLayout.LayoutParams(dp(50), dp(44));
+            if (i > 0) slotParams.leftMargin = dp(7);
+            spellRow.addView(spellSlot, slotParams);
+        }
+        LinearLayout.LayoutParams spellRowParams = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(46));
+        spellRowParams.bottomMargin = dp(7);
+        actionPad.addView(spellRow, spellRowParams);
+        loadSpellSlots();
+        updateSpellSlotLabels();
         TextView harvest = createMenuAction("ДОБЫЧА");
         harvest.setOnClickListener(v -> {
             stopMeditationForAction();
@@ -478,6 +510,87 @@ public final class MainActivity extends Activity {
             playerInfoPanel.setVisibility(View.VISIBLE);
             playerInfoPanel.animate().alpha(1f).scaleX(1f).scaleY(1f)
                 .setDuration(180L).start();
+        }
+    }
+
+    private void loadSpellSlots() {
+        spellSlotPreferences = getSharedPreferences("1000_lives_spell_slots", MODE_PRIVATE);
+        for (int i = 0; i < equippedSpells.length; i++) {
+            String value = spellSlotPreferences.getString("slot_" + i, "");
+            try {
+                MagicSystem.Skill skill = value.isEmpty() ? null : MagicSystem.Skill.valueOf(value);
+                equippedSpells[i] = skill != null && playerProfile.getMagic().getRank(skill) > 0
+                    ? skill : null;
+            } catch (IllegalArgumentException invalid) {
+                equippedSpells[i] = null;
+            }
+        }
+        if (equippedSpells[0] != null && equippedSpells[0] == equippedSpells[1])
+            equippedSpells[1] = null;
+    }
+
+    private void saveSpellSlots() {
+        if (spellSlotPreferences == null) return;
+        SharedPreferences.Editor editor = spellSlotPreferences.edit();
+        for (int i = 0; i < equippedSpells.length; i++) {
+            editor.putString("slot_" + i, equippedSpells[i] == null ? "" : equippedSpells[i].name());
+        }
+        editor.apply();
+    }
+
+    private void updateSpellSlotLabels() {
+        for (int i = 0; i < spellSlotViews.length; i++) {
+            if (spellSlotViews[i] == null) continue;
+            MagicSystem.Skill skill = equippedSpells[i];
+            if (skill == null) {
+                spellSlotViews[i].setText("+");
+            } else {
+                MagicSystem.Spell spell = MagicSystem.getSpell(skill);
+                spellSlotViews[i].setText(spell.name + "\\n" + playerProfile.getMagic().getRank(skill));
+                spellSlotViews[i].setTextSize(8f);
+            }
+        }
+    }
+
+    private void showSpellSelection(int slot) {
+        if (playerProfile == null) return;
+        java.util.ArrayList<MagicSystem.Skill> learned = new java.util.ArrayList<>();
+        java.util.ArrayList<String> labels = new java.util.ArrayList<>();
+        MagicSystem.Skill other = equippedSpells[1 - slot];
+        for (MagicSystem.Skill skill : MagicSystem.Skill.values()) {
+            if (skill == other || playerProfile.getMagic().getRank(skill) <= 0) continue;
+            learned.add(skill);
+            labels.add(MagicSystem.getSpell(skill).name + " · ур. "
+                + playerProfile.getMagic().getRank(skill));
+        }
+        if (learned.isEmpty()) {
+            showProgressionMessage("Сначала изучите заклинание в меню навыков.");
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("Выбрать заклинание")
+            .setItems(labels.toArray(new String[0]), (dialog, which) -> {
+                equippedSpells[slot] = learned.get(which);
+                saveSpellSlots();
+                updateSpellSlotLabels();
+            }).setNegativeButton("ОТМЕНА", null).show();
+    }
+
+    private void castEquippedSpell(int slot) {
+        if (playerProfile == null || slot < 0 || slot >= equippedSpells.length) return;
+        MagicSystem.Skill skill = equippedSpells[slot];
+        if (skill == null) {
+            showSpellSelection(slot);
+            return;
+        }
+        MagicSystem.Spell spell = MagicSystem.getSpell(skill);
+        MagicSystem.CastResult result = playerProfile.getMagic().cast(skill,
+            playerProfile.getCharacter(), 1, SystemClock.elapsedRealtime());
+        showProgressionMessage(result.success
+            ? spell.name + ": магический импульс · сила " + result.damage
+            : result.reason);
+        if (result.success) {
+            if (playerInfoPanel != null) playerInfoPanel.refreshContent();
+            savePlayerProfile();
         }
     }
 
