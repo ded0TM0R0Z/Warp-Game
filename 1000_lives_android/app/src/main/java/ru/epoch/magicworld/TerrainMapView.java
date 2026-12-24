@@ -52,7 +52,15 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private static final int ANIMAL_MODEL_COUNT = 4;
     private static final int ANIMAL_RENDER_CAPACITY = 128;
     private final GpuMesh[] animalMeshes = new GpuMesh[ANIMAL_MODEL_COUNT];
+    private GpuMesh predatorMesh;
     private WildlifeSimulation wildlife;
+    private WildlifePredatorSimulation wildlifePredators;
+    private final WorldHistoryLog wildlifeHistory = new WorldHistoryLog(1024);
+    private float[] predatorLastX;
+    private float[] predatorLastZ;
+    private float[] predatorYaw;
+    private int predatorPreviousCount;
+    private long predatorPreviousRenderMs = Long.MIN_VALUE;
     private float[] animalLastX;
     private float[] animalLastZ;
     private float[] animalYaw;
@@ -223,6 +231,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         drawMesh(bankMesh);
         drawMesh(waterMesh);
         drawWildlife(realtimeNowMs);
+        drawPredators(realtimeNowMs);
 
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
         GLES20.glDisableVertexAttribArray(positionAttribute);
@@ -240,9 +249,12 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         reportLoadProgress(8, "Расчёт высот и биомов");
         buildHeightAndBiomeMaps();
         wildlife = new WildlifeSimulation(MapGeography.SEED);
+        wildlifePredators = new WildlifePredatorSimulation(
+            wildlife, MapGeography.SEED ^ 0x6a09e667f3bcc909L, wildlifeHistory);
         for (int i = 0; i < animalMeshes.length; i++) {
             animalMeshes[i] = upload(createAnimalMesh(i));
         }
+        predatorMesh = upload(createPredatorMesh());
         reportLoadProgress(17, "Построение рельефа");
         buildNormals();
         reportLoadProgress(23, "Подготовка лесов и природных объектов");
@@ -1332,6 +1344,87 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         appendAnimalEllipsoid(mesh, rearLegX, legHeight * 0.5f, -sideZ, legWidth, legHeight * 0.75f, legWidth);
         appendAnimalEllipsoid(mesh, rearLegX, legHeight * 0.5f, sideZ, legWidth, legHeight * 0.75f, legWidth);
         return mesh;
+    }
+
+    /** Shared wolf-like predator silhouette; one draw call per predator. */
+    private FloatBuilder createPredatorMesh() {
+        FloatBuilder mesh = new FloatBuilder(9000);
+        appendAnimalEllipsoid(mesh, -0.03f, 0.43f, 0f, 0.70f, 0.25f, 0.29f);
+        appendAnimalEllipsoid(mesh, 0.48f, 0.58f, 0f, 0.24f, 0.27f, 0.20f);
+        appendAnimalEllipsoid(mesh, 0.72f, 0.72f, 0f, 0.25f, 0.18f, 0.17f);
+        appendAnimalEllipsoid(mesh, 0.94f, 0.67f, 0f, 0.17f, 0.09f, 0.10f);
+        appendAnimalEllipsoid(mesh, 0.61f, 0.95f, -0.12f, 0.055f, 0.16f, 0.055f);
+        appendAnimalEllipsoid(mesh, 0.61f, 0.95f, 0.12f, 0.055f, 0.16f, 0.055f);
+        appendAnimalEllipsoid(mesh, -0.77f, 0.52f, 0f, 0.28f, 0.09f, 0.09f);
+        appendAnimalEllipsoid(mesh, 0.39f, 0.20f, -0.18f, 0.085f, 0.23f, 0.085f);
+        appendAnimalEllipsoid(mesh, 0.39f, 0.20f, 0.18f, 0.085f, 0.23f, 0.085f);
+        appendAnimalEllipsoid(mesh, -0.39f, 0.20f, -0.18f, 0.085f, 0.23f, 0.085f);
+        appendAnimalEllipsoid(mesh, -0.39f, 0.20f, 0.18f, 0.085f, 0.23f, 0.085f);
+        return mesh;
+    }
+
+    private void drawPredators(long realtimeNowMs) {
+        if (wildlifePredators == null || predatorMesh == null) return;
+        float delta = predatorPreviousRenderMs == Long.MIN_VALUE ? 0.14f
+            : Math.max(0.001f, Math.min(0.25f,
+                (realtimeNowMs - predatorPreviousRenderMs) / 1000f));
+        predatorPreviousRenderMs = realtimeNowMs;
+        wildlifePredators.update(delta);
+        int count = wildlifePredators.count();
+        if (predatorLastX == null || predatorLastX.length < count) {
+            int capacity = Math.max(8, Math.max(count, predatorLastX == null ? 0 : predatorLastX.length * 2));
+            predatorLastX = predatorLastX == null ? new float[capacity]
+                : java.util.Arrays.copyOf(predatorLastX, capacity);
+            predatorLastZ = predatorLastZ == null ? new float[capacity]
+                : java.util.Arrays.copyOf(predatorLastZ, capacity);
+            predatorYaw = predatorYaw == null ? new float[capacity]
+                : java.util.Arrays.copyOf(predatorYaw, capacity);
+            for (int i = predatorPreviousCount; i < count; i++) {
+                predatorLastX[i] = wildlifePredators.x(i);
+                predatorLastZ[i] = wildlifePredators.z(i);
+            }
+        }
+        if (count < predatorPreviousCount) {
+            for (int i = 0; i < count; i++) {
+                predatorLastX[i] = wildlifePredators.x(i);
+                predatorLastZ[i] = wildlifePredators.z(i);
+            }
+        }
+        for (int i = 0; i < count; i++) {
+            float x = wildlifePredators.x(i);
+            float z = wildlifePredators.z(i);
+            float dx = x - predatorLastX[i];
+            float dz = z - predatorLastZ[i];
+            if (dx * dx + dz * dz > 0.0004f) {
+                predatorYaw[i] = (float)Math.atan2(dz, dx);
+            }
+            predatorLastX[i] = x;
+            predatorLastZ[i] = z;
+            float radius = wildlifePredators.radius(i) * 1.12f;
+            float ground = renderedTerrainHeight(x, z);
+            if (!isSphereVisible(x, ground + radius * 0.8f, z, radius * 2.2f)) continue;
+
+            Matrix.setIdentityM(animalModel, 0);
+            Matrix.translateM(animalModel, 0, x, ground, z);
+            float rotationDegrees = (float)-Math.toDegrees(predatorYaw[i]);
+            Matrix.rotateM(animalModel, 0, rotationDegrees, 0f, 1f, 0f);
+            Matrix.setRotateM(animalNormalRotation, 0, rotationDegrees, 0f, 1f, 0f);
+            GLES20.glUniformMatrix4fv(normalRotationUniform, 1, false, animalNormalRotation, 0);
+            Matrix.scaleM(animalModel, 0, radius, radius, radius);
+            Matrix.multiplyMM(animalMvp, 0, viewProjection, 0, animalModel, 0);
+            GLES20.glUniformMatrix4fv(matrixUniform, 1, false, animalMvp, 0);
+
+            if (wildlifePredators.isHunting(i)) {
+                GLES20.glUniform4f(tintUniform, 0.48f, 0.34f, 0.29f, 1f);
+            } else {
+                GLES20.glUniform4f(tintUniform, 0.34f, 0.36f, 0.34f, 1f);
+            }
+            drawMesh(predatorMesh);
+        }
+        predatorPreviousCount = count;
+        Matrix.setIdentityM(animalNormalRotation, 0);
+        GLES20.glUniformMatrix4fv(normalRotationUniform, 1, false, animalNormalRotation, 0);
+        GLES20.glUniform4f(tintUniform, 1f, 1f, 1f, 1f);
     }
 
     private static void appendAnimalEllipsoid(FloatBuilder out, float cx, float cy, float cz,
