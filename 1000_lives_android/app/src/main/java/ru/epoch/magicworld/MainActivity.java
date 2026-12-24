@@ -325,6 +325,7 @@ public final class MainActivity extends Activity {
         firstPersonControls.setVisibility(View.GONE);
 
         VirtualJoystickView joystick = new VirtualJoystickView(this, (forward, strafe) -> {
+            if (Math.abs(forward) + Math.abs(strafe) > 0.08f) stopMeditationForAction();
             if (mapView != null) mapView.setFirstPersonMove(forward, strafe);
         });
         firstPersonControls.addView(joystick, new LinearLayout.LayoutParams(dp(154), dp(154)));
@@ -341,6 +342,7 @@ public final class MainActivity extends Activity {
         actionPad.setGravity(Gravity.CENTER);
         TextView harvest = createMenuAction("ДОБЫЧА");
         harvest.setOnClickListener(v -> {
+            stopMeditationForAction();
             if (firstPersonHandsView != null) firstPersonHandsView.playAction();
             if (mapView != null && playerProfile != null) {
                 mapView.harvestNearestResource(playerProfile, (message, success) -> {
@@ -366,6 +368,7 @@ public final class MainActivity extends Activity {
         jumpParams.topMargin = dp(7);
         actionPad.addView(jump, jumpParams);
         jump.setOnClickListener(v -> {
+            stopMeditationForAction();
             if (mapView != null) mapView.requestJump();
         });
         FrameLayout.LayoutParams actionParams = new FrameLayout.LayoutParams(
@@ -475,6 +478,12 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void stopMeditationForAction() {
+        if (!meditating) return;
+        meditating = false;
+        if (meditationToggle != null) meditationToggle.setText("МЕДИТАЦИЯ");
+    }
+
     private void toggleMeditation() {
         if (mapView == null || !mapView.isFirstPersonEnabled() || playerProfile == null) return;
         meditating = !meditating;
@@ -488,6 +497,7 @@ public final class MainActivity extends Activity {
 
     private void performTrainingStrike() {
         if (mapView == null || !mapView.isFirstPersonEnabled() || playerProfile == null) return;
+        stopMeditationForAction();
         if (firstPersonHandsView != null) firstPersonHandsView.playAction();
         AttributeTrainingZones.Zone zone = AttributeTrainingZones.at(
             mapView.getPlayerX(), mapView.getPlayerZ());
