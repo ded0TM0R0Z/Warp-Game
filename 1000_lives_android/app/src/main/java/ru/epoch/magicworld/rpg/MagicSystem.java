@@ -14,8 +14,10 @@ public final class MagicSystem {
         }
     }
     public static final class CastResult {
-        public final boolean success; public final String reason; public final int damage;
-        private CastResult(boolean success,String reason,int damage){this.success=success;this.reason=reason;this.damage=damage;}
+        public final boolean success; public final String reason; public final int damage; public final int targetsHit;
+        private CastResult(boolean success,String reason,int damage,int targetsHit){
+            this.success=success;this.reason=reason;this.damage=damage;this.targetsHit=targetsHit;
+        }
     }
     private static final Map<Skill,Spell> SPELLS;
     static {
@@ -43,8 +45,13 @@ public final class MagicSystem {
         if(targetsHit<1||targetsHit>spell.targets)return new CastResult(false,"Недопустимое число целей",0,0);
         if(!caster.spendMana(spell.manaCost))return new CastResult(false,"Недостаточно маны",0,0);
         readyAt.put(skill,nowMs+spell.cooldownMs);
-        int damage=(spell.basePower+(rank-1)*spell.basePower/2+caster.spellPower())*targetsHit;
-        return new CastResult(true,"Успешно",damage);
+        int damage=spell.basePower+(rank-1)*spell.basePower/2+caster.spellPower();
+        return new CastResult(true,"Успешно",damage,targetsHit);
     }
-    public void restoreRank(Skill skill,int rank){\n        if(skill==null)return;\n        int safeRank=Math.max(0,Math.min(5,rank));\n        if(safeRank==0)ranks.remove(skill);else ranks.put(skill,safeRank);\n    }\n    public void restoreCooldowns(){readyAt.clear();}
+    public void restoreRank(Skill skill,int rank){
+        if(skill==null)return;
+        int safeRank=Math.max(0,Math.min(5,rank));
+        if(safeRank==0)ranks.remove(skill);else ranks.put(skill,safeRank);
+    }
+    public void restoreCooldowns(){readyAt.clear();}
 }
