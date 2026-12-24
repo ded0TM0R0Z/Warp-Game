@@ -984,7 +984,7 @@ public final class ResidentSimulationCore {
             case WOOD: return ResidentProfile.Activity.CHOPPING_TREE;
             case STONE: return ResidentProfile.Activity.MINING_STONE;
             case ORE: return ResidentProfile.Activity.MINING_ORE;
-            case WATER:
+            case WATER: return ResidentProfile.Activity.COLLECTING_WATER;
             default: return ResidentProfile.Activity.IDLE;
         }
     }
