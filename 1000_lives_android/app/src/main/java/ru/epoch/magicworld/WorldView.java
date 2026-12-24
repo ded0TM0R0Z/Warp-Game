@@ -23,6 +23,10 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         void onInventoryReady(String[] residentLabels, int[] residentIds, String resourceSummary);
     }
 
+    public interface ResidentProfileCallback {
+        void onProfileReady(String heading, String[] characteristics, String[] inventorySlots);
+    }
+
     private static final int[] RACE_COLORS = {
         0xff426b91, 0xff3f845e, 0xff8a6b45,
         0xff914a3c, 0xff94703c, 0xff7662a7
@@ -42,7 +46,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         "Люди", "Эльфы", "Дворфы", "Орки", "Зверолюды", "Духи"
     };
     private static final String[] JOBS = {
-        "Собиратель", "Охотник", "Следопыт", "Ремесленник", "Хранитель", "Маг"
+        "Собиратель", "Охотник", "Следопыт", "Ремесленник", "Хранитель", "Маг", "Лесоруб"
     };
 
     private final SharedPreferences prefs;
@@ -83,7 +87,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private volatile int speed = 1;
     private long day = 1L;
     private int population = 100;
-    private int selected = -1;
+    private volatile int selected = -1;
     private float dayProgress = 0f;
     private float cameraX = 0f;
     private float cameraZ = 0f;
@@ -98,7 +102,8 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private long lastNotifyNs = 0L;
     private String eventText = "Сто жителей начинают жизнь в нетронутом мире.";
     private int nextAgentId = 100;
-    private final float[][] treeData = new float[1500][3];
+    private final float[][] treeData = new float[1500][5];
+    private final int[] treeReservations = new int[1500];
     private final float[][] rockData = new float[800][3];
     private final float[][] hillData = new float[96][3];
     private final float[][] groundPatchData = new float[150][4];
@@ -139,6 +144,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
 
     public boolean isPaused() { return paused; }
     public int getSpeed() { return speed; }
+    public int getSelectedResidentId() { return selected; }
 
     public void togglePause() {
         paused = !paused;
@@ -165,7 +171,11 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 .append(',').append(a.homeX).append(',').append(a.homeZ).append(',')
                 .append(a.failedNode).append(',').append(a.failedNodeTimer).append(',')
                 .append(a.failedTargetX).append(',').append(a.failedTargetZ).append(',')
-                .append(a.failedTargetTimer);
+                .append(a.failedTargetTimer).append(',').append(a.wood).append(',')
+                .append(a.strength).append(',').append(a.intelligence).append(',')
+                .append(a.magic).append(',').append(a.wisdom).append(',')
+                .append(a.dexterity).append(',').append(a.endurance).append(',')
+                .append(a.charisma);
         }
         StringBuilder foodData = new StringBuilder();
         for (ResourceNode node : foodNodes) if (node != null) {
@@ -177,10 +187,16 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             if (oreData.length() > 0) oreData.append(',');
             oreData.append(node.amount);
         }
+        StringBuilder treeAmounts = new StringBuilder();
+        for (float[] tree : treeData) {
+            if (treeAmounts.length() > 0) treeAmounts.append(',');
+            treeAmounts.append(tree[4]);
+        }
+
         prefs.edit().putInt("worldVersion", 6).putLong("day", day)
             .putInt("population", agents.size()).putInt("nextAgentId", nextAgentId)
             .putString("agents", agentData.toString()).putString("foodNodes", foodData.toString())
-            .putString("oreNodes", oreData.toString())
+            .putString("oreNodes", oreData.toString()).putString("treeAmounts", treeAmounts.toString())
             .putFloat("cameraX", cameraX).putFloat("cameraZ", cameraZ)
             .putFloat("cameraYaw", cameraYaw).putFloat("cameraDistance", cameraDistance).apply();
     }
@@ -236,6 +252,16 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                     a.failedTargetX = v.length > 22 ? Float.parseFloat(v[22]) : a.x;
                     a.failedTargetZ = v.length > 23 ? Float.parseFloat(v[23]) : a.z;
                     a.failedTargetTimer = v.length > 24 ? Math.max(0f, Float.parseFloat(v[24])) : 0f;
+                    a.wood = v.length > 25 ? Math.max(0f, Float.parseFloat(v[25])) : 0f;
+                    if (v.length > 32) {
+                        a.strength = Float.parseFloat(v[26]);
+                        a.intelligence = Float.parseFloat(v[27]);
+                        a.magic = Float.parseFloat(v[28]);
+                        a.wisdom = Float.parseFloat(v[29]);
+                        a.dexterity = Float.parseFloat(v[30]);
+                        a.endurance = Float.parseFloat(v[31]);
+                        a.charisma = Float.parseFloat(v[32]);
+                    }
                     chooseTarget(a);
                     agents.add(a);
                     nextAgentId = Math.max(nextAgentId, id + 1);
@@ -2098,10 +2124,19 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         float health = 100f;
         float food = 0f;
         float ore = 0f;
+        float wood = 0f;
+        float strength;
+        float intelligence;
+        float magic;
+        float wisdom;
+        float dexterity;
+        float endurance;
+        float charisma;
         float aiTimer;
         float actionTimer;
         float facing;
         int targetNode = -1;
+        int targetTree = -1;
         int waterSpot = -1;
         int socialPartnerId = -1;
         boolean hungerFallbackActive;
@@ -2113,6 +2148,12 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         float progressX;
         float progressZ;
         float progressTimer;
+        float moveHeading;
+        boolean hasMoveHeading;
+        float avoidanceTimer;
+        int avoidanceSide;
+        int gridCellX = -1;
+        int gridCellZ = -1;
         String state = "Исследует";
 
         Agent(int id, float x, float z, int race, int age, String job,
@@ -2135,6 +2176,13 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             this.sociability = 0.2f + traits.nextFloat() * 0.8f;
             this.diligence = 0.2f + traits.nextFloat() * 0.8f;
             this.courage = 0.2f + traits.nextFloat() * 0.8f;
+            this.strength = 18f + traits.nextFloat() * 72f + (race == 2 || race == 3 ? 5f : 0f);
+            this.intelligence = 18f + traits.nextFloat() * 72f + (race == 1 || race == 5 ? 5f : 0f);
+            this.magic = 5f + traits.nextFloat() * 72f + (race == 5 ? 15f : race == 1 ? 7f : 0f);
+            this.wisdom = 18f + traits.nextFloat() * 72f + (race == 1 || race == 5 ? 6f : 0f);
+            this.dexterity = 18f + traits.nextFloat() * 72f + (race == 4 || race == 1 ? 6f : 0f);
+            this.endurance = 18f + traits.nextFloat() * 72f + (race == 2 || race == 3 ? 7f : 0f);
+            this.charisma = 18f + traits.nextFloat() * 72f;
             this.progressX = x;
             this.progressZ = z;
             this.aiTimer = 0.25f + (id % 7) * 0.11f;
