@@ -72,7 +72,20 @@ public final class RpgCharacter {
         return true;
     }
 
-    public void restoreProgress(int savedLevel, int savedExperience, int savedPoints, int savedStrength,\n                               int savedIntelligence, int savedMagic, int savedWisdom, int savedDexterity,\n                               int savedEndurance, int savedCharisma, int savedHealth, int savedMana) {\n        level = clamp(savedLevel, 1, MAX_LEVEL);\n        experience = level == MAX_LEVEL ? 0 : clamp(savedExperience, 0, experienceRequired(level) - 1);\n        unspentAttributePoints = clamp(savedPoints, 0, 100000);\n        strength = clamp(savedStrength, 0, 9999); intelligence = clamp(savedIntelligence, 0, 9999);\n        magic = clamp(savedMagic, 0, 9999); wisdom = clamp(savedWisdom, 0, 9999);\n        dexterity = clamp(savedDexterity, 0, 9999); endurance = clamp(savedEndurance, 0, 9999);\n        charisma = clamp(savedCharisma, 0, 9999);\n        restore(savedHealth, savedMana);\n    }\n\n    public void restore(int health, int mana) {
+    public void restoreProgress(int savedLevel, int savedExperience, int savedPoints, int savedStrength,
+                               int savedIntelligence, int savedMagic, int savedWisdom, int savedDexterity,
+                               int savedEndurance, int savedCharisma, int savedHealth, int savedMana) {
+        level = clamp(savedLevel, 1, MAX_LEVEL);
+        experience = level == MAX_LEVEL ? 0 : clamp(savedExperience, 0, experienceRequired(level) - 1);
+        unspentAttributePoints = clamp(savedPoints, 0, 100000);
+        strength = clamp(savedStrength, 0, 9999); intelligence = clamp(savedIntelligence, 0, 9999);
+        magic = clamp(savedMagic, 0, 9999); wisdom = clamp(savedWisdom, 0, 9999);
+        dexterity = clamp(savedDexterity, 0, 9999); endurance = clamp(savedEndurance, 0, 9999);
+        charisma = clamp(savedCharisma, 0, 9999);
+        restore(savedHealth, savedMana);
+    }
+
+    public void restore(int health, int mana) {
         currentHealth = clamp(health, 0, maxHealth());
         currentMana = clamp(mana, 0, maxMana());
     }
