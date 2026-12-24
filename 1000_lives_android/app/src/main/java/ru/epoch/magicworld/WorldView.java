@@ -517,6 +517,14 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         };
     }
 
+    private void setTravelDecisionWindow(Agent a) {
+        float dx = a.targetX - a.x;
+        float dz = a.targetZ - a.z;
+        float distance = (float)Math.sqrt(dx * dx + dz * dz);
+        float speed = (0.82f + (a.race % 3) * 0.07f) * (1f - a.fatigue * 0.0018f);
+        a.aiTimer = ResidentAI.travelDecisionTime(distance, speed);
+    }
+
     private void chooseTarget(Agent a) {
         // Residents explore around their home area instead of drifting aimlessly across the whole map.
         float angle = random.nextFloat() * (float)(Math.PI * 2.0);
@@ -527,7 +535,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             a.homeZ + (float)Math.sin(angle) * distance));
         a.targetNode = -1;
         a.state = "Исследует";
-        a.aiTimer = 8f + random.nextFloat() * 5f;
+        setTravelDecisionWindow(a);
     }
 
     private boolean isWaterState(String state) {
@@ -560,6 +568,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     }
 
     private void assignWaterTarget(Agent a) {
+        releaseSocialReservation(a);
         float bestScore = Float.MAX_VALUE;
         int bestSpot = -1;
         for (int i = 0; i < waterSpotX.length; i++) {
@@ -590,7 +599,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             a.targetZ = riverCenterZ(a.x) + ((a.id & 1) == 0 ? -5.7f : 5.7f);
         }
         a.state = "Идёт к воде";
-        a.aiTimer = 18f;
+        setTravelDecisionWindow(a);
     }
 
     private boolean isWalkablePoint(float x, float z) {
@@ -648,7 +657,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         a.targetZ = bestZ;
         a.targetNode = -1;
         a.state = "Обходит препятствие";
-        a.aiTimer = 10f;
+        setTravelDecisionWindow(a);
     }
 
     private int bestFoodNode(Agent a) {
@@ -782,7 +791,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                     a.targetX = foodNodes[foodIndex].x;
                     a.targetZ = foodNodes[foodIndex].z;
                     a.state = "Идёт за пищей";
-                    a.aiTimer = 16f;
+                    setTravelDecisionWindow(a);
                 } else {
                     chooseTarget(a);
                     a.state = "Ищет пищу";
@@ -809,9 +818,9 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                     partner.targetZ = partner.z;
                     partner.targetNode = -1;
                     partner.state = "Ждёт общения";
-                    partner.actionTimer = 22f;
                     a.state = "Идёт общаться";
-                    a.aiTimer = 18f;
+                    setTravelDecisionWindow(a);
+                    partner.actionTimer = a.aiTimer + 10f;
                 } else {
                     chooseTarget(a);
                 }
@@ -823,7 +832,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                     a.targetX = oreNodes[oreIndex].x;
                     a.targetZ = oreNodes[oreIndex].z;
                     a.state = "Идёт к руде";
-                    a.aiTimer = 18f;
+                    setTravelDecisionWindow(a);
                 } else {
                     chooseTarget(a);
                     a.state = "Ищет материалы";
@@ -835,7 +844,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 a.targetZ = -26f + (index % 3) * 5.2f + (random.nextFloat() - 0.5f) * 3f;
                 a.targetNode = -1;
                 a.state = "Идёт к кристаллам";
-                a.aiTimer = 18f;
+                setTravelDecisionWindow(a);
                 return;
             case CHILD_PLAY:
                 assignChildPlayTarget(a);
@@ -850,7 +859,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                     a.homeZ + (float)Math.sin(angle) * radius));
                 a.targetNode = -1;
                 a.state = "Патрулирует";
-                a.aiTimer = 18f;
+                setTravelDecisionWindow(a);
                 return;
             case EXPLORE:
             default:
@@ -880,7 +889,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         a.targetZ = found ? targetZ : a.homeZ;
         a.targetNode = -1;
         a.state = "Идёт играть";
-        a.aiTimer = 14f;
+        setTravelDecisionWindow(a);
     }
 
     private boolean isFoodState(String state) {
