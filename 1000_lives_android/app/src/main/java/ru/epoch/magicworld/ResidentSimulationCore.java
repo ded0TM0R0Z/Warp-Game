@@ -1,6 +1,7 @@
 package ru.epoch.magicworld;
 
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -339,6 +340,14 @@ public final class ResidentSimulationCore {
     private void assignProfessionIfNeeded(ResidentProfile resident) {
         ResidentProfile.Profession bestProfession = ResidentProfile.Profession.NONE;
         float bestScore = 12f;
+        Map<ResidentProfile.Profession, Integer> workersByProfession =
+            new EnumMap<>(ResidentProfile.Profession.class);
+        for (ResidentProfile other : residents) {
+            if (other.isAlive() && other.profession() != ResidentProfile.Profession.NONE) {
+                workersByProfession.put(other.profession(),
+                    workersByProfession.getOrDefault(other.profession(), 0) + 1);
+            }
+        }
         for (ResidentProfile.Profession candidate : new ResidentProfile.Profession[] {
             ResidentProfile.Profession.GATHERER, ResidentProfile.Profession.FARMER,
             ResidentProfile.Profession.WOODCUTTER, ResidentProfile.Profession.BUILDER,
@@ -354,10 +363,7 @@ public final class ResidentSimulationCore {
                 nearest = Math.min(nearest, distance(resident.x(), resident.z(), node.x(), node.z()));
             }
             if (supply <= 0f || nearest == Float.MAX_VALUE) continue;
-            int workers = 0;
-            for (ResidentProfile other : residents) {
-                if (other.isAlive() && other.profession() == candidate) workers++;
-            }
+            int workers = workersByProfession.getOrDefault(candidate, 0);
             float aptitude;
             switch (candidate) {
                 case FARMER: aptitude = resident.diligence() * 0.75f + resident.sociability() * 0.25f; break;
