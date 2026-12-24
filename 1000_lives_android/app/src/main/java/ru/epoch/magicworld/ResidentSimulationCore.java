@@ -31,6 +31,8 @@ public final class ResidentSimulationCore {
     private final Map<Long, float[]> explorationTargets = new HashMap<>();
     private final Map<Long, ArrayDeque<float[]>> explorationHistory = new HashMap<>();
     private final Map<Long, WorldPathfinder.Route> navigationRoutes = new HashMap<>();
+    private final Map<Long, float[]> failedNavigationTargets = new HashMap<>();
+    private final Map<Long, Double> failedNavigationUntil = new HashMap<>();
     private final Map<Long, Map<Long, Double>> failedResourceRoutes = new HashMap<>();
     private final Map<Long, Float> relationships = new LinkedHashMap<Long, Float>(256, 0.75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<Long, Float> eldest) {
@@ -163,6 +165,8 @@ public final class ResidentSimulationCore {
                 explorationTargets.remove(resident.id());
                 explorationHistory.remove(resident.id());
                 navigationRoutes.remove(resident.id());
+                failedNavigationTargets.remove(resident.id());
+                failedNavigationUntil.remove(resident.id());
                 failedResourceRoutes.remove(resident.id());
                 perceivedDanger.remove(resident.id());
                 pregnancyTimers.remove(resident.id());
@@ -365,6 +369,8 @@ public final class ResidentSimulationCore {
             releaseTarget(resident.id());
             explorationTargets.remove(resident.id());
             navigationRoutes.remove(resident.id());
+            failedNavigationTargets.remove(resident.id());
+            failedNavigationUntil.remove(resident.id());
             goals.put(resident.id(), candidate.goal);
         }
         if (goals.get(resident.id()) == ResidentDecisionEngine.Goal.SEEK_FOOD
@@ -715,12 +721,29 @@ public final class ResidentSimulationCore {
         float moveTargetZ = targetZ;
         if (WorldPathfinder.hasDirectPath(resident.x(), resident.z(), targetX, targetZ, false)) {
             navigationRoutes.remove(resident.id());
+            failedNavigationTargets.remove(resident.id());
+            failedNavigationUntil.remove(resident.id());
         } else {
+            float[] failedTarget = failedNavigationTargets.get(resident.id());
+            Double retryAt = failedNavigationUntil.get(resident.id());
+            if (failedTarget != null && retryAt != null
+                && retryAt > worldTimeExactSeconds
+                && Math.abs(targetX - failedTarget[0]) < 6f
+                && Math.abs(targetZ - failedTarget[1]) < 6f) {
+                if (goals.get(resident.id()) == ResidentDecisionEngine.Goal.SOCIALIZE) {
+                    goals.put(resident.id(), ResidentDecisionEngine.Goal.EXPLORE);
+                }
+                return;
+            }
+            failedNavigationTargets.remove(resident.id());
+            failedNavigationUntil.remove(resident.id());
             WorldPathfinder.Route route = navigationRoutes.get(resident.id());
             if (route == null || !route.matches(targetX, targetZ, false)) {
                 route = WorldPathfinder.findRoute(resident.x(), resident.z(), targetX, targetZ, false);
                 if (route == null) {
                     navigationRoutes.remove(resident.id());
+                    failedNavigationTargets.put(resident.id(), new float[] { targetX, targetZ });
+                    failedNavigationUntil.put(resident.id(), worldTimeExactSeconds + 2.5d);
                     ResidentDecisionEngine.Goal goal = goals.get(resident.id());
                     if (goal == ResidentDecisionEngine.Goal.SEEK_FOOD
                         || goal == ResidentDecisionEngine.Goal.SEEK_WATER
@@ -731,6 +754,8 @@ public final class ResidentSimulationCore {
                                 .put(failed.id(), worldTimeExactSeconds + 24d);
                         }
                         releaseTarget(resident.id());
+                        goals.put(resident.id(), ResidentDecisionEngine.Goal.EXPLORE);
+                    } else if (goal == ResidentDecisionEngine.Goal.SOCIALIZE) {
                         goals.put(resident.id(), ResidentDecisionEngine.Goal.EXPLORE);
                     } else if (goal == ResidentDecisionEngine.Goal.EXPLORE) {
                         explorationTargets.remove(resident.id());
