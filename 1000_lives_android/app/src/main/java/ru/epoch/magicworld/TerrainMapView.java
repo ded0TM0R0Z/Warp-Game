@@ -631,15 +631,21 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     }
 
     private void appendSpruce(FloatBuilder out, float x, float base, float z, float size, Random random) {
-        float h = (7.4f + random.nextFloat() * 3f) * size, trunk = h * 0.90f;
+        float h = TreeSpecies.heightFor(TreeSpecies.SPRUCE, random.nextFloat()) * size;
+        float trunkHeight = h * 0.76f;
         int bark = random.nextBoolean() ? 0xff62482f : 0xff76583a;
         int low = random.nextBoolean() ? 0xff244b31 : 0xff2d5937;
         int mid = random.nextBoolean() ? 0xff2f6039 : 0xff386c40;
         int high = random.nextBoolean() ? 0xff477c49 : 0xff54884e;
-        appendCylinder(out, x, base, z, 0.145f * size, trunk, bark, 7);
-        appendCone(out, x, base + h * 0.13f, z, 1.20f * size, h * 0.47f, low, 9);
-        appendCone(out, x, base + h * 0.38f, z, 0.91f * size, h * 0.43f, mid, 9);
-        appendCone(out, x, base + h * 0.62f, z, 0.64f * size, h * 0.37f, high, 9);
+
+        // Keep the trunk fully inside the overlapping crown instead of exposing its tip.
+        appendCylinder(out, x, base, z, 0.135f * size, trunkHeight, bark, 7);
+        appendCone(out, x, base + h * 0.10f, z,
+            1.18f * size, h * 0.55f, low, 9);
+        appendCone(out, x, base + h * 0.34f, z,
+            0.90f * size, h * 0.49f, mid, 9);
+        appendCone(out, x, base + h * 0.60f, z,
+            0.62f * size, h * 0.39f, high, 9);
     }
 
     private void appendOak(FloatBuilder out, float x, float base, float z,
@@ -683,15 +689,15 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         // Broad rounded crown, comparable in volume to the other deciduous trees.
         float crownY = base + trunkHeight - 0.10f * size;
         appendSphere(out, x, crownY, z,
-            0.88f * size, 0.90f * size, 0.86f * size, leaves, 3, 6);
-        appendSphere(out, x - 0.48f * size, crownY - 0.10f * size,
-            z + 0.12f * size, 0.60f * size, 0.62f * size, 0.58f * size,
+            0.98f * size, 0.94f * size, 0.94f * size, leaves, 3, 6);
+        appendSphere(out, x - 0.52f * size, crownY - 0.08f * size,
+            z + 0.12f * size, 0.65f * size, 0.66f * size, 0.62f * size,
             adjustColor(leaves, 0.91f), 3, 6);
-        appendSphere(out, x + 0.47f * size, crownY - 0.08f * size,
-            z - 0.10f * size, 0.61f * size, 0.64f * size, 0.59f * size,
+        appendSphere(out, x + 0.51f * size, crownY - 0.06f * size,
+            z - 0.10f * size, 0.66f * size, 0.68f * size, 0.63f * size,
             adjustColor(leaves, 1.06f), 3, 6);
-        appendSphere(out, x + 0.02f * size, crownY + 0.48f * size,
-            z + 0.02f * size, 0.62f * size, 0.66f * size, 0.60f * size,
+        appendSphere(out, x + 0.02f * size, crownY + 0.47f * size,
+            z + 0.02f * size, 0.67f * size, 0.69f * size, 0.64f * size,
             adjustColor(leaves, 1.03f), 3, 6);
     }
 
