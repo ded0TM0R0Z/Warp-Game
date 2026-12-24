@@ -304,7 +304,7 @@ public final class MainActivity extends Activity {
         topParams.topMargin = dp(12);
         root.addView(topRow, topParams);
 
-        firstPersonHandsView = new FirstPersonHandsView(this);
+        firstPersonHandsView = new FirstPersonHandsView(this, playerProfile);
         firstPersonHandsView.setVisibility(View.GONE);
         root.addView(firstPersonHandsView, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
