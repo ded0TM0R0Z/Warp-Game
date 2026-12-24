@@ -28,7 +28,7 @@ public final class Equipment {
         return true;
     }
 
-    public boolean unequip(Item.Type slot,Inventory inventory){
+    public void restore(Item restoredWeapon,Item restoredArmor){\n        weapon=restoredWeapon!=null&&restoredWeapon.getType()==Item.Type.WEAPON?restoredWeapon:null;\n        armor=restoredArmor!=null&&restoredArmor.getType()==Item.Type.ARMOR?restoredArmor:null;\n    }\n\n    public boolean unequip(Item.Type slot,Inventory inventory){
         if(inventory==null)return false;
         Item current=slot==Item.Type.WEAPON?weapon:slot==Item.Type.ARMOR?armor:null;
         if(current==null||inventory.add(current,1)!=1)return false;
