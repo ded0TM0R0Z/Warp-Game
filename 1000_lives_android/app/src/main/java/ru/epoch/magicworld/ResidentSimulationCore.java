@@ -13,7 +13,7 @@ import java.util.LinkedHashMap;
  */
 public final class ResidentSimulationCore {
     private static final float FIXED_STEP_SECONDS = 1f / 30f;
-    private static final int MAX_STEPS_PER_ADVANCE = 8;
+    private static final int MAX_STEPS_PER_ADVANCE = 240;
     private static final float GRID_CELL_SIZE = 12f;
     private static final int MAX_POPULATION = 5000;
     private static final int MAX_RESOURCE_NODES = 4096;
