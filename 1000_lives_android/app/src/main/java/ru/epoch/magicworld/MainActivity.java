@@ -39,6 +39,7 @@ public final class MainActivity extends Activity {
     private LinearLayout timePanel;
     private ResidentInfoPanel residentInfoPanel;
     private PlayerInfoPanel playerInfoPanel;
+    private FirstPersonHandsView firstPersonHandsView;
     private RpgProfile playerProfile;
     private WorldSaveRepository saveRepository;
     private LinearLayout firstPersonControls;
@@ -282,6 +283,11 @@ public final class MainActivity extends Activity {
         topParams.topMargin = dp(12);
         root.addView(topRow, topParams);
 
+        firstPersonHandsView = new FirstPersonHandsView(this);
+        firstPersonHandsView.setVisibility(View.GONE);
+        root.addView(firstPersonHandsView, new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
         firstPersonControls = new LinearLayout(this);
         firstPersonControls.setOrientation(LinearLayout.HORIZONTAL);
         firstPersonControls.setGravity(Gravity.BOTTOM | Gravity.CENTER_VERTICAL);
@@ -380,6 +386,8 @@ public final class MainActivity extends Activity {
         mapView.setFirstPersonEnabled(enable);
         firstPersonToggle.setText(enable ? "ВЕРНУТЬ КАРТУ" : "В ПЕРВОЕ ЛИЦО");
         firstPersonControls.setVisibility(enable ? View.VISIBLE : View.GONE);
+        if (firstPersonHandsView != null)
+            firstPersonHandsView.setVisibility(enable ? View.VISIBLE : View.GONE);
         View turnPad = (View) firstPersonControls.getTag();
         if (turnPad != null) turnPad.setVisibility(enable ? View.VISIBLE : View.GONE);
         playerProfileToggle.setVisibility(enable ? View.VISIBLE : View.GONE);
