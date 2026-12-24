@@ -31,7 +31,10 @@ public class WorldSaveRepositoryTest {
     @Test public void nonFiniteCurrentSaveFallsBackToValidLegacySave() {
         Map<String, String> values = new HashMap<>();
         String invalidCurrent = VALID_LEGACY.replace("\"version\":1", "\"version\":2")
-                .replace("\"camera_distance\":8", "\"camera_distance\":NaN");
+                .replace("\"camera_distance\":8", "\"camera_distance\":NaN")
+                .replace("\"inventory\":[]}",
+                        "\"inventory\":[],\"skills\":{\"wind_spirit\":0,"
+                                + "\"earthen_rift\":0,\"chain_lightning\":0}}");
         values.put("1000_lives_world_v2", invalidCurrent);
         values.put("1000_lives_world_v1", VALID_LEGACY);
 
