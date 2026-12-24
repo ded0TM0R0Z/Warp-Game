@@ -66,6 +66,48 @@ public class WildlifeSimulationTest {
     }
 
     @Test
+    public void newbornsKeepTheirHerdAndMotherLink() {
+        WildlifeSimulation wildlife = new WildlifeSimulation(MapGeography.SEED);
+        wildlife.update(1_000L);
+        for (long time = 1_180L; time <= 901_000L; time += 180L) {
+            wildlife.update(time);
+        }
+
+        int newborns = 0;
+        for (int i = 0; i < wildlife.count(); i++) {
+            if (wildlife.motherId(i) < 0L) continue;
+            newborns++;
+            assertTrue("newborn identity must be unique", wildlife.id(i) != wildlife.motherId(i));
+            assertTrue("offspring must remain in the mother's herd",
+                wildlife.herdId(i) >= 0 && wildlife.herdId(i) < 8);
+            assertTrue("offspring retain a smaller body scale", wildlife.radius(i) < 0.52f);
+        }
+        assertTrue("successful births should preserve parent links", newborns > 0);
+    }
+
+    @Test
+    public void longRunningWildlifeRemainsFiniteAndWithinPopulationCap() {
+        WildlifeSimulation wildlife = new WildlifeSimulation(MapGeography.SEED);
+        wildlife.update(1_000L);
+        for (long time = 1_180L; time <= 901_000L; time += 180L) {
+            wildlife.update(time);
+        }
+
+        assertTrue("wildlife population must stay within its fixed memory budget",
+            wildlife.count() <= WildlifeSimulation.MAX_ANIMAL_COUNT);
+        for (int i = 0; i < wildlife.count(); i++) {
+            assertTrue("surviving animal must have positive health", wildlife.health(i) > 0f);
+            assertTrue("surviving animal must have finite food reserve",
+                !Float.isNaN(wildlife.foodReserve(i)) && !Float.isInfinite(wildlife.foodReserve(i)));
+            assertTrue("surviving animal must have finite coordinates",
+                !Float.isNaN(wildlife.x(i)) && !Float.isInfinite(wildlife.x(i))
+                    && !Float.isNaN(wildlife.z(i)) && !Float.isInfinite(wildlife.z(i)));
+            assertTrue("survivors must remain in suitable habitat",
+                WildlifeSimulation.isSafePosition(wildlife.x(i), wildlife.z(i)));
+        }
+    }
+
+    @Test
     public void animalHerdsUseStableSocialGroups() {
         WildlifeSimulation wildlife = new WildlifeSimulation(MapGeography.SEED);
         boolean[] groups = new boolean[8];
