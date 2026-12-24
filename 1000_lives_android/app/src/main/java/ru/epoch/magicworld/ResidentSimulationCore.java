@@ -735,21 +735,35 @@ public final class ResidentSimulationCore {
             float sideZ = dx / length;
             float sign = (resident.id() & 1L) == 0L ? 1f : -1f;
             float sideStep = Math.min(step, 0.55f * delta);
-            float alternateX = resident.x() + sideX * sign * sideStep;
-            float alternateZ = resident.z() + sideZ * sign * sideStep;
-            boolean alternateBlocked = false;
-            for (ResidentProfile other : nearby) {
-                if (other.id() == resident.id()) continue;
-                float sx = alternateX - other.x();
-                float sz = alternateZ - other.z();
-                if (sx * sx + sz * sz < 0.85f * 0.85f) {
-                    alternateBlocked = true;
-                    break;
+            boolean foundSideStep = false;
+            for (int attempt = 0; attempt < 2; attempt++) {
+                float direction = attempt == 0 ? sign : -sign;
+                float alternateX = resident.x() + sideX * direction * sideStep;
+                float alternateZ = resident.z() + sideZ * direction * sideStep;
+                if (!WorldPathfinder.isWalkable(alternateX, alternateZ, false)) continue;
+                boolean alternateBlocked = false;
+                for (ResidentProfile other : nearby) {
+                    if (other.id() == resident.id()) continue;
+                    float sx = alternateX - other.x();
+                    float sz = alternateZ - other.z();
+                    if (sx * sx + sz * sz < 0.85f * 0.85f) {
+                        alternateBlocked = true;
+                        break;
+                    }
                 }
+                if (alternateBlocked) continue;
+                nextX = alternateX;
+                nextZ = alternateZ;
+                foundSideStep = true;
+                break;
             }
-            if (alternateBlocked) return;
-            nextX = alternateX;
-            nextZ = alternateZ;
+            if (!foundSideStep) return;
+        }
+        if (!WorldPathfinder.isWalkable(nextX, nextZ, false)) {
+            // Crowd steering must never push a resident into water or the rift. Retry the
+            // same step directly toward the active waypoint before declaring it blocked.
+            nextX = resident.x() + dx / length * step;
+            nextZ = resident.z() + dz / length * step;
         }
         if (WorldPathfinder.isWalkable(nextX, nextZ, false)) {
             resident.setPosition(nextX, nextZ);
