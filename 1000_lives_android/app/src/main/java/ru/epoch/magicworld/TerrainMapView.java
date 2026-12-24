@@ -49,7 +49,8 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private Chunk[] chunks;
     private GpuMesh bankMesh;
     private GpuMesh waterMesh;
-    private GpuMesh animalMesh;
+    private final GpuMesh[] animalMeshes = new GpuMesh[ANIMAL_MODEL_COUNT];
+    private static final int ANIMAL_MODEL_COUNT = 4;
     private WildlifeSimulation wildlife;
     private float[] animalLastX;
     private float[] animalLastZ;
@@ -229,7 +230,9 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         reportLoadProgress(8, "Расчёт высот и биомов");
         buildHeightAndBiomeMaps();
         wildlife = new WildlifeSimulation(MapGeography.SEED);
-        animalMesh = upload(createAnimalMesh());
+        for (int i = 0; i < animalMeshes.length; i++) {
+            animalMeshes[i] = upload(createAnimalMesh(i));
+        }
         reportLoadProgress(17, "Построение рельефа");
         buildNormals();
         reportLoadProgress(23, "Подготовка лесов и природных объектов");
@@ -1161,7 +1164,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     }
 
     private void drawWildlife(long realtimeNowMs) {
-        if (wildlife == null || animalMesh == null) return;
+        if (wildlife == null) return;
         wildlife.update(realtimeNowMs);
         int count = wildlife.count();
         if (animalLastX == null || animalLastX.length != count) {
@@ -1192,26 +1195,63 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             Matrix.multiplyMM(animalMvp, 0, viewProjection, 0, animalModel, 0);
             GLES20.glUniformMatrix4fv(matrixUniform, 1, false, animalMvp, 0);
 
-            float[] tint = ANIMAL_TINTS[wildlife.colorIndex(i) % ANIMAL_TINTS.length];
+            int modelIndex = Math.floorMod(wildlife.colorIndex(i), animalMeshes.length);
+            GpuMesh model = animalMeshes[modelIndex];
+            if (model == null) continue;
+            float[] tint = ANIMAL_TINTS[modelIndex];
             GLES20.glUniform4f(tintUniform, tint[0], tint[1], tint[2], tint[3]);
-            drawMesh(animalMesh);
+            drawMesh(model);
         }
         GLES20.glUniform4f(tintUniform, 1f, 1f, 1f, 1f);
     }
 
-    /** One compact, shared quadruped mesh; each animal is still a single draw call. */
-    private FloatBuilder createAnimalMesh() {
-        FloatBuilder mesh = new FloatBuilder(9000);
-        appendAnimalEllipsoid(mesh, 0f, 0.43f, 0f, 0.62f, 0.31f, 0.31f);
-        appendAnimalEllipsoid(mesh, 0.48f, 0.57f, 0f, 0.25f, 0.27f, 0.23f);
-        appendAnimalEllipsoid(mesh, 0.72f, 0.72f, 0f, 0.24f, 0.21f, 0.20f);
-        appendAnimalEllipsoid(mesh, 0.78f, 0.94f, -0.13f, 0.065f, 0.15f, 0.065f);
-        appendAnimalEllipsoid(mesh, 0.78f, 0.94f, 0.13f, 0.065f, 0.15f, 0.065f);
-        appendAnimalEllipsoid(mesh, -0.67f, 0.51f, 0f, 0.22f, 0.10f, 0.10f);
-        appendAnimalEllipsoid(mesh, 0.39f, 0.20f, -0.19f, 0.085f, 0.23f, 0.085f);
-        appendAnimalEllipsoid(mesh, 0.39f, 0.20f, 0.19f, 0.085f, 0.23f, 0.085f);
-        appendAnimalEllipsoid(mesh, -0.39f, 0.20f, -0.19f, 0.085f, 0.23f, 0.085f);
-        appendAnimalEllipsoid(mesh, -0.39f, 0.20f, 0.19f, 0.085f, 0.23f, 0.085f);
+    /** Four shared low-poly silhouettes; every animal remains one draw call. */
+    private FloatBuilder createAnimalMesh(int species) {
+        FloatBuilder mesh = new FloatBuilder(12000);
+        float bodyX = species == 1 ? 0.68f : (species == 2 ? 0.56f : 0.62f);
+        float bodyY = species == 1 ? 0.34f : (species == 3 ? 0.25f : 0.29f);
+        float bodyZ = species == 1 ? 0.37f : (species == 2 ? 0.30f : 0.27f);
+        float legHeight = species == 1 ? 0.17f : (species == 0 ? 0.27f : 0.22f);
+        float legWidth = species == 1 ? 0.105f : 0.075f;
+
+        appendAnimalEllipsoid(mesh, -0.02f, legHeight + bodyY, 0f,
+            bodyX, bodyY, bodyZ);
+        if (species == 0) {
+            // Deer-like: raised neck, narrow head and tall ears.
+            appendAnimalEllipsoid(mesh, 0.48f, 0.67f, 0f, 0.20f, 0.31f, 0.18f);
+            appendAnimalEllipsoid(mesh, 0.70f, 0.88f, 0f, 0.23f, 0.17f, 0.17f);
+            appendAnimalEllipsoid(mesh, 0.83f, 1.01f, -0.12f, 0.045f, 0.14f, 0.045f);
+            appendAnimalEllipsoid(mesh, 0.83f, 1.01f, 0.12f, 0.045f, 0.14f, 0.045f);
+            appendAnimalEllipsoid(mesh, -0.70f, legHeight + bodyY + 0.04f, 0f, 0.25f, 0.07f, 0.07f);
+        } else if (species == 1) {
+            // Boar-like: low, heavy body, broad head and short legs.
+            appendAnimalEllipsoid(mesh, 0.50f, legHeight + bodyY + 0.02f, 0f, 0.28f, 0.25f, 0.25f);
+            appendAnimalEllipsoid(mesh, 0.77f, legHeight + bodyY - 0.01f, 0f, 0.27f, 0.13f, 0.15f);
+            appendAnimalEllipsoid(mesh, -0.72f, legHeight + bodyY + 0.05f, 0f, 0.14f, 0.12f, 0.12f);
+            appendAnimalEllipsoid(mesh, 0.58f, legHeight + bodyY + 0.28f, -0.17f, 0.07f, 0.12f, 0.06f);
+            appendAnimalEllipsoid(mesh, 0.58f, legHeight + bodyY + 0.28f, 0.17f, 0.07f, 0.12f, 0.06f);
+        } else if (species == 2) {
+            // Goat-like: compact frame, raised muzzle and short swept horns.
+            appendAnimalEllipsoid(mesh, 0.47f, legHeight + bodyY + 0.16f, 0f, 0.19f, 0.24f, 0.17f);
+            appendAnimalEllipsoid(mesh, 0.70f, legHeight + bodyY + 0.30f, 0f, 0.21f, 0.16f, 0.16f);
+            appendAnimalEllipsoid(mesh, 0.52f, legHeight + bodyY + 0.48f, -0.13f, 0.045f, 0.15f, 0.045f);
+            appendAnimalEllipsoid(mesh, 0.52f, legHeight + bodyY + 0.48f, 0.13f, 0.045f, 0.15f, 0.045f);
+            appendAnimalEllipsoid(mesh, -0.69f, legHeight + bodyY + 0.05f, 0f, 0.20f, 0.07f, 0.07f);
+        } else {
+            // Fox-like: lean body, pointed muzzle and large brush tail.
+            appendAnimalEllipsoid(mesh, 0.48f, legHeight + bodyY + 0.06f, 0f, 0.20f, 0.19f, 0.16f);
+            appendAnimalEllipsoid(mesh, 0.73f, legHeight + bodyY + 0.13f, 0f, 0.23f, 0.13f, 0.12f);
+            appendAnimalEllipsoid(mesh, -0.78f, legHeight + bodyY + 0.10f, 0f, 0.36f, 0.16f, 0.16f);
+            appendAnimalEllipsoid(mesh, -1.02f, legHeight + bodyY + 0.08f, 0f, 0.16f, 0.13f, 0.13f);
+            appendAnimalEllipsoid(mesh, 0.72f, legHeight + bodyY + 0.35f, -0.11f, 0.045f, 0.13f, 0.045f);
+            appendAnimalEllipsoid(mesh, 0.72f, legHeight + bodyY + 0.35f, 0.11f, 0.045f, 0.13f, 0.045f);
+        }
+
+        float frontLegX = 0.39f, rearLegX = -0.39f, sideZ = 0.19f;
+        appendAnimalEllipsoid(mesh, frontLegX, legHeight * 0.5f, -sideZ, legWidth, legHeight * 0.75f, legWidth);
+        appendAnimalEllipsoid(mesh, frontLegX, legHeight * 0.5f, sideZ, legWidth, legHeight * 0.75f, legWidth);
+        appendAnimalEllipsoid(mesh, rearLegX, legHeight * 0.5f, -sideZ, legWidth, legHeight * 0.75f, legWidth);
+        appendAnimalEllipsoid(mesh, rearLegX, legHeight * 0.5f, sideZ, legWidth, legHeight * 0.75f, legWidth);
         return mesh;
     }
 
