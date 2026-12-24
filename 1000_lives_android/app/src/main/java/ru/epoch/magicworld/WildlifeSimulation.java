@@ -218,7 +218,6 @@ final class WildlifeSimulation {
         animal.z = z;
         animal.previousX = x;
         animal.previousZ = z;
-        animal.previousHeading = animal.heading;
         animal.herdId = herd;
         animal.colorIndex = color;
         animal.species = Math.abs(color) % SPECIES_SPEED.length;
@@ -232,6 +231,7 @@ final class WildlifeSimulation {
         animal.foodReserve = 38f + random.nextFloat() * 38f;
         animal.reproductionCooldown = 8f + random.nextFloat() * 28f;
         animal.heading = random.nextFloat() * (float)(Math.PI * 2.0);
+        animal.previousHeading = animal.heading;
         animal.state = WANDERING;
         animal.stateTimer = 9f + random.nextFloat() * 7f;
         animals[count++] = animal;
