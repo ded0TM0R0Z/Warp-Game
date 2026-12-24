@@ -51,6 +51,10 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         residentSelectionListener = listener;
     }
     private static final float MIN_CAMERA_DISTANCE = 24f;
+    private static final float MAX_WALKABLE_GRADE = 0.58f;
+    private static final float MAX_STEP_HEIGHT = 0.85f;
+    private static final float PLAYER_JUMP_SPEED = 7.2f;
+    private static final float PLAYER_GRAVITY = 19.5f;
     private static final float HALF_WIDTH = MapGeography.MAP_WIDTH * 0.5f;
     private static final float HALF_DEPTH = MapGeography.MAP_DEPTH * 0.5f;
     private static final int FLOATS_PER_VERTEX = 10;
@@ -158,6 +162,9 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private volatile float playerZ = PlayerSpawnPoint.Z;
     private float playerYaw;
     private float playerPitch;
+    private volatile boolean jumpRequested;
+    private float playerVerticalOffset;
+    private float playerVerticalVelocity;
     private long lastPlayerFrameMs = Long.MIN_VALUE;
     private float savedMapDistance = 650f;
     private final FirstPersonCollisionWorld firstPersonCollisions = new FirstPersonCollisionWorld();
@@ -238,6 +245,9 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             playerYaw = cameraYaw;
             playerPitch = 0f;
         } else {
+            playerVerticalOffset = 0f;
+            playerVerticalVelocity = 0f;
+            jumpRequested = false;
             cameraX = playerX;
             cameraZ = playerZ;
             cameraYaw = playerYaw;
@@ -257,6 +267,9 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             playerZ = PlayerSpawnPoint.Z;
             playerYaw = 0f;
             playerPitch = 0f;
+            playerVerticalOffset = 0f;
+            playerVerticalVelocity = 0f;
+            jumpRequested = false;
             cameraX = playerX;
             cameraZ = playerZ;
             cameraYaw = playerYaw;
@@ -352,6 +365,13 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         playerStrafeInput = Math.max(-1f, Math.min(1f, strafe));
     }
 
+    public void requestJump() {
+        if (firstPersonEnabled) {
+            jumpRequested = true;
+            requestRender();
+        }
+    }
+
     public void setFirstPersonTurn(float direction) {
         playerTurnInput = Math.max(-1f, Math.min(1f, direction));
     }
@@ -371,6 +391,19 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             playerSpawnNeedsResolve = false;
         }
         playerYaw += playerTurnInput * 1.8f * dt;
+        if (jumpRequested && playerVerticalOffset <= 0.001f) {
+            playerVerticalVelocity = PLAYER_JUMP_SPEED;
+        }
+        jumpRequested = false;
+        if (playerVerticalOffset > 0f || playerVerticalVelocity > 0f) {
+            playerVerticalVelocity -= PLAYER_GRAVITY * dt;
+            playerVerticalOffset += playerVerticalVelocity * dt;
+            if (playerVerticalOffset <= 0f) {
+                playerVerticalOffset = 0f;
+                playerVerticalVelocity = 0f;
+            }
+        }
+
         float forward = playerForwardInput;
         float strafe = playerStrafeInput;
         float magnitude = (float)Math.sqrt(forward * forward + strafe * strafe);
@@ -380,6 +413,23 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             + (float)Math.cos(playerYaw) * strafe) * speed * dt;
         float deltaZ = (-(float)Math.cos(playerYaw) * forward
             + (float)Math.sin(playerYaw) * strafe) * speed * dt;
+        float candidateX = playerX + deltaX;
+        float candidateZ = playerZ + deltaZ;
+        float horizontalDistance = (float)Math.sqrt(deltaX * deltaX + deltaZ * deltaZ);
+        if (horizontalDistance > 0.0001f) {
+            float currentGround = MapGeography.walkingHeight(playerX, playerZ);
+            float nextGround = MapGeography.walkingHeight(candidateX, candidateZ);
+            float rise = nextGround - currentGround;
+            float grade = rise > 0f ? rise / horizontalDistance : 0f;
+            if (rise > MAX_STEP_HEIGHT || grade > MAX_WALKABLE_GRADE) {
+                deltaX = 0f;
+                deltaZ = 0f;
+            } else if (rise > 0f) {
+                float uphillFactor = 1f / (1f + grade * 1.75f);
+                deltaX *= uphillFactor;
+                deltaZ *= uphillFactor;
+            }
+        }
         refreshDynamicCollisions(nowMs, false);
         float[] resolved = firstPersonCollisions.move(playerX, playerZ, deltaX, deltaZ);
         playerX = Math.max(-HALF_WIDTH + FirstPersonCollisionWorld.PLAYER_RADIUS,
@@ -485,7 +535,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             float mapEyeY = groundY + (float)Math.sin(cameraPitch) * mapDistance;
             float mapEyeZ = playerZ + (float)Math.cos(cameraYaw) * mapHorizontal;
             float firstEyeX = playerX;
-            float firstEyeY = groundY + 1.72f;
+            float firstEyeY = groundY + 1.72f + playerVerticalOffset;
             float firstEyeZ = playerZ;
             float pitchCos = (float)Math.cos(playerPitch);
             float firstTargetX = firstEyeX + (float)Math.sin(playerYaw) * pitchCos;
