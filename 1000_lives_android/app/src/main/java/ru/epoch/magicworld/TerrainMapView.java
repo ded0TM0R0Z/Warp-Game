@@ -180,7 +180,6 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private volatile TrainingListener trainingListener;
     private String lastTrainingUiStatus = "";
     private GpuMesh firstPersonHandsMesh;
-    private final float[] firstPersonHandsMvp = new float[16];
     private long lastDynamicCollisionSyncMs = Long.MIN_VALUE;
     private volatile boolean playerSpawnNeedsResolve;
 
@@ -447,9 +446,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         drawPredators(worldTimeMs);
         drawResidents(worldTimeMs);
         if (firstPersonEnabled && firstPersonHandsMesh != null) {
-            Matrix.setIdentityM(firstPersonHandsMvp, 0);
-            Matrix.multiplyMM(firstPersonHandsMvp, 0, projection, 0, firstPersonHandsMvp, 0);
-            GLES20.glUniformMatrix4fv(matrixUniform, 1, false, firstPersonHandsMvp, 0);
+            GLES20.glUniformMatrix4fv(matrixUniform, 1, false, projection, 0);
             GLES20.glDisable(GLES20.GL_DEPTH_TEST);
             drawMesh(firstPersonHandsMesh);
             GLES20.glEnable(GLES20.GL_DEPTH_TEST);
