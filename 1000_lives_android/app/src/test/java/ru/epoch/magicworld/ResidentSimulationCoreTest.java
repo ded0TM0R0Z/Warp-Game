@@ -60,6 +60,11 @@ public class ResidentSimulationCoreTest {
         assertTrue(Math.abs(sim.relationship(first.id(), second.id())) > 0.001f);
         assertEquals(second.id(), first.partnerId());
         assertEquals(first.id(), second.partnerId());
+        boolean bondRecorded = false;
+        for (WorldHistoryLog.Event event : sim.history().snapshot()) {
+            if (event.type == WorldHistoryLog.Type.SOCIAL_BOND) bondRecorded = true;
+        }
+        assertTrue("new family bonds should be written to world history", bondRecorded);
     }
 
     @Test public void incompatiblePersonalitiesDevelopNegativeRelationships() {
