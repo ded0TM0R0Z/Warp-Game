@@ -2,7 +2,6 @@ package ru.epoch.magicworld.rpg;
 
 import org.junit.Test;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.Random;
 import static org.junit.Assert.*;
 
@@ -230,6 +229,18 @@ public class RpgSystemsTest {
         migrated.restoreMagic(magic);
         assertEquals(1,magic.getRank(MagicSystem.Skill.WIND_SPIRIT));
         assertEquals(WorldSaveData.CURRENT_VERSION,2);
+    }
+
+    @Test public void equipmentRestoreIsAtomicWhenOneSavedItemIsMissing(){
+        Equipment savedEquipment=new Equipment();
+        Item missingArmor=new Item("removed_armor","Removed armor",Item.Type.ARMOR,2,1,1,0,0,0,3);
+        savedEquipment.restore(ItemCatalog.get("iron_sword"),missingArmor);
+        WorldSaveData data=new WorldSaveData(10,1,0,0,0,8,new RpgCharacter(),
+            new Inventory(2,10),savedEquipment,new MagicSystem());
+        Equipment current=new Equipment();
+        current.restore(ItemCatalog.get("hunter_bow"),null);
+        assertFalse(data.restoreEquipment(current,ItemCatalog::get));
+        assertEquals("hunter_bow",current.getWeapon().getId());
     }
 
     @Test public void saveRepositoryMigratesLegacyStorageKey(){
