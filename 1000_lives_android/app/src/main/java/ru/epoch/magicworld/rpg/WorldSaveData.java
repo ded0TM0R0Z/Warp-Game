@@ -1,0 +1,66 @@
+package ru.epoch.magicworld.rpg;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/** Versioned, self-contained RPG save payload. World/renderer state is supplied by its owner. */
+public final class WorldSaveData {
+    public static final int CURRENT_VERSION=1;
+    public final long savedAtEpochMs;
+    public final int worldDay;
+    public final float cameraX,cameraZ,cameraYaw,cameraDistance;
+    public final int level,experience,unspentPoints,health,mana;
+    public final int strength,intelligence,magic,wisdom,dexterity,endurance,charisma;
+    private final JSONArray inventory;
+
+    public WorldSaveData(long savedAtEpochMs,int worldDay,float cameraX,float cameraZ,float cameraYaw,float cameraDistance,
+                         RpgCharacter character,Inventory items){
+        if(savedAtEpochMs<0||worldDay<0||character==null||items==null)throw new IllegalArgumentException("Invalid save data");
+        this.savedAtEpochMs=savedAtEpochMs;this.worldDay=worldDay;
+        this.cameraX=finite(cameraX);this.cameraZ=finite(cameraZ);this.cameraYaw=finite(cameraYaw);this.cameraDistance=finite(cameraDistance);
+        level=character.getLevel();experience=character.getExperience();unspentPoints=character.getUnspentAttributePoints();
+        health=character.getCurrentHealth();mana=character.getCurrentMana();
+        strength=character.getStrength();intelligence=character.getIntelligence();magic=character.getMagic();
+        wisdom=character.getWisdom();dexterity=character.getDexterity();endurance=character.getEndurance();charisma=character.getCharisma();
+        inventory=new JSONArray();
+        for(Inventory.Stack stack:items.getStacks()){
+            JSONObject row=new JSONObject();
+            try{row.put("item_id",stack.getItem().getId());row.put("quantity",stack.getQuantity());inventory.put(row);}
+            catch(JSONException impossible){throw new IllegalStateException(impossible);}
+        }
+    }
+    private WorldSaveData(JSONObject json)throws JSONException{
+        if(json.getInt("version")!=CURRENT_VERSION)throw new JSONException("Unsupported save version");
+        savedAtEpochMs=json.getLong("saved_at");worldDay=json.getInt("world_day");
+        cameraX=finite((float)json.getDouble("camera_x"));cameraZ=finite((float)json.getDouble("camera_z"));
+        cameraYaw=finite((float)json.getDouble("camera_yaw"));cameraDistance=finite((float)json.getDouble("camera_distance"));
+        JSONObject c=json.getJSONObject("character");
+        level=bounded(c.getInt("level"),1,RpgCharacter.MAX_LEVEL);experience=Math.max(0,c.getInt("experience"));
+        unspentPoints=Math.max(0,c.getInt("unspent_points"));health=Math.max(0,c.getInt("health"));mana=Math.max(0,c.getInt("mana"));
+        strength=nonnegative(c,"strength");intelligence=nonnegative(c,"intelligence");magic=nonnegative(c,"magic");
+        wisdom=nonnegative(c,"wisdom");dexterity=nonnegative(c,"dexterity");endurance=nonnegative(c,"endurance");charisma=nonnegative(c,"charisma");
+        inventory=json.getJSONArray("inventory");
+        if(inventory.length()>256)throw new JSONException("Inventory exceeds save limit");
+    }
+    public String toJson(){
+        try{
+            JSONObject c=new JSONObject().put("level",level).put("experience",experience).put("unspent_points",unspentPoints)
+                .put("health",health).put("mana",mana).put("strength",strength).put("intelligence",intelligence)
+                .put("magic",magic).put("wisdom",wisdom).put("dexterity",dexterity).put("endurance",endurance).put("charisma",charisma);
+            return new JSONObject().put("version",CURRENT_VERSION).put("saved_at",savedAtEpochMs).put("world_day",worldDay)
+                .put("camera_x",cameraX).put("camera_z",cameraZ).put("camera_yaw",cameraYaw).put("camera_distance",cameraDistance)
+                .put("character",c).put("inventory",new JSONArray(inventory.toString())).toString();
+        }catch(JSONException impossible){throw new IllegalStateException(impossible);}
+    }
+    public static WorldSaveData fromJson(String json)throws JSONException{
+        if(json==null||json.length()>262144)throw new JSONException("Save is empty or too large");
+        return new WorldSaveData(new JSONObject(json));
+    }
+    public int getInventoryEntryCount(){return inventory.length();}
+    public String getInventoryItemId(int index){return inventory.optJSONObject(index)==null?null:inventory.optJSONObject(index).optString("item_id",null);}
+    public int getInventoryQuantity(int index){return inventory.optJSONObject(index)==null?0:Math.max(0,inventory.optJSONObject(index).optInt("quantity",0));}
+    private static int nonnegative(JSONObject o,String k)throws JSONException{return Math.max(0,o.getInt(k));}
+    private static int bounded(int v,int min,int max){return Math.max(min,Math.min(max,v));}
+    private static float finite(float v){if(Float.isNaN(v)||Float.isInfinite(v))throw new IllegalArgumentException("Non-finite camera value");return v;}
+}
