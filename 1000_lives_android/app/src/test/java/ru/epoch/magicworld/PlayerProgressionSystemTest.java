@@ -1,0 +1,93 @@
+package ru.epoch.magicworld;
+
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+import ru.epoch.magicworld.rpg.RpgCharacter;
+import ru.epoch.magicworld.rpg.RpgProfile;
+
+public class PlayerProgressionSystemTest {
+    private static AttributeTrainingZones.Zone zone(AttributeTrainingZones.Attribute attribute) {
+        for (AttributeTrainingZones.Zone zone : AttributeTrainingZones.all()) {
+            if (zone.attribute == attribute) return zone;
+        }
+        throw new AssertionError("Missing training zone for " + attribute);
+    }
+
+    private static void advanceTenSeconds(PlayerProgressionSystem system, RpgProfile profile,
+                                          AttributeTrainingZones.Zone zone, boolean meditating) {
+        system.advance(profile, zone, meditating, 0L);
+        for (long time = 1_000L; time <= 10_000L; time += 1_000L) {
+            system.advance(profile, zone, meditating, time);
+        }
+    }
+
+    @Test public void enduranceControlsHealthAndStrengthControlsPhysicalDamage() {
+        RpgCharacter character = new RpgCharacter();
+        int baseHealth = character.maxHealth();
+        int baseDamage = character.physicalDamage();
+        assertTrue(character.trainEndurance());
+        assertTrue(character.trainStrength());
+        assertEquals(baseHealth + 15, character.maxHealth());
+        assertEquals(baseDamage + 3, character.physicalDamage());
+    }
+
+    @Test public void wisdomRaisesManaAndSpellPower() {
+        RpgCharacter character = new RpgCharacter();
+        int baseMana = character.maxMana();
+        int baseSpellPower = character.spellPower();
+        assertTrue(character.trainWisdom());
+        assertEquals(baseMana + 12, character.maxMana());
+        assertEquals(baseSpellPower + 2, character.spellPower());
+    }
+
+    @Test public void strengthTrainingRequiresFiveStrikesInsideItsZone() {
+        RpgProfile profile = new RpgProfile("player:test-strength", 8, 40);
+        PlayerProgressionSystem system = new PlayerProgressionSystem();
+        AttributeTrainingZones.Zone zone = zone(AttributeTrainingZones.Attribute.STRENGTH);
+        for (int i = 0; i < 4; i++) {
+            system.recordPhysicalHit(profile, zone);
+            assertEquals(0, profile.getCharacter().getStrength());
+        }
+        PlayerProgressionSystem.Update result = system.recordPhysicalHit(profile, zone);
+        assertTrue(result.changed);
+        assertEquals(1, profile.getCharacter().getStrength());
+    }
+
+    @Test public void enduranceZoneRaisesAttributeWhenCharacterMeetsItsRequirement() {
+        RpgProfile profile = new RpgProfile("player:test-endurance", 8, 40);
+        AttributeTrainingZones.Zone zone = zone(AttributeTrainingZones.Attribute.ENDURANCE);
+        RpgCharacter character = profile.getCharacter();
+        character.restoreProgress(1, 0, 0, 0, 0, 0, 0, 0, 0,
+            zone.danger, 0, 100, 40);
+        int oldHealthLimit = character.maxHealth();
+        PlayerProgressionSystem system = new PlayerProgressionSystem();
+        advanceTenSeconds(system, profile, zone, false);
+        assertEquals(zone.danger + 1, character.getEndurance());
+        assertEquals(oldHealthLimit + 15, character.maxHealth());
+    }
+
+    @Test public void enduranceZoneDamagesUnpreparedCharacterInsteadOfGrantingProgress() {
+        RpgProfile profile = new RpgProfile("player:test-risk", 8, 40);
+        AttributeTrainingZones.Zone zone = zone(AttributeTrainingZones.Attribute.ENDURANCE);
+        RpgCharacter character = profile.getCharacter();
+        int health = character.getCurrentHealth();
+        PlayerProgressionSystem system = new PlayerProgressionSystem();
+        advanceTenSeconds(system, profile, zone, false);
+        assertEquals(0, character.getEndurance());
+        assertTrue(character.getCurrentHealth() < health);
+    }
+
+    @Test public void meditationRestoresManaAndDevelopsWisdom() {
+        RpgProfile profile = new RpgProfile("player:test-meditation", 8, 40);
+        RpgCharacter character = profile.getCharacter();
+        character.spendMana(20);
+        PlayerProgressionSystem system = new PlayerProgressionSystem();
+        system.advance(profile, null, true, 0L);
+        for (long time = 1_000L; time <= 60_000L; time += 1_000L) {
+            system.advance(profile, null, true, time);
+        }
+        assertEquals(1, character.getWisdom());
+        assertEquals(character.maxMana(), character.getCurrentMana());
+    }
+}
