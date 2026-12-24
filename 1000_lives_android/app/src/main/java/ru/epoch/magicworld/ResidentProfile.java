@@ -7,6 +7,7 @@ public final class ResidentProfile {
 
     private final long id;
     private final Sex sex;
+    private final long motherId, fatherId;
     private final float sociability, diligence, curiosity, courage;
     private Profession profession;
     private float ageDays, health = 100f, hunger, thirst, fatigue, socialNeed = 35f;
@@ -16,9 +17,16 @@ public final class ResidentProfile {
 
     public ResidentProfile(long id, Sex sex, float ageDays, Profession profession,
                            float x, float z, long personalitySeed) {
+        this(id, sex, ageDays, profession, x, z, personalitySeed, -1L, -1L);
+    }
+
+    public ResidentProfile(long id, Sex sex, float ageDays, Profession profession,
+                           float x, float z, long personalitySeed, long motherId, long fatherId) {
         if (id < 0L) throw new IllegalArgumentException("id must be non-negative");
         this.id = id;
         this.sex = sex == null ? Sex.FEMALE : sex;
+        this.motherId = motherId < 0L ? -1L : motherId;
+        this.fatherId = fatherId < 0L ? -1L : fatherId;
         this.ageDays = Math.max(0f, finite(ageDays));
         this.profession = profession == null ? Profession.NONE : profession;
         this.x = finite(x);
@@ -31,6 +39,9 @@ public final class ResidentProfile {
     }
 
     public long id() { return id; }
+    public long motherId() { return motherId; }
+    public long fatherId() { return fatherId; }
+    public boolean hasParents() { return motherId >= 0L && fatherId >= 0L; }
     public Sex sex() { return sex; }
     public Profession profession() { return profession; }
     public float ageDays() { return ageDays; }
