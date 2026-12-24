@@ -67,6 +67,8 @@ public final class WorldSaveData {
         if(!validOptionalItemId(weaponId)||!validOptionalItemId(armorId))
             throw new JSONException("Invalid equipment item ID");
         JSONObject skills=json.optJSONObject("skills");
+        if(version>=2&&skills==null)throw new JSONException("Missing skill ranks");
+        if(json.has("skills")&&skills==null)throw new JSONException("Invalid skill ranks");
         windSpiritRank=skillRank(skills,"wind_spirit");earthenRiftRank=skillRank(skills,"earthen_rift");
         chainLightningRank=skillRank(skills,"chain_lightning");
         inventory=json.getJSONArray("inventory");
@@ -125,10 +127,38 @@ public final class WorldSaveData {
     public int getInventoryEntryCount(){return inventory.length();}
     public String getInventoryItemId(int index){return inventory.optJSONObject(index)==null?null:inventory.optJSONObject(index).optString("item_id",null);}
     public int getInventoryQuantity(int index){return inventory.optJSONObject(index)==null?0:Math.max(0,inventory.optJSONObject(index).optInt("quantity",0));}
+
+    /** Rejects saves whose item references cannot be resolved by the active catalog. */
+    public void validateItems(ItemCatalogResolver resolver)throws JSONException{
+        if(resolver==null)throw new IllegalArgumentException("Item resolver is required");
+        for(int i=0;i<inventory.length();i++){
+            String id=getInventoryItemId(i);
+            int quantity=getInventoryQuantity(i);
+            Item item=resolver.resolve(id);
+            if(item==null||!id.equals(item.getId())||quantity<1||quantity>item.getMaxStack())
+                throw new JSONException("Unknown or invalid inventory item: "+id);
+        }
+        if(weaponId!=null){
+            Item weapon=resolver.resolve(weaponId);
+            if(weapon==null||!weaponId.equals(weapon.getId())||weapon.getType()!=Item.Type.WEAPON)
+                throw new JSONException("Unknown or invalid weapon: "+weaponId);
+        }
+        if(armorId!=null){
+            Item armor=resolver.resolve(armorId);
+            if(armor==null||!armorId.equals(armor.getId())||armor.getType()!=Item.Type.ARMOR)
+                throw new JSONException("Unknown or invalid armor: "+armorId);
+        }
+    }
+
     private static boolean validOptionalItemId(String id){
         return id==null||(!id.trim().isEmpty()&&id.length()<=64);
     }
-    private static int skillRank(JSONObject skills,String key){return skills==null?0:bounded(skills.optInt(key,0),0,5);}
+    private static int skillRank(JSONObject skills,String key)throws JSONException{
+        if(skills==null)return 0;
+        int rank=skills.getInt(key);
+        if(rank<0||rank>5)throw new JSONException("Invalid skill rank: "+key);
+        return rank;
+    }
     private static int nonnegative(JSONObject o,String k)throws JSONException{return Math.max(0,o.getInt(k));}
     private static int bounded(int v,int min,int max){return Math.max(min,Math.min(max,v));}
     private static float finite(float v){if(Float.isNaN(v)||Float.isInfinite(v))throw new IllegalArgumentException("Non-finite camera value");return v;}
