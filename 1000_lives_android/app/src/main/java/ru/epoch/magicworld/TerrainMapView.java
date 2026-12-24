@@ -556,8 +556,9 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             float mapEyeX = mapCenterX + (float)Math.sin(cameraYaw) * mapHorizontal;
             float mapEyeY = mapGroundY + (float)Math.sin(cameraPitch) * mapDistance;
             float mapEyeZ = mapCenterZ + (float)Math.cos(cameraYaw) * mapHorizontal;
+            float firstGroundY = MapGeography.walkingHeight(playerX, playerZ);
             float firstEyeX = playerX;
-            float firstEyeY = groundY + 1.72f + playerVerticalOffset;
+            float firstEyeY = firstGroundY + 1.72f + playerVerticalOffset;
             float firstEyeZ = playerZ;
             float pitchCos = (float)Math.cos(playerPitch);
             float firstTargetX = firstEyeX + (float)Math.sin(playerYaw) * pitchCos;
