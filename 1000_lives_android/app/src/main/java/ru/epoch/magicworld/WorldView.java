@@ -44,6 +44,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private final SharedPreferences prefs;
     private final Random random = new Random(71231L);
     private final ArrayList<Agent> agents = new ArrayList<>();
+    private final ArrayList<Agent>[][] agentGrid = new ArrayList[28][21];
     private final float[] projection = new float[16];
     private final float[] view = new float[16];
     private final float[] viewProjection = new float[16];
@@ -104,6 +105,9 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         setPreserveEGLContextOnPause(true);
         setRenderer(this);
         setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
+        for (int x = 0; x < agentGrid.length; x++) {
+            for (int z = 0; z < agentGrid[x].length; z++) agentGrid[x][z] = new ArrayList<>();
+        }
         loadWorld();
         createAgents();
         createEnvironment();
@@ -244,22 +248,43 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         for (int i = 0; i < treeData.length; i++) {
             float x, z;
             int attempts = 0;
+            boolean crowded;
+            do {
+                x = -MAP_HALF_X + 4f + r.nextFloat() * (MAP_HALF_X * 2f - 8f);
+                z = -MAP_HALF_Z + 4f + r.nextFloat() * (MAP_HALF_Z * 2f - 8f);
+                crowded = false;
+                for (int j = 0; j < i; j++) {
+                    float dx = treeData[j][0] - x;
+                    float dz = treeData[j][1] - z;
+                    if (dx * dx + dz * dz < 23f) { crowded = true; break; }
+                }
+                attempts++;
+            } while ((Math.abs(z - riverCenterZ(x)) < 7f || crowded) && attempts < 140);
+            treeData[i][0] = x;
+            treeData[i][1] = z;
+            treeData[i][2] = 0.72f + r.nextFloat() * 0.95f;
+        }
+
+        for (int i = 0; i < rockData.length; i++) {
+            float x, z;
+            int attempts = 0;
+            boolean blocked;
             do {
                 x = -MAP_HALF_X + 3f + r.nextFloat() * (MAP_HALF_X * 2f - 6f);
                 z = -MAP_HALF_Z + 3f + r.nextFloat() * (MAP_HALF_Z * 2f - 6f);
+                blocked = nearTree(x, z, 2.8f);
+                for (int j = 0; j < i && !blocked; j++) {
+                    float dx = rockData[j][0] - x;
+                    float dz = rockData[j][1] - z;
+                    if (dx * dx + dz * dz < 8f) blocked = true;
+                }
                 attempts++;
-            } while (Math.abs(z - riverCenterZ(x)) < 4.5f && attempts < 40);
-            treeData[i][0] = x;
-            treeData[i][1] = z;
-            treeData[i][2] = 0.65f + r.nextFloat() * 1.05f;
-        }
-        for (int i = 0; i < rockData.length; i++) {
-            float x = -MAP_HALF_X + r.nextFloat() * MAP_HALF_X * 2f;
-            float z = -MAP_HALF_Z + r.nextFloat() * MAP_HALF_Z * 2f;
+            } while ((Math.abs(z - riverCenterZ(x)) < 4.5f || blocked) && attempts < 100);
             rockData[i][0] = x;
             rockData[i][1] = z;
-            rockData[i][2] = 0.35f + r.nextFloat() * 1.15f;
+            rockData[i][2] = 0.35f + r.nextFloat() * 0.90f;
         }
+
         for (int i = 0; i < hillData.length; i++) {
             float x, z;
             int attempts = 0;
@@ -272,14 +297,57 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             hillData[i][1] = z;
             hillData[i][2] = 7.5f + r.nextFloat() * 8.5f;
         }
+
         for (int i = 0; i < groundPatchData.length; i++) {
-            float x = -MAP_HALF_X + r.nextFloat() * MAP_HALF_X * 2f;
-            float z = -MAP_HALF_Z + r.nextFloat() * MAP_HALF_Z * 2f;
-            groundPatchData[i][0] = x;
-            groundPatchData[i][1] = z;
-            groundPatchData[i][2] = 4f + r.nextFloat() * 11f;
-            groundPatchData[i][3] = r.nextFloat();
+            groundPatchData[i][0] = 0f;
+            groundPatchData[i][1] = 0f;
+            groundPatchData[i][2] = 0f;
+            groundPatchData[i][3] = 0f;
         }
+    }
+
+    private boolean nearTree(float x, float z, float distance) {
+        float limit = distance * distance;
+        for (float[] tree : treeData) {
+            float dx = tree[0] - x;
+            float dz = tree[1] - z;
+            if (dx * dx + dz * dz < limit) return true;
+        }
+        return false;
+    }
+
+    private boolean nearRock(float x, float z, int count, float distance) {
+        float limit = distance * distance;
+        for (int i = 0; i < count; i++) {
+            float dx = rockData[i][0] - x;
+            float dz = rockData[i][1] - z;
+            if (dx * dx + dz * dz < limit) return true;
+        }
+        return false;
+    }
+
+    private boolean nearFood(float x, float z, int count, float distance) {
+        float limit = distance * distance;
+        for (int i = 0; i < count; i++) {
+            ResourceNode node = foodNodes[i];
+            if (node == null) continue;
+            float dx = node.x - x;
+            float dz = node.z - z;
+            if (dx * dx + dz * dz < limit) return true;
+        }
+        return false;
+    }
+
+    private boolean nearOre(float x, float z, int count, float distance) {
+        float limit = distance * distance;
+        for (int i = 0; i < count; i++) {
+            ResourceNode node = oreNodes[i];
+            if (node == null) continue;
+            float dx = node.x - x;
+            float dz = node.z - z;
+            if (dx * dx + dz * dz < limit) return true;
+        }
+        return false;
     }
 
     private void createResources() {
@@ -289,24 +357,36 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         for (int i = 0; i < foodNodes.length; i++) {
             float x, z;
             int attempts = 0;
+            boolean blocked;
             do {
                 x = -MAP_HALF_X + 7f + r.nextFloat() * (MAP_HALF_X * 2f - 14f);
                 z = -MAP_HALF_Z + 7f + r.nextFloat() * (MAP_HALF_Z * 2f - 14f);
+                blocked = nearTree(x, z, 3.2f) || nearRock(x, z, rockData.length, 2.3f)
+                    || nearFood(x, z, i, 4.0f);
                 attempts++;
-            } while (Math.abs(z - riverCenterZ(x)) < 6f && attempts < 60);
-            ResourceNode node = new ResourceNode(x, z, 12f + r.nextFloat() * 9f, 0.13f);
+            } while ((Math.abs(z - riverCenterZ(x)) < 7f || blocked) && attempts < 100);
+            ResourceNode node = new ResourceNode(x, z, 12f + r.nextFloat() * 9f, 0.18f);
             if (i < foodAmounts.length) {
                 try { node.amount = Math.max(0f, Math.min(node.maxAmount, Float.parseFloat(foodAmounts[i]))); }
                 catch (NumberFormatException ignored) { }
             }
             foodNodes[i] = node;
         }
+
         String savedOre = prefs.getString("oreNodes", "");
         String[] oreAmounts = savedOre.isEmpty() ? new String[0] : savedOre.split(",");
         for (int i = 0; i < oreNodes.length; i++) {
-            float x = -MAP_HALF_X + 8f + r.nextFloat() * (MAP_HALF_X * 2f - 16f);
-            float z = -MAP_HALF_Z + 8f + r.nextFloat() * (MAP_HALF_Z * 2f - 16f);
-            ResourceNode node = new ResourceNode(x, z, 18f + r.nextFloat() * 18f, 0.015f);
+            float x, z;
+            int attempts = 0;
+            boolean blocked;
+            do {
+                x = -MAP_HALF_X + 8f + r.nextFloat() * (MAP_HALF_X * 2f - 16f);
+                z = -MAP_HALF_Z + 8f + r.nextFloat() * (MAP_HALF_Z * 2f - 16f);
+                blocked = nearTree(x, z, 2.8f) || nearRock(x, z, rockData.length, 2.0f)
+                    || nearOre(x, z, i, 4.5f);
+                attempts++;
+            } while (blocked && attempts < 90);
+            ResourceNode node = new ResourceNode(x, z, 18f + r.nextFloat() * 18f, 0.02f);
             if (i < oreAmounts.length) {
                 try { node.amount = Math.max(0f, Math.min(node.maxAmount, Float.parseFloat(oreAmounts[i]))); }
                 catch (NumberFormatException ignored) { }
@@ -644,16 +724,22 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             if (distance > 0.86f) {
                 float repelX = 0f;
                 float repelZ = 0f;
-                for (Agent other : agents) {
-                    if (other == a) continue;
-                    float sx = a.x - other.x;
-                    float sz = a.z - other.z;
-                    float d2 = sx * sx + sz * sz;
-                    if (d2 > 0.0001f && d2 < 2.25f) {
-                        float inv = 1f / (float)Math.sqrt(d2);
-                        float weight = (1.5f - (float)Math.sqrt(d2)) / 1.5f;
-                        repelX += sx * inv * weight;
-                        repelZ += sz * inv * weight;
+                int cellX = gridX(a.x);
+                int cellZ = gridZ(a.z);
+                for (int gx = Math.max(0, cellX - 1); gx <= Math.min(agentGrid.length - 1, cellX + 1); gx++) {
+                    for (int gz = Math.max(0, cellZ - 1); gz <= Math.min(agentGrid[0].length - 1, cellZ + 1); gz++) {
+                        for (Agent other : agentGrid[gx][gz]) {
+                            if (other == a) continue;
+                            float sx = a.x - other.x;
+                            float sz = a.z - other.z;
+                            float d2 = sx * sx + sz * sz;
+                            if (d2 > 0.0001f && d2 < 2.25f) {
+                                float inv = 1f / (float)Math.sqrt(d2);
+                                float weight = (1.5f - (float)Math.sqrt(d2)) / 1.5f;
+                                repelX += sx * inv * weight;
+                                repelZ += sz * inv * weight;
+                            }
+                        }
                     }
                 }
                 float moveX = dx / distance + repelX * 0.34f;
@@ -712,6 +798,21 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         a.health = Math.max(0f, Math.min(100f, a.health));
     }
 
+    private int gridX(float x) {
+        return Math.max(0, Math.min(agentGrid.length - 1, (int)((x + MAP_HALF_X) / 8f)));
+    }
+
+    private int gridZ(float z) {
+        return Math.max(0, Math.min(agentGrid[0].length - 1, (int)((z + MAP_HALF_Z) / 8f)));
+    }
+
+    private void rebuildAgentGrid() {
+        for (int x = 0; x < agentGrid.length; x++) {
+            for (int z = 0; z < agentGrid[x].length; z++) agentGrid[x][z].clear();
+        }
+        for (Agent a : agents) agentGrid[gridX(a.x)][gridZ(a.z)].add(a);
+    }
+
     private void updateSimulation(float dt) {
         float scaled = dt * speed;
         dayProgress += scaled;
@@ -742,6 +843,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         for (ResourceNode node : oreNodes) if (node != null) {
             node.amount = Math.min(node.maxAmount, node.amount + node.regenRate * scaled);
         }
+        rebuildAgentGrid();
         for (int i = agents.size() - 1; i >= 0; i--) {
             Agent a = agents.get(i);
             updateAgent(a, scaled);
