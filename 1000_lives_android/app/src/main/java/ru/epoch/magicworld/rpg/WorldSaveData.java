@@ -99,9 +99,14 @@ public final class WorldSaveData {
         magicSystem.restoreRank(MagicSystem.Skill.CHAIN_LIGHTNING,chainLightningRank);
         magicSystem.restoreCooldowns();
     }
-    public void restoreEquipment(Equipment equipment,ItemCatalogResolver resolver){
+    public boolean restoreEquipment(Equipment equipment,ItemCatalogResolver resolver){
         if(equipment==null||resolver==null)throw new IllegalArgumentException("Equipment restore arguments are required");
-        equipment.restore(resolver.resolve(weaponId),resolver.resolve(armorId));
+        Item weapon=weaponId==null?null:resolver.resolve(weaponId);
+        Item armor=armorId==null?null:resolver.resolve(armorId);
+        if(weaponId!=null&&(weapon==null||!weaponId.equals(weapon.getId())||weapon.getType()!=Item.Type.WEAPON))return false;
+        if(armorId!=null&&(armor==null||!armorId.equals(armor.getId())||armor.getType()!=Item.Type.ARMOR))return false;
+        equipment.restore(weapon,armor);
+        return true;
     }
     public interface ItemCatalogResolver { Item resolve(String itemId); }
     public RpgCharacter restoreCharacter(){
