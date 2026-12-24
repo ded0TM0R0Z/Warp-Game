@@ -31,8 +31,11 @@ final class ResidentAI {
         float bestScore = 12f + clamp01(curiosity) * 14f;
 
         if (thirst >= 48f) {
-            bestScore = offer(bestScore, 30f + (thirst - 48f) * 2.0f);
-            if (bestScore == 30f + (thirst - 48f) * 2.0f) bestGoal = Goal.DRINK;
+            float score = 30f + (thirst - 48f) * 2.0f;
+            if (score > bestScore) {
+                bestScore = score;
+                bestGoal = Goal.DRINK;
+            }
         }
 
         if (carriedFood >= 0.8f && hunger >= 28f) {
@@ -92,6 +95,7 @@ final class ResidentAI {
         if ("Охотник".equals(job) || "Следопыт".equals(job) || guardian) {
             float score = 24f + clamp01(courage) * 10f;
             if (score > bestScore) {
+                bestScore = score;
                 bestGoal = Goal.PATROL;
             }
         }
@@ -113,10 +117,6 @@ final class ResidentAI {
         return safeDistance * 1.2f + safeCrowd * 32f
             - safeAmount * 2.5f - safeTrait * 10f
             + (recentlyFailed ? 180f : 0f);
-    }
-
-    private static float offer(float current, float candidate) {
-        return candidate > current ? candidate : current;
     }
 
     private static float clamp01(float value) {
