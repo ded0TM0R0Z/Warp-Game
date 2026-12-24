@@ -1,6 +1,8 @@
 package ru.epoch.magicworld;
 
 import java.util.Random;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * Autonomous predator packs. This simulation owns hunting decisions while peaceful wildlife
@@ -29,6 +31,7 @@ final class WildlifePredatorSimulation {
     private final WorldHistoryLog history;
     private final Random random;
     private final Predator[] predators = new Predator[MAX_PREDATORS];
+    private final Map<Long, WorldPathfinder.Route> navigationRoutes = new HashMap<>();
     private int count;
     private double worldTimeSeconds;
 
@@ -106,6 +109,7 @@ final class WildlifePredatorSimulation {
             if (predator.health <= 0f) {
                 predator.alive = false;
                 prey.removeThreatZone(threatId(predator));
+                navigationRoutes.remove(predator.id);
                 history.add((long)worldTimeSeconds, WorldHistoryLog.Type.PREDATOR_DEATH,
                     predator.id, -1L, "Хищник погиб от голода");
                 continue;
@@ -198,11 +202,38 @@ final class WildlifePredatorSimulation {
             float x = predator.x + (float)Math.cos(angle) * distance;
             float z = predator.z + (float)Math.sin(angle) * distance;
             if (WildlifeSimulation.isSafePosition(x, z)) {
+                WorldPathfinder.Route route = WorldPathfinder.hasDirectPath(
+                    predator.x, predator.z, x, z, true) ? null
+                    : WorldPathfinder.findRoute(predator.x, predator.z, x, z, true);
+                if (!WorldPathfinder.hasDirectPath(predator.x, predator.z, x, z, true)
+                    && route == null) continue;
                 predator.targetX = x;
                 predator.targetZ = z;
+                if (route == null) navigationRoutes.remove(predator.id);
+                else navigationRoutes.put(predator.id, route);
                 return;
             }
         }
+        float phase = (predator.id % 16L) * ((float)Math.PI / 128f);
+        for (float distance = 5f; distance <= 29f; distance += 3f) {
+            for (int direction = 0; direction < 16; direction++) {
+                float angle = phase + direction * ((float)Math.PI / 8f);
+                float x = predator.x + (float)Math.cos(angle) * distance;
+                float z = predator.z + (float)Math.sin(angle) * distance;
+                if (!WildlifeSimulation.isSafePosition(x, z)) continue;
+                WorldPathfinder.Route route = WorldPathfinder.hasDirectPath(
+                    predator.x, predator.z, x, z, true) ? null
+                    : WorldPathfinder.findRoute(predator.x, predator.z, x, z, true);
+                if (!WorldPathfinder.hasDirectPath(predator.x, predator.z, x, z, true)
+                    && route == null) continue;
+                predator.targetX = x;
+                predator.targetZ = z;
+                if (route == null) navigationRoutes.remove(predator.id);
+                else navigationRoutes.put(predator.id, route);
+                return;
+            }
+        }
+        navigationRoutes.remove(predator.id);
         predator.targetX = predator.x;
         predator.targetZ = predator.z;
     }
@@ -211,15 +242,59 @@ final class WildlifePredatorSimulation {
         float dx = targetX - predator.x;
         float dz = targetZ - predator.z;
         float length = (float)Math.sqrt(dx * dx + dz * dz);
-        if (length < 0.001f) return;
+        if (length < 0.001f) {
+            navigationRoutes.remove(predator.id);
+            return;
+        }
+
+        if (!WorldPathfinder.hasDirectPath(predator.x, predator.z, targetX, targetZ, true)) {
+            WorldPathfinder.Route route = navigationRoutes.get(predator.id);
+            if (route == null || !route.matches(targetX, targetZ, true)) {
+                route = WorldPathfinder.findRoute(predator.x, predator.z, targetX, targetZ, true);
+                if (route != null) navigationRoutes.put(predator.id, route);
+                else navigationRoutes.remove(predator.id);
+            }
+            if (route == null) {
+                predator.blockedSeconds += delta;
+                if (predator.blockedSeconds >= 0.75f) {
+                    predator.targetPreyId = -1L;
+                    predator.cooldown = Math.max(predator.cooldown, 1.5f);
+                    choosePatrolTarget(predator);
+                    predator.blockedSeconds = 0f;
+                }
+                return;
+            }
+            float[] waypoint = route.waypoint(predator.x, predator.z);
+            if (waypoint != null) {
+                targetX = waypoint[0];
+                targetZ = waypoint[1];
+                dx = targetX - predator.x;
+                dz = targetZ - predator.z;
+                length = (float)Math.sqrt(dx * dx + dz * dz);
+            } else {
+                navigationRoutes.remove(predator.id);
+            }
+        } else {
+            navigationRoutes.remove(predator.id);
+        }
 
         float packX = 0f, packZ = 0f;
+        float separationX = 0f, separationZ = 0f;
         int packmates = 0;
         for (int i = 0; i < count; i++) {
             Predator other = predators[i];
             if (other == predator || !other.alive || other.packId != predator.packId) continue;
             packX += other.x;
             packZ += other.z;
+            float awayX = predator.x - other.x;
+            float awayZ = predator.z - other.z;
+            float separationSquared = awayX * awayX + awayZ * awayZ;
+            if (separationSquared > 0.0001f && separationSquared < 3.2f * 3.2f) {
+                float separationDistance = (float)Math.sqrt(separationSquared);
+                float strength = (3.2f - separationDistance) / 3.2f;
+                separationX += awayX / separationDistance * strength;
+                separationZ += awayZ / separationDistance * strength;
+            }
             packmates++;
         }
         float steerX = dx / length;
@@ -232,9 +307,11 @@ final class WildlifePredatorSimulation {
             float cohesionLength = (float)Math.sqrt(
                 cohesionX * cohesionX + cohesionZ * cohesionZ);
             if (cohesionLength > 4f) {
-                steerX += cohesionX / cohesionLength * 0.16f;
-                steerZ += cohesionZ / cohesionLength * 0.16f;
+                steerX += cohesionX / cohesionLength * 0.12f;
+                steerZ += cohesionZ / cohesionLength * 0.12f;
             }
+            steerX += separationX * 0.75f;
+            steerZ += separationZ * 0.75f;
         }
         float steerLength = Math.max(0.001f, (float)Math.sqrt(
             steerX * steerX + steerZ * steerZ));
@@ -281,6 +358,14 @@ final class WildlifePredatorSimulation {
         }
         float movedX = nextX - predator.x;
         float movedZ = nextZ - predator.z;
+        if (!WildlifeSimulation.isSafePosition(nextX, nextZ)) {
+            predator.blockedSeconds += delta;
+            if (predator.blockedSeconds >= 0.75f) {
+                choosePatrolTarget(predator);
+                predator.blockedSeconds = 0f;
+            }
+            return;
+        }
         predator.x = nextX;
         predator.z = nextZ;
         predator.blockedSeconds = 0f;
