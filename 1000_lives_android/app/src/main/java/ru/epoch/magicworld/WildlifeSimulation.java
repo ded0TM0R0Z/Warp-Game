@@ -38,6 +38,7 @@ final class WildlifeSimulation {
     private final WorldHistoryLog history = new WorldHistoryLog(1024);
     private final ArrayList<WorldDangerZone> threats = new ArrayList<>();
     private final Map<Long, Long> perceivedThreats = new HashMap<>();
+    private final WildlifePredatorSimulation predators;
     private int count;
     private double worldTimeSeconds;
     private long nextAnimalId = 1L;
@@ -46,9 +47,39 @@ final class WildlifeSimulation {
     WildlifeSimulation(int seed) {
         random = new Random(seed ^ 0x6a09e667);
         createHerds();
+        predators = new WildlifePredatorSimulation(this, seed ^ 0x510e527f, history);
     }
 
     int count() { return count; }
+    int predatorCount() { return predators.count(); }
+    float predatorX(int index) { return predators.x(index); }
+    float predatorZ(int index) { return predators.z(index); }
+    float predatorRadius(int index) { return predators.radius(index); }
+    long predatorId(int index) { return predators.id(index); }
+
+    /** Called by the autonomous predator simulation after a successful chase. */
+    boolean killByPredator(long preyId, long predatorId) {
+        for (int i = 0; i < count; i++) {
+            Animal prey = animals[i];
+            if (prey.id != preyId || !prey.alive) continue;
+            prey.alive = false;
+            perceivedThreats.remove(prey.id);
+            history.add((long)worldTimeSeconds, WorldHistoryLog.Type.WILDLIFE_DEATH,
+                prey.id, predatorId, "Животное стало добычей хищника");
+            history.add((long)worldTimeSeconds, WorldHistoryLog.Type.PREDATION,
+                predatorId, prey.id, "Хищник успешно добыл пищу");
+            return true;
+        }
+        return false;
+    }
+
+    boolean isPreyAlive(long preyId) {
+        for (int i = 0; i < count; i++) {
+            if (animals[i].id == preyId) return animals[i].alive;
+        }
+        return false;
+    }
+
     void addThreatZone(WorldDangerZone threat) {
         if (threat == null) throw new IllegalArgumentException("threat zone is required");
         for (WorldDangerZone existing : threats) {
@@ -207,6 +238,7 @@ final class WildlifeSimulation {
         worldTimeSeconds += deltaSeconds;
         rebuildHerdCenters();
         for (int i = 0; i < count; i++) updateAnimal(i, deltaSeconds);
+        predators.update(deltaSeconds);
         compactDeadAnimals();
     }
 
