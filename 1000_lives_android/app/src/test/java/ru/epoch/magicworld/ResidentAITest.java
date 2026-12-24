@@ -8,7 +8,7 @@ public class ResidentAITest {
     @Test
     public void criticalThirstOutranksRoutineActivities() {
         assertEquals(ResidentAI.Goal.DRINK, ResidentAI.chooseGoal(
-            20f, 92f, 35f, 25f, 0f, 0f,
+            30, 20f, 92f, 35f, 25f, 0f, 0f,
             "Собиратель", 0.6f, 0.5f, 0.7f, 0.4f,
             true, true, true
         ));
@@ -61,4 +61,36 @@ public class ResidentAITest {
         float rich = ResidentAI.targetCost(12f, 0, 8f, 0.5f, false);
         assertTrue(rich < poor);
     }
+    @Test
+    public void childrenPlayInsteadOfTakingAdultJobs() {
+        assertEquals(ResidentAI.Goal.CHILD_PLAY, ResidentAI.chooseGoal(
+            7, 10f, 10f, 12f, 18f, 0f, 0f,
+            "Собиратель", 0.6f, 0.5f, 0.7f, 0.4f,
+            true, true, true
+        ));
+    }
+
+    @Test
+    public void criticalThirstOverridesChildhoodBehavior() {
+        assertEquals(ResidentAI.Goal.DRINK, ResidentAI.chooseGoal(
+            7, 15f, 96f, 15f, 18f, 0f, 0f,
+            "Собиратель", 0.6f, 0.5f, 0.7f, 0.4f,
+            true, true, false
+        ));
+    }
+
+    @Test
+    public void searchingForFoodCountsAsAnActiveFoodGoal() {
+        assertTrue(ResidentAI.isFoodGoalActive("Ищет пищу"));
+        assertTrue(ResidentAI.isFoodGoalActive("Идёт за пищей"));
+        assertTrue(!ResidentAI.isFoodGoalActive("Исследует"));
+    }
+
+    @Test
+    public void expiredDecisionTimerReplansOnlyOutsideActions() {
+        assertTrue(ResidentAI.shouldReplan(0f, false));
+        assertTrue(!ResidentAI.shouldReplan(0f, true));
+        assertTrue(!ResidentAI.shouldReplan(4f, false));
+    }
+
 }
