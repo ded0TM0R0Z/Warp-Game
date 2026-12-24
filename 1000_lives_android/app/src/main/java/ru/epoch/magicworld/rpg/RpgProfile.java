@@ -26,6 +26,15 @@ public final class RpgProfile {
         statusEffects = new StatusEffectSystem();
     }
 
+    /** Creates a fresh player with enough baseline attributes to use entry training sites. */
+    public static RpgProfile createNewPlayer(String ownerId, int inventorySlots,
+                                             double inventoryWeightLimit) {
+        RpgProfile profile = new RpgProfile(ownerId, inventorySlots, inventoryWeightLimit);
+        profile.character.restoreProgress(1, 0, 0, 2, 1, 0, 1, 1,
+            0, 2, 1, 130, 54);
+        return profile;
+    }
+
     public String getOwnerId() { return ownerId; }
     public RpgCharacter getCharacter() { return character; }
     public Inventory getInventory() { return inventory; }
