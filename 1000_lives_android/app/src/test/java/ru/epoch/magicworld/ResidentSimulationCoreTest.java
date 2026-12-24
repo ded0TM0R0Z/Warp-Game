@@ -121,6 +121,20 @@ public class ResidentSimulationCoreTest {
                 + (child.z() - mother.z()) * (child.z() - mother.z()));
         assertTrue("children should return toward a living parent when separated",
             distanceAfterReturn < distanceBeforeReturn);
+
+        for (int i = 0; i < 20; i++) sim.advance(8f);
+        assertEquals("birth cooldown should prevent an immediate second child", 3, sim.population());
+        for (int i = 0; i < 8; i++) sim.advance(8f);
+        assertEquals("a later pregnancy should be able to expand the family again", 4, sim.population());
+        int additionalChildren = 0;
+        for (ResidentProfile resident : sim.residents()) {
+            if (resident.hasParents() && resident.id() != child.id()) {
+                additionalChildren++;
+                assertEquals(mother.id(), resident.motherId());
+                assertEquals(father.id(), resident.fatherId());
+            }
+        }
+        assertEquals(1, additionalChildren);
     }
 
     @Test public void incompatiblePersonalitiesDevelopNegativeRelationships() {
