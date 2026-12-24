@@ -20,7 +20,7 @@ final class WildlifePredatorSimulation {
     private static final class Predator {
         long id;
         int packId;
-        float x, z, radius, speed, health, hunger, cooldown;
+        float x, z, previousX, previousZ, radius, speed, health, hunger, cooldown;
         float targetX, targetZ;
         float blockedSeconds, heading;
         long targetPreyId = -1L;
@@ -46,6 +46,8 @@ final class WildlifePredatorSimulation {
     int count() { return count; }
     float x(int index) { return predators[index].x; }
     float z(int index) { return predators[index].z; }
+    float renderX(int index, float alpha) { Predator p = predators[index]; float t = Math.max(0f, Math.min(1f, alpha)); return p.previousX + (p.x - p.previousX) * t; }
+    float renderZ(int index, float alpha) { Predator p = predators[index]; float t = Math.max(0f, Math.min(1f, alpha)); return p.previousZ + (p.z - p.previousZ) * t; }
     float radius(int index) { return predators[index].radius; }
     long id(int index) { return predators[index].id; }
     int packId(int index) { return predators[index].packId; }
@@ -88,6 +90,8 @@ final class WildlifePredatorSimulation {
         predator.packId = packId;
         predator.x = x;
         predator.z = z;
+        predator.previousX = x;
+        predator.previousZ = z;
         predator.radius = 0.82f + random.nextFloat() * 0.16f;
         predator.speed = 2.28f + random.nextFloat() * 0.28f;
         predator.health = 100f;
@@ -103,6 +107,8 @@ final class WildlifePredatorSimulation {
         for (int i = 0; i < count; i++) {
             Predator predator = predators[i];
             if (!predator.alive) continue;
+            predator.previousX = predator.x;
+            predator.previousZ = predator.z;
             predator.hunger = Math.min(100f, predator.hunger + 0.055f * delta);
             predator.cooldown = Math.max(0f, predator.cooldown - delta);
             if (predator.hunger > 94f) predator.health -= 0.025f * delta;
