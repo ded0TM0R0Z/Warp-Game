@@ -98,6 +98,18 @@ public class ResidentSimulationCoreTest {
         assertTrue("resident should increase distance from the danger zone", resident.x() > 2f);
     }
 
+    @Test public void inactiveDangerZonesDoNotTriggerFleeing() {
+        ResidentSimulationCore sim = new ResidentSimulationCore();
+        ResidentProfile resident = new ResidentProfile(3L, ResidentProfile.Sex.FEMALE,
+            25f * 365.25f, ResidentProfile.Profession.NONE, 1f, 0f, 13L);
+        WorldDangerZone danger = new WorldDangerZone(10L, 0f, 0f, 8f);
+        danger.setActive(false);
+        sim.addResident(resident);
+        sim.addDangerZone(danger);
+        sim.advance(2f);
+        assertTrue(sim.goalOf(resident.id()) != ResidentDecisionEngine.Goal.FLEE);
+    }
+
     @Test public void residentsResumeNormalPlanningAfterDangerIsRemoved() {
         ResidentSimulationCore sim = new ResidentSimulationCore();
         ResidentProfile resident = new ResidentProfile(1L, ResidentProfile.Sex.FEMALE,
