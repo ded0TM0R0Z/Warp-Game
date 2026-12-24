@@ -400,7 +400,8 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         a.actionTimer = Math.max(0f, a.actionTimer - dt);
         a.aiTimer -= dt;
 
-        if (a.aiTimer <= 0f) {
+        boolean performingAction = ("Ест".equals(a.state) || "Работает".equals(a.state)) && a.actionTimer > 0f;
+        if (a.aiTimer <= 0f && !performingAction) {
             chooseAgentGoal(a);
             a.aiTimer = 0.55f + (a.id % 5) * 0.12f;
         }
@@ -812,8 +813,6 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 0.35f*w, 0.48f*h, 0.29f*w, 0f);
         }
     }
-
-    private void drawStrip(
 
     private void drawStrip(float x1, float z1, float x2, float z2, float thickness, int color) {
         float dx = x2 - x1;
