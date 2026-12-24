@@ -23,7 +23,7 @@ final class WildlifePredatorSimulation {
         float x, z, previousX, previousZ, radius, speed, health, hunger, cooldown;
         float heading, previousHeading;
         float targetX, targetZ;
-        float blockedSeconds, heading;
+        float blockedSeconds;
         long targetPreyId = -1L;
         boolean alive = true;
     }
