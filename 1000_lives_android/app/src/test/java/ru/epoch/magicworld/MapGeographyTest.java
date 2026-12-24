@@ -144,6 +144,22 @@ public class MapGeographyTest {
     }
 
     @Test
+    public void desertInfluenceFadesAcrossAWideNaturalTransitionBand() {
+        float centerX = -88f * MapGeography.WORLD_SCALE;
+        float centerZ = -96f * MapGeography.WORLD_SCALE;
+        float radiusX = 86f * MapGeography.WORLD_SCALE;
+        float center = MapGeography.desertInfluenceAt(centerX, centerZ);
+        float innerEdge = MapGeography.desertInfluenceAt(centerX + radiusX * 0.78f, centerZ);
+        float outerEdge = MapGeography.desertInfluenceAt(centerX + radiusX * 0.90f, centerZ);
+        float outside = MapGeography.desertInfluenceAt(centerX + radiusX * 1.08f, centerZ);
+
+        assertTrue(center > innerEdge);
+        assertTrue(innerEdge > outerEdge);
+        assertTrue(outerEdge > outside);
+        assertTrue(outside >= 0f);
+    }
+
+    @Test
     public void fissureIsWideDeepAndHasAnOreBearingFloor() {
         float[] floor = MapGeography.riftPointAt(0f, 0f);
         float[] lip = MapGeography.riftPointAt(0f, MapGeography.riftHalfWidth() + 4f);

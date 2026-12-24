@@ -49,6 +49,10 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private Chunk[] chunks;
     private GpuMesh bankMesh;
     private GpuMesh waterMesh;
+    private GpuMesh animalSphereMesh;
+    private WildlifeSimulation wildlife;
+    private final float[] animalModel = new float[16];
+    private final float[] animalMvp = new float[16];
 
     private int program;
     private int positionAttribute;
@@ -58,6 +62,14 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private int lightUniform;
     private int ambientUniform;
     private int sunIntensityUniform;
+    private int tintUniform;
+
+    private static final float[][] ANIMAL_TINTS = {
+        {0.78f, 0.66f, 0.48f, 1f},
+        {0.48f, 0.32f, 0.22f, 1f},
+        {0.62f, 0.64f, 0.60f, 1f},
+        {0.72f, 0.46f, 0.29f, 1f}
+    };
 
     private final Handler clockHandler = new Handler(Looper.getMainLooper());
     private final WorldClock worldClock = new WorldClock(
@@ -147,6 +159,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         lightUniform = GLES20.glGetUniformLocation(program, "uLightDirection");
         ambientUniform = GLES20.glGetUniformLocation(program, "uAmbientLight");
         sunIntensityUniform = GLES20.glGetUniformLocation(program, "uSunIntensity");
+        tintUniform = GLES20.glGetUniformLocation(program, "uTintColor");
 
         buildWorldGeometry();
     }
@@ -161,7 +174,8 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
     @Override
     public void onDrawFrame(GL10 unused) {
-        long worldTimeMs = worldClock.getWorldTimeMs(SystemClock.elapsedRealtime());
+        long realtimeNowMs = SystemClock.elapsedRealtime();
+        long worldTimeMs = worldClock.getWorldTimeMs(realtimeNowMs);
         WorldLighting.update(worldTimeMs, skyColor, sunDirection, lightLevels);
         GLES20.glClearColor(skyColor[0], skyColor[1], skyColor[2], 1f);
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
@@ -182,6 +196,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             sunDirection[0], sunDirection[1], sunDirection[2]);
         GLES20.glUniform1f(ambientUniform, lightLevels[0]);
         GLES20.glUniform1f(sunIntensityUniform, lightLevels[1]);
+        GLES20.glUniform4f(tintUniform, 1f, 1f, 1f, 1f);
         GLES20.glEnableVertexAttribArray(positionAttribute);
         GLES20.glEnableVertexAttribArray(normalAttribute);
         GLES20.glEnableVertexAttribArray(colorAttribute);
@@ -193,6 +208,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         }
         drawMesh(bankMesh);
         drawMesh(waterMesh);
+        drawWildlife(realtimeNowMs);
 
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
         GLES20.glDisableVertexAttribArray(positionAttribute);
@@ -209,6 +225,8 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private void buildWorldGeometry() {
         reportLoadProgress(8, "Расчёт высот и биомов");
         buildHeightAndBiomeMaps();
+        wildlife = new WildlifeSimulation(MapGeography.SEED);
+        animalSphereMesh = upload(createAnimalSphereMesh());
         reportLoadProgress(17, "Построение рельефа");
         buildNormals();
         reportLoadProgress(23, "Подготовка лесов и природных объектов");
@@ -320,13 +338,31 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
     private int terrainColor(BiomeMap.Biome biome, float height, float x, float z, float up) {
         float r, g, b;
-        float surfaceType = 0.25f;
+        boolean blendsWithDesert = biome == BiomeMap.Biome.DESERT
+            || biome == BiomeMap.Biome.PLAINS
+            || biome == BiomeMap.Biome.FOREST
+            || biome == BiomeMap.Biome.SWAMP;
+        float desertInfluence = blendsWithDesert
+            ? MapGeography.desertInfluenceAt(x, z) : 0f;
+        BiomeMap.Biome paletteBiome = biome == BiomeMap.Biome.DESERT
+            ? MapGeography.biomeWithoutDesertAt(x, z) : biome;
+        if (paletteBiome == BiomeMap.Biome.DESERT) paletteBiome = BiomeMap.Biome.PLAINS;
+
+        // Alpha encodes the texture family: grass 0.20, transition 0.20-0.36,
+        // exposed stone 0.55 and full sand 0.84.
+        float surfaceType = 0.20f;
         if (biome == BiomeMap.Biome.MOUNTAINS || biome == BiomeMap.Biome.CANYON) {
             surfaceType = 0.55f;
-        } else if (biome == BiomeMap.Biome.DESERT || biome == BiomeMap.Biome.RIVERBANK) {
-            surfaceType = 0.78f;
+        } else if (biome == BiomeMap.Biome.RIVERBANK) {
+            surfaceType = 0.84f;
+        } else if (blendsWithDesert && desertInfluence > 0.001f) {
+            float materialBlend = Math.max(0f, Math.min(1f, desertInfluence / 0.94f));
+            materialBlend = materialBlend * materialBlend * (3f - 2f * materialBlend);
+            surfaceType = desertInfluence >= 0.94f
+                ? 0.84f : 0.20f + 0.16f * materialBlend;
         }
-        switch (biome) {
+
+        switch (paletteBiome) {
             case MOUNTAINS:
                 if (height > 14f) { r = 0.60f; g = 0.61f; b = 0.57f; }
                 else if (height > 8f) { r = 0.46f; g = 0.47f; b = 0.42f; }
@@ -335,11 +371,6 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             case FOREST: r = 0.25f; g = 0.37f; b = 0.23f; break;
             case SWAMP: r = 0.29f; g = 0.38f; b = 0.27f; break;
             case RIVERBANK: r = 0.55f; g = 0.48f; b = 0.35f; break;
-            case DESERT:
-                r = 0.66f + 0.018f * (float)Math.sin(x * 0.09f + z * 0.04f);
-                g = 0.55f + 0.014f * (float)Math.cos(z * 0.08f);
-                b = 0.37f;
-                break;
             case CANYON: {
                 float depth = Math.min(1f,
                     MapGeography.riftDepthAt(x, z) / Math.max(1f, MapGeography.riftDepth()));
@@ -355,6 +386,19 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             }
             default: r = 0.39f; g = 0.52f; b = 0.30f; break;
         }
+
+        if (blendsWithDesert && desertInfluence > 0f) {
+            float desertBlend = Math.max(0f,
+                Math.min(1f, (desertInfluence - 0.025f) / 0.92f));
+            desertBlend = desertBlend * desertBlend * (3f - 2f * desertBlend);
+            float sandR = 0.66f + 0.018f * (float)Math.sin(x * 0.09f + z * 0.04f);
+            float sandG = 0.55f + 0.014f * (float)Math.cos(z * 0.08f);
+            float sandB = 0.37f;
+            r += (sandR - r) * desertBlend;
+            g += (sandG - g) * desertBlend;
+            b += (sandB - b) * desertBlend;
+        }
+
         float broadVariation = 0.985f
             + 0.018f * (float)Math.sin(x * 0.052f + z * 0.037f)
             * (float)Math.cos(z * 0.043f - x * 0.029f);
@@ -1113,6 +1157,66 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, mesh.vertexCount);
     }
 
+    private void drawWildlife(long realtimeNowMs) {
+        if (wildlife == null || animalSphereMesh == null) return;
+        wildlife.update(realtimeNowMs);
+        for (int i = 0; i < wildlife.count(); i++) {
+            float x = wildlife.x(i);
+            float z = wildlife.z(i);
+            float radius = wildlife.radius(i);
+            float ground = renderedTerrainHeight(x, z);
+
+            Matrix.setIdentityM(animalModel, 0);
+            Matrix.translateM(animalModel, 0, x, ground + radius, z);
+            Matrix.scaleM(animalModel, 0, radius, radius, radius);
+            Matrix.multiplyMM(animalMvp, 0, viewProjection, 0, animalModel, 0);
+            GLES20.glUniformMatrix4fv(matrixUniform, 1, false, animalMvp, 0);
+
+            float[] tint = ANIMAL_TINTS[wildlife.colorIndex(i) % ANIMAL_TINTS.length];
+            GLES20.glUniform4f(tintUniform, tint[0], tint[1], tint[2], tint[3]);
+            drawMesh(animalSphereMesh);
+        }
+        GLES20.glUniform4f(tintUniform, 1f, 1f, 1f, 1f);
+    }
+
+    private FloatBuilder createAnimalSphereMesh() {
+        FloatBuilder sphere = new FloatBuilder(6000);
+        final int rings = 8;
+        final int sectors = 12;
+        for (int ring = 0; ring < rings; ring++) {
+            float phi0 = (float)(-Math.PI * 0.5 + Math.PI * ring / rings);
+            float phi1 = (float)(-Math.PI * 0.5 + Math.PI * (ring + 1) / rings);
+            for (int sector = 0; sector < sectors; sector++) {
+                float theta0 = (float)(Math.PI * 2.0 * sector / sectors);
+                float theta1 = (float)(Math.PI * 2.0 * (sector + 1) / sectors);
+                float[] p00 = spherePoint(phi0, theta0);
+                float[] p01 = spherePoint(phi0, theta1);
+                float[] p10 = spherePoint(phi1, theta0);
+                float[] p11 = spherePoint(phi1, theta1);
+                appendSphereVertex(sphere, p00);
+                appendSphereVertex(sphere, p10);
+                appendSphereVertex(sphere, p11);
+                appendSphereVertex(sphere, p00);
+                appendSphereVertex(sphere, p11);
+                appendSphereVertex(sphere, p01);
+            }
+        }
+        return sphere;
+    }
+
+    private static float[] spherePoint(float latitude, float longitude) {
+        float horizontal = (float)Math.cos(latitude);
+        return new float[] {
+            horizontal * (float)Math.cos(longitude),
+            (float)Math.sin(latitude),
+            horizontal * (float)Math.sin(longitude)
+        };
+    }
+
+    private static void appendSphereVertex(FloatBuilder out, float[] p) {
+        out.vertex(p[0], p[1], p[2], p[0], p[1], p[2], 0xffffffff);
+    }
+
     private boolean isVisible(Chunk chunk) {
         for (int i = 0; i < 6; i++) {
             int p = i * 4;
@@ -1150,12 +1254,13 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             "uniform vec3 uLightDirection;\n" +
             "uniform float uAmbientLight;\n" +
             "uniform float uSunIntensity;\n" +
+            "uniform vec4 uTintColor;\n" +
             "varying vec4 vColor;\n" +
             "varying float vLight;\n" +
             "varying vec3 vWorldPosition;\n" +
             "void main(){ gl_Position=uMvp*vec4(aPosition,1.0); " +
             "vec3 n=normalize(aNormal); float d=max(dot(n,normalize(uLightDirection)),0.0); " +
-            "vLight=uAmbientLight+uSunIntensity*d; vColor=aColor; vWorldPosition=aPosition; }";
+            "vLight=uAmbientLight+uSunIntensity*d; vColor=aColor*uTintColor; vWorldPosition=aPosition; }";
         String fragment =
             "precision mediump float;\n" +
             "varying vec4 vColor;\n" +
@@ -1173,8 +1278,9 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             "float middle=valueNoise(p*0.42); " +
             "float fine=valueNoise(p*1.20); " +
             "float fleck=hash21(floor(p*2.7)); " +
-            "float grassGrain=(broad-0.5)*0.055+(middle-0.5)*0.045+" +
-            "(fine-0.5)*0.025+(fleck-0.5)*0.018; " +
+            "float furrow=sin(p.x*1.35+sin(p.y*0.39)*1.1)*0.5+0.5; " +
+            "float grassGrain=(broad-0.5)*0.105+(middle-0.5)*0.080+" +
+            "(fine-0.5)*0.050+(fleck-0.5)*0.026+(furrow-0.5)*0.020; " +
             "float stoneCoarse=valueNoise(p*0.82); " +
             "float stoneFine=valueNoise(p*2.75); " +
             "float stoneFleck=hash21(floor(p*4.2)); " +
@@ -1186,9 +1292,13 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             "float sandFleck=hash21(floor(p*5.5)); " +
             "float sandGrain=(dune-0.5)*0.070+(sandFine-0.5)*0.030+" +
             "(sandFleck-0.5)*0.022; " +
-            "float grassMask=1.0-smoothstep(0.30,0.42,vColor.a); " +
-            "float stoneMask=smoothstep(0.43,0.55,vColor.a)*(1.0-smoothstep(0.63,0.72,vColor.a)); " +
-            "float sandMask=smoothstep(0.68,0.82,vColor.a); " +
+            "float grassMask=1.0-smoothstep(0.20,0.36,vColor.a); " +
+            "float transitionSand=smoothstep(0.20,0.36,vColor.a)*" +
+            "(1.0-smoothstep(0.38,0.46,vColor.a)); " +
+            "float stoneMask=smoothstep(0.48,0.52,vColor.a)*" +
+            "(1.0-smoothstep(0.60,0.66,vColor.a)); " +
+            "float solidSand=smoothstep(0.72,0.82,vColor.a); " +
+            "float sandMask=clamp(transitionSand+solidSand,0.0,1.0); " +
             "float groundMask=1.0-smoothstep(0.90,0.98,vColor.a); " +
             "float grain=grassGrain*grassMask+stoneGrain*stoneMask+sandGrain*sandMask; " +
             "vec3 ground=vColor.rgb*(1.0+grain*groundMask); " +

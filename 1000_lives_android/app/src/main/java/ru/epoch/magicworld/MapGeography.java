@@ -195,6 +195,10 @@ final class MapGeography {
         return desertInfluence(x, z) > 0.22f;
     }
 
+    static float desertInfluenceAt(float x, float z) {
+        return desertInfluence(x, z);
+    }
+
     static float riftDepthAt(float x, float z) {
         float dx = x - RIFT_CENTER_X;
         float dz = z - RIFT_CENTER_Z;
@@ -291,6 +295,14 @@ final class MapGeography {
     static float riftDepth() { return RIFT_DEPTH; }
 
     static BiomeMap.Biome biomeAt(float x, float z) {
+        return biomeAt(x, z, true);
+    }
+
+    static BiomeMap.Biome biomeWithoutDesertAt(float x, float z) {
+        return biomeAt(x, z, false);
+    }
+
+    private static BiomeMap.Biome biomeAt(float x, float z, boolean includeDesert) {
         long main = projectToPolyline(x, z, MAIN_RIVER);
         long tributary = projectToPolyline(x, z, TRIBUTARY_RIVER);
         float waterDistance = Math.min(
@@ -304,7 +316,7 @@ final class MapGeography {
         if (waterDistance < 8.5f) return BiomeMap.Biome.RIVERBANK;
         if (riftDepthAt(x, z) > 0.75f) return BiomeMap.Biome.CANYON;
         if (mountainHeight(x, z) > 10.0f) return BiomeMap.Biome.MOUNTAINS;
-        if (isDesert(x, z)) return BiomeMap.Biome.DESERT;
+        if (includeDesert && isDesert(x, z)) return BiomeMap.Biome.DESERT;
         if (isSwamp(x, z)) return BiomeMap.Biome.SWAMP;
         if (isForest(x, z)) return BiomeMap.Biome.FOREST;
         return BiomeMap.Biome.PLAINS;
@@ -416,7 +428,7 @@ final class MapGeography {
             float angle = (float)Math.atan2(dz, dx);
             float edge = 1f + 0.065f * (float)Math.sin(angle * 4f + 0.8f)
                 + 0.035f * (float)Math.sin(angle * 7f - 1.4f);
-            float t = clamp((edge - normalized) / 0.34f, 0f, 1f);
+            float t = clamp((edge - normalized) / 0.48f, 0f, 1f);
             influence = Math.max(influence, smooth(t));
         }
         return influence;

@@ -1,0 +1,292 @@
+package ru.epoch.magicworld;
+
+import java.util.Random;
+
+/**
+ * Lightweight autonomous peaceful wildlife.
+ * Animals roam in small herds, graze, rest, keep personal space and reroute around water,
+ * the canyon, mountains and the desert transition zone.
+ */
+final class WildlifeSimulation {
+    static final int ANIMAL_COUNT = 32;
+    static final int WANDERING = 0;
+    static final int GRAZING = 1;
+    static final int RESTING = 2;
+    static final int ALERT = 3;
+
+    private static final float HALF_WORLD = MapGeography.MAP_WIDTH * 0.5f;
+    private static final float EDGE_MARGIN = 8f;
+    private static final float MIN_NEIGHBOR_DISTANCE = 1.35f;
+
+    private final Animal[] animals = new Animal[ANIMAL_COUNT];
+    private final Random random;
+    private int count;
+    private long lastUpdateRealtimeMs = Long.MIN_VALUE;
+
+    WildlifeSimulation(int seed) {
+        random = new Random(seed ^ 0x6a09e667);
+        createHerds();
+    }
+
+    int count() { return count; }
+    float x(int index) { return animals[index].x; }
+    float z(int index) { return animals[index].z; }
+    float radius(int index) { return animals[index].radius; }
+    int colorIndex(int index) { return animals[index].colorIndex; }
+    int herdId(int index) { return animals[index].herdId; }
+    int state(int index) { return animals[index].state; }
+
+    static boolean isSafePosition(float x, float z) {
+        if (x < -HALF_WORLD + EDGE_MARGIN || x > HALF_WORLD - EDGE_MARGIN
+            || z < -HALF_WORLD + EDGE_MARGIN || z > HALF_WORLD - EDGE_MARGIN) return false;
+
+        BiomeMap.Biome biome = MapGeography.biomeAt(x, z);
+        if (biome != BiomeMap.Biome.PLAINS
+            && biome != BiomeMap.Biome.FOREST
+            && biome != BiomeMap.Biome.SWAMP) return false;
+        if (MapGeography.desertInfluenceAt(x, z) > 0.18f) return false;
+        return MapGeography.riftDepthAt(x, z) < 0.55f;
+    }
+
+    private void createHerds() {
+        final int herdCount = 8;
+        final int membersPerHerd = ANIMAL_COUNT / herdCount;
+        float[] herdX = new float[herdCount];
+        float[] herdZ = new float[herdCount];
+        int herdsCreated = 0;
+
+        for (int herd = 0; herd < herdCount; herd++) {
+            float anchorX = 0f;
+            float anchorZ = 0f;
+            boolean foundAnchor = false;
+            for (int attempt = 0; attempt < 900; attempt++) {
+                float candidateX = (random.nextFloat() * 2f - 1f) * (HALF_WORLD - 20f);
+                float candidateZ = (random.nextFloat() * 2f - 1f) * (HALF_WORLD - 20f);
+                if (!isSafePosition(candidateX, candidateZ)) continue;
+                boolean tooClose = false;
+                for (int existing = 0; existing < herdsCreated; existing++) {
+                    float dx = candidateX - herdX[existing];
+                    float dz = candidateZ - herdZ[existing];
+                    if (dx * dx + dz * dz < 42f * 42f) {
+                        tooClose = true;
+                        break;
+                    }
+                }
+                if (tooClose) continue;
+                anchorX = candidateX;
+                anchorZ = candidateZ;
+                foundAnchor = true;
+                break;
+            }
+            if (!foundAnchor) continue;
+            herdX[herdsCreated] = anchorX;
+            herdZ[herdsCreated] = anchorZ;
+            herdsCreated++;
+
+            for (int member = 0; member < membersPerHerd && count < ANIMAL_COUNT; member++) {
+                boolean placed = false;
+                for (int attempt = 0; attempt < 28; attempt++) {
+                    float angle = random.nextFloat() * (float)(Math.PI * 2.0);
+                    float distance = member == 0 ? 0.35f : 1.6f + random.nextFloat() * 5.2f;
+                    float candidateX = anchorX + (float)Math.cos(angle) * distance;
+                    float candidateZ = anchorZ + (float)Math.sin(angle) * distance;
+                    if (!isSafePosition(candidateX, candidateZ)
+                        || overlapsExisting(candidateX, candidateZ, MIN_NEIGHBOR_DISTANCE)) continue;
+                    addAnimal(candidateX, candidateZ, herd, herd % 4);
+                    placed = true;
+                    break;
+                }
+                if (!placed && isSafePosition(anchorX, anchorZ)
+                    && !overlapsExisting(anchorX, anchorZ, MIN_NEIGHBOR_DISTANCE)) {
+                    addAnimal(anchorX, anchorZ, herd, herd % 4);
+                }
+            }
+        }
+
+        for (int attempt = 0; attempt < 5000 && count < ANIMAL_COUNT; attempt++) {
+            float x = (random.nextFloat() * 2f - 1f) * (HALF_WORLD - 20f);
+            float z = (random.nextFloat() * 2f - 1f) * (HALF_WORLD - 20f);
+            if (!isSafePosition(x, z) || overlapsExisting(x, z, 2.0f)) continue;
+            int herd = Math.min(herdCount - 1, count / membersPerHerd);
+            addAnimal(x, z, herd, herd % 4);
+        }
+    }
+
+    private void addAnimal(float x, float z, int herd, int color) {
+        if (count >= animals.length) return;
+        Animal animal = new Animal();
+        animal.x = x;
+        animal.z = z;
+        animal.herdId = herd;
+        animal.colorIndex = color;
+        animal.radius = 0.52f + random.nextFloat() * 0.18f;
+        animal.walkSpeed = 0.85f + random.nextFloat() * 0.62f;
+        animal.heading = random.nextFloat() * (float)(Math.PI * 2.0);
+        animal.state = WANDERING;
+        animal.stateTimer = 9f + random.nextFloat() * 7f;
+        animals[count++] = animal;
+        chooseTarget(animal);
+    }
+
+    private boolean overlapsExisting(float x, float z, float minimumDistance) {
+        float minimumSquared = minimumDistance * minimumDistance;
+        for (int i = 0; i < count; i++) {
+            float dx = x - animals[i].x;
+            float dz = z - animals[i].z;
+            if (dx * dx + dz * dz < minimumSquared) return true;
+        }
+        return false;
+    }
+
+    void update(long realtimeNowMs) {
+        if (lastUpdateRealtimeMs == Long.MIN_VALUE) {
+            lastUpdateRealtimeMs = realtimeNowMs;
+            return;
+        }
+        long elapsed = realtimeNowMs - lastUpdateRealtimeMs;
+        lastUpdateRealtimeMs = realtimeNowMs;
+        float deltaSeconds = Math.max(0f, Math.min(0.18f, elapsed / 1000f));
+        if (deltaSeconds <= 0f) return;
+        for (int i = 0; i < count; i++) updateAnimal(i, deltaSeconds);
+    }
+
+    private void updateAnimal(int index, float deltaSeconds) {
+        Animal animal = animals[index];
+        animal.stateTimer -= deltaSeconds;
+
+        if (animal.state == GRAZING || animal.state == RESTING) {
+            animal.velocityX = 0f;
+            animal.velocityZ = 0f;
+            if (animal.stateTimer <= 0f) beginWander(animal);
+            return;
+        }
+
+        float targetDx = animal.targetX - animal.x;
+        float targetDz = animal.targetZ - animal.z;
+        float targetDistance = (float)Math.sqrt(targetDx * targetDx + targetDz * targetDz);
+        if (targetDistance < 1.8f || animal.stateTimer <= 0f) {
+            settle(animal);
+            return;
+        }
+
+        float cohesionX = 0f, cohesionZ = 0f;
+        float alignmentX = 0f, alignmentZ = 0f;
+        int herdNeighbors = 0;
+        float separationX = 0f, separationZ = 0f;
+
+        for (int otherIndex = 0; otherIndex < count; otherIndex++) {
+            if (otherIndex == index) continue;
+            Animal other = animals[otherIndex];
+            float dx = other.x - animal.x;
+            float dz = other.z - animal.z;
+            float distanceSquared = dx * dx + dz * dz;
+
+            if (other.herdId == animal.herdId && distanceSquared < 24f * 24f) {
+                cohesionX += other.x;
+                cohesionZ += other.z;
+                alignmentX += other.velocityX;
+                alignmentZ += other.velocityZ;
+                herdNeighbors++;
+            }
+
+            if (distanceSquared < 3.8f * 3.8f && distanceSquared > 0.0001f) {
+                float distance = (float)Math.sqrt(distanceSquared);
+                float strength = (3.8f - distance) / 3.8f;
+                separationX -= dx / distance * strength;
+                separationZ -= dz / distance * strength;
+            }
+        }
+
+        if (herdNeighbors > 0) {
+            float inverse = 1f / herdNeighbors;
+            cohesionX = (cohesionX * inverse - animal.x) * 0.012f;
+            cohesionZ = (cohesionZ * inverse - animal.z) * 0.012f;
+            alignmentX = alignmentX * inverse * 0.10f;
+            alignmentZ = alignmentZ * inverse * 0.10f;
+        }
+
+        float steerX = targetDx / targetDistance
+            + cohesionX + alignmentX + separationX * 0.82f;
+        float steerZ = targetDz / targetDistance
+            + cohesionZ + alignmentZ + separationZ * 0.82f;
+        float steerLength = Math.max(0.0001f, (float)Math.sqrt(
+            steerX * steerX + steerZ * steerZ));
+        steerX /= steerLength;
+        steerZ /= steerLength;
+
+        float speed = animal.walkSpeed * (animal.state == ALERT ? 1.45f : 1f);
+        float nextX = animal.x + steerX * speed * deltaSeconds;
+        float nextZ = animal.z + steerZ * speed * deltaSeconds;
+
+        if (!isSafePosition(nextX, nextZ) || overlapsOtherAnimal(index, nextX, nextZ, 1.05f)) {
+            animal.state = ALERT;
+            animal.stateTimer = 0.8f + random.nextFloat() * 1.0f;
+            chooseTarget(animal);
+            animal.velocityX = 0f;
+            animal.velocityZ = 0f;
+            return;
+        }
+
+        animal.x = nextX;
+        animal.z = nextZ;
+        animal.velocityX = steerX * speed;
+        animal.velocityZ = steerZ * speed;
+        animal.heading = (float)Math.atan2(steerZ, steerX);
+        if (animal.state == ALERT && animal.stateTimer <= 0f) {
+            animal.state = WANDERING;
+        }
+    }
+
+    private boolean overlapsOtherAnimal(int movingIndex, float x, float z, float minimumDistance) {
+        float minimumSquared = minimumDistance * minimumDistance;
+        for (int i = 0; i < count; i++) {
+            if (i == movingIndex) continue;
+            float dx = x - animals[i].x;
+            float dz = z - animals[i].z;
+            if (dx * dx + dz * dz < minimumSquared) return true;
+        }
+        return false;
+    }
+
+    private void settle(Animal animal) {
+        animal.velocityX = 0f;
+        animal.velocityZ = 0f;
+        if (random.nextFloat() < 0.68f) {
+            animal.state = GRAZING;
+            animal.stateTimer = 2.5f + random.nextFloat() * 5.5f;
+        } else {
+            animal.state = RESTING;
+            animal.stateTimer = 1.5f + random.nextFloat() * 3.5f;
+        }
+    }
+
+    private void beginWander(Animal animal) {
+        animal.state = WANDERING;
+        animal.stateTimer = 8f + random.nextFloat() * 12f;
+        chooseTarget(animal);
+    }
+
+    private void chooseTarget(Animal animal) {
+        for (int attempt = 0; attempt < 22; attempt++) {
+            float angle = random.nextFloat() * (float)(Math.PI * 2.0);
+            float distance = 7f + random.nextFloat() * 17f;
+            float x = animal.x + (float)Math.cos(angle) * distance;
+            float z = animal.z + (float)Math.sin(angle) * distance;
+            if (isSafePosition(x, z)) {
+                animal.targetX = x;
+                animal.targetZ = z;
+                return;
+            }
+        }
+        animal.targetX = animal.x;
+        animal.targetZ = animal.z;
+        animal.stateTimer = 0.5f;
+    }
+
+    private static final class Animal {
+        float x, z, targetX, targetZ;
+        float velocityX, velocityZ;
+        float radius, walkSpeed, heading, stateTimer;
+        int herdId, colorIndex, state;
+    }
+}
