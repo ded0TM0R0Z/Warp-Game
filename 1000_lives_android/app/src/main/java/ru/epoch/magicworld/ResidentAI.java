@@ -169,6 +169,17 @@ final class ResidentAI {
         return decisionTimer <= 0f && !actionActive;
     }
 
+    static float smoothAngle(float current, float target, float maxTurnStep) {
+        float difference = target - current;
+        while (difference > Math.PI) difference -= (float)(Math.PI * 2.0);
+        while (difference < -Math.PI) difference += (float)(Math.PI * 2.0);
+        float step = Math.max(0f, maxTurnStep);
+        float next = current + Math.max(-step, Math.min(step, difference));
+        while (next > Math.PI) next -= (float)(Math.PI * 2.0);
+        while (next < -Math.PI) next += (float)(Math.PI * 2.0);
+        return next;
+    }
+
     static int releaseReservation(int count) {
         return Math.max(0, count - 1);
     }
