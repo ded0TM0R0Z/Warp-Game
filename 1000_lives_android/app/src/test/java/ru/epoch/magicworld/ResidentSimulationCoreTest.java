@@ -70,9 +70,9 @@ public class ResidentSimulationCoreTest {
     @Test public void compatibleCoupleCanHaveAChildWithParentLineage() {
         ResidentSimulationCore sim = new ResidentSimulationCore();
         ResidentProfile mother = new ResidentProfile(1L, ResidentProfile.Sex.FEMALE,
-            25f * 365.25f, ResidentProfile.Profession.NONE, 0f, 0f, 3L);
+            25f * 365.25f, ResidentProfile.Profession.NONE, 0f, 0f, 1L);
         ResidentProfile father = new ResidentProfile(2L, ResidentProfile.Sex.MALE,
-            26f * 365.25f, ResidentProfile.Profession.NONE, 1f, 0f, 4L);
+            26f * 365.25f, ResidentProfile.Profession.NONE, 1f, 0f, 3L);
         mother.setNeeds(10f, 10f, 10f, 95f);
         father.setNeeds(10f, 10f, 10f, 95f);
         sim.addResident(mother);
@@ -140,9 +140,9 @@ public class ResidentSimulationCoreTest {
     @Test public void pregnancyKeepsTheConceptionFatherIdentity() {
         ResidentSimulationCore sim = new ResidentSimulationCore();
         ResidentProfile mother = new ResidentProfile(1L, ResidentProfile.Sex.FEMALE,
-            25f * 365.25f, ResidentProfile.Profession.NONE, 0f, 0f, 3L);
+            25f * 365.25f, ResidentProfile.Profession.NONE, 0f, 0f, 1L);
         ResidentProfile father = new ResidentProfile(2L, ResidentProfile.Sex.MALE,
-            26f * 365.25f, ResidentProfile.Profession.NONE, 1f, 0f, 4L);
+            26f * 365.25f, ResidentProfile.Profession.NONE, 1f, 0f, 3L);
         ResidentProfile newPartner = new ResidentProfile(3L, ResidentProfile.Sex.MALE,
             27f * 365.25f, ResidentProfile.Profession.NONE, 2f, 0f, 5L);
         mother.setNeeds(10f, 10f, 10f, 95f);
@@ -170,9 +170,9 @@ public class ResidentSimulationCoreTest {
     @Test public void pregnancyIsCancelledAndRecordedIfTheFatherDies() {
         ResidentSimulationCore sim = new ResidentSimulationCore();
         ResidentProfile mother = new ResidentProfile(1L, ResidentProfile.Sex.FEMALE,
-            25f * 365.25f, ResidentProfile.Profession.NONE, 0f, 0f, 3L);
+            25f * 365.25f, ResidentProfile.Profession.NONE, 0f, 0f, 1L);
         ResidentProfile father = new ResidentProfile(2L, ResidentProfile.Sex.MALE,
-            26f * 365.25f, ResidentProfile.Profession.NONE, 1f, 0f, 4L);
+            26f * 365.25f, ResidentProfile.Profession.NONE, 1f, 0f, 3L);
         mother.setNeeds(10f, 10f, 10f, 95f);
         father.setNeeds(10f, 10f, 10f, 95f);
         sim.addResident(mother);
