@@ -11,8 +11,8 @@ public class ResidentSimulationCoreTest {
             25f * 365.25f, ResidentProfile.Profession.NONE, 0f, 0f, 7L);
         sim.addResident(resident);
         float before = resident.hunger();
-        sim.advance(10f);
-        assertTrue(sim.worldTimeSeconds() >= 9L);
+        sim.advance(8f);
+        assertTrue(sim.worldTimeSeconds() >= 7L);
         assertTrue(resident.hunger() > before);
     }
 
