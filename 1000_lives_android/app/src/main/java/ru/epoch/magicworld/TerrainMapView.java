@@ -334,7 +334,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
                     * (float)Math.sin(x * 0.16f + z * 0.11f)
                     * (float)Math.cos(z * 0.13f - x * 0.07f);
                 float stoneMix = Math.max(0f, Math.min(1f,
-                    0.22f + depth * 0.42f + strata * 0.30f));
+                    0.15f + depth * 0.20f + strata * 0.55f));
                 r = 0.43f * (1f - stoneMix) + 0.34f * stoneMix;
                 g = 0.31f * (1f - stoneMix) + 0.35f * stoneMix;
                 b = 0.22f * (1f - stoneMix) + 0.31f * stoneMix;
@@ -506,23 +506,23 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private void appendRiftOreForChunk(FloatBuilder out, float minX, float minZ,
                                        float maxX, float maxZ) {
         // Fixed seed means cluster positions line up across chunk boundaries.
-        Random deposits = new Random(MapGeography.SEED ^ 0x71f0a123);
+        Random layout = new Random(MapGeography.SEED ^ 0x71f0a123);
         float halfLength = MapGeography.riftHalfLength();
         float acrossLimit = MapGeography.riftFloorHalfWidth() * 0.62f;
         int clusterCount = 7;
 
         for (int cluster = 0; cluster < clusterCount; cluster++) {
-            float centerAlong = (deposits.nextFloat() * 1.56f - 0.78f) * halfLength;
-            float centerAcross = (deposits.nextFloat() * 2f - 1f) * acrossLimit;
-            float radiusAlong = (3.4f + deposits.nextFloat() * 3.4f)
+            float centerAlong = (layout.nextFloat() * 1.56f - 0.78f) * halfLength;
+            float centerAcross = (layout.nextFloat() * 2f - 1f) * acrossLimit;
+            float radiusAlong = (3.4f + layout.nextFloat() * 3.4f)
                 * MapGeography.WORLD_SCALE;
-            float radiusAcross = (2.1f + deposits.nextFloat() * 2.8f)
+            float radiusAcross = (2.1f + layout.nextFloat() * 2.8f)
                 * MapGeography.WORLD_SCALE;
-            int depositCount = 7 + deposits.nextInt(5);
+            int depositCount = 7 + layout.nextInt(5);
 
             for (int i = 0; i < depositCount; i++) {
-                float angle = deposits.nextFloat() * (float)(Math.PI * 2.0);
-                float radius = (float)Math.sqrt(deposits.nextFloat());
+                float angle = layout.nextFloat() * (float)(Math.PI * 2.0);
+                float radius = (float)Math.sqrt(layout.nextFloat());
                 float along = centerAlong + (float)Math.cos(angle) * radius * radiusAlong;
                 float across = centerAcross + (float)Math.sin(angle) * radius * radiusAcross;
                 float[] point = MapGeography.riftPointAt(along, across);
@@ -533,8 +533,10 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
                 if (depth < MapGeography.riftDepth() * 0.42f) continue;
 
                 float ground = renderedTerrainHeight(x, z);
+                Random appearance = new Random(MapGeography.SEED
+                    ^ (cluster * 0x45d9f3b) ^ (i * 0x119de1f3));
                 appendOreVein(out, x, ground, z,
-                    1.05f + deposits.nextFloat() * 0.76f, deposits);
+                    1.05f + appearance.nextFloat() * 0.76f, appearance);
             }
         }
     }
