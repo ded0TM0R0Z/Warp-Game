@@ -45,7 +45,7 @@ public final class ResidentDecisionEngine {
         if (c.dangerNearby) return new Decision(Goal.FLEE, 1000f);
 
         Decision best = new Decision(Goal.EXPLORE, 8f);
-        if (c.thirst >= 48f) best = prefer(best, Goal.DRINK,
+        if (c.thirst >= 48f && c.carriedWater > 0.1f) best = prefer(best, Goal.DRINK,
             28f + (c.thirst - 48f) * 2.2f + (c.carriedWater > 0f ? 16f : 0f));
         if (c.hunger >= 35f && c.carriedFood > 0.1f) best = prefer(best, Goal.EAT,
             24f + (c.hunger - 35f) * 1.8f);

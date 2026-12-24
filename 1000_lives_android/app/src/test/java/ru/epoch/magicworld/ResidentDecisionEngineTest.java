@@ -28,6 +28,13 @@ public class ResidentDecisionEngineTest {
         assertEquals(ResidentDecisionEngine.Goal.SEEK_WATER, d.goal);
     }
 
+    @Test public void residentDrinksOnlyWhenWaterIsAlreadyCarried() {
+        ResidentDecisionEngine.Decision d = ResidentDecisionEngine.choose(context(
+            30, 10f, 96f, 10f, 10f, 0f, 2f, false, true, false, false, false,
+            ResidentProfile.Profession.NONE));
+        assertEquals(ResidentDecisionEngine.Goal.DRINK, d.goal);
+    }
+
     @Test public void residentConsumesCarriedFoodBeforeSearching() {
         ResidentDecisionEngine.Decision d = ResidentDecisionEngine.choose(context(
             30, 90f, 10f, 15f, 15f, 3f, 0f, true, false, true, false, false,

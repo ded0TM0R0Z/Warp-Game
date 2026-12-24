@@ -69,7 +69,8 @@ public final class ResidentSimulationCore {
     /** Fixed-step accumulator makes behavior stable across variable render frame rates. */
     public void advance(float elapsedSeconds) {
         float elapsed = Math.max(0f, finite(elapsedSeconds));
-        accumulator += Math.min(elapsed, 60f);
+        accumulator = Math.min(FIXED_STEP_SECONDS * MAX_STEPS_PER_ADVANCE,
+            accumulator + Math.min(elapsed, 60f));
         int steps = 0;
         while (accumulator >= FIXED_STEP_SECONDS && steps < MAX_STEPS_PER_ADVANCE) {
             tick(FIXED_STEP_SECONDS);

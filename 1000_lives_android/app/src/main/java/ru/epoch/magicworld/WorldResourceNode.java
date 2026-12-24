@@ -39,7 +39,8 @@ public final class WorldResourceNode {
     }
 
     public float harvest(long residentId, float requested) {
-        if (reservedBy != residentId || requested <= 0f || isDepleted()) return 0f;
+        if (reservedBy != residentId || requested <= 0f || Float.isNaN(requested)
+            || Float.isInfinite(requested) || isDepleted()) return 0f;
         float taken = Math.min(amount, requested);
         amount -= taken;
         if (amount <= 0.001f) {
