@@ -408,7 +408,7 @@ public class RpgSystemsTest {
             +"\\"skill_points\\":0,\\"health\\":100,\\"mana\\":40,\\"strength\\":0,"
             +"\\"intelligence\\":0,\\"magic\\":0,\\"wisdom\\":0,\\"dexterity\\":0,"
             +"\\"endurance\\":0,\\"charisma\\":0},\\"inventory\\":[],"
-            +"\\"weapon_id\\":\\""+new String(new char[65]).replace('\\0','x')+"\\",\\"armor_id\\":null}";
+            +"\\"weapon_id\\":\\""+"x".repeat(65)+"\\",\\"armor_id\\":null}";
         WorldSaveData.fromJson(invalid);
     }
 }
