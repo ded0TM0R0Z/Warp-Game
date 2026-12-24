@@ -220,6 +220,29 @@ public class ResidentSimulationCoreTest {
         assertTrue("serious incompatibility should be written to world history", conflictRecorded);
     }
 
+    @Test public void childStaysWithTheSurvivingParent() {
+        ResidentSimulationCore sim = new ResidentSimulationCore();
+        ResidentProfile mother = new ResidentProfile(1L, ResidentProfile.Sex.FEMALE,
+            30f * 365.25f, ResidentProfile.Profession.NONE, 0f, 0f, 1L);
+        ResidentProfile father = new ResidentProfile(2L, ResidentProfile.Sex.MALE,
+            31f * 365.25f, ResidentProfile.Profession.NONE, 1f, 0f, 2L);
+        ResidentProfile child = new ResidentProfile(3L, ResidentProfile.Sex.FEMALE,
+            5f * 365.25f, ResidentProfile.Profession.NONE, 40f, 0f, 3L, 1L, 2L);
+        sim.addResident(mother);
+        sim.addResident(father);
+        sim.addResident(child);
+        mother.die();
+
+        float before = (float)Math.sqrt(
+            (child.x() - father.x()) * (child.x() - father.x())
+                + (child.z() - father.z()) * (child.z() - father.z()));
+        sim.advance(0.25f);
+        float after = (float)Math.sqrt(
+            (child.x() - father.x()) * (child.x() - father.x())
+                + (child.z() - father.z()) * (child.z() - father.z()));
+        assertTrue("child should follow the surviving parent", after < before);
+    }
+
     @Test public void residentsPrioritizeFleeingFromNearbyDanger() {
         ResidentSimulationCore sim = new ResidentSimulationCore();
         ResidentProfile resident = new ResidentProfile(1L, ResidentProfile.Sex.MALE,
