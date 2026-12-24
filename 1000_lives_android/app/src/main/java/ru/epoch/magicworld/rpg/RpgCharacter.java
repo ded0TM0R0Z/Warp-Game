@@ -1,0 +1,89 @@
+package ru.epoch.magicworld.rpg;
+
+/** Persistent RPG progression and the seven attributes shown in the resident profile. */
+public final class RpgCharacter {
+    public static final int MAX_LEVEL = 100;
+    private int level, experience, strength, intelligence, magic, wisdom, dexterity, endurance, charisma;
+    private int unspentAttributePoints;
+    private int currentHealth, currentMana;
+
+    public RpgCharacter() {
+        level = 1; currentHealth = maxHealth(); currentMana = maxMana();
+    }
+
+    public int getLevel() { return level; }
+    public int getExperience() { return experience; }
+    public int getExperienceToNextLevel() { return level >= MAX_LEVEL ? 0 : experienceRequired(level); }
+    public int getUnspentAttributePoints() { return unspentAttributePoints; }
+    public int getStrength() { return strength; }
+    public int getIntelligence() { return intelligence; }
+    public int getMagic() { return magic; }
+    public int getWisdom() { return wisdom; }
+    public int getDexterity() { return dexterity; }
+    public int getEndurance() { return endurance; }
+    public int getCharisma() { return charisma; }
+    public int getCurrentHealth() { return currentHealth; }
+    public int getCurrentMana() { return currentMana; }
+    public int maxHealth() { return 100 + endurance * 12 + strength * 2; }
+    public int maxMana() { return 40 + magic * 10 + wisdom * 4 + intelligence * 2; }
+    public int physicalDamage() { return 5 + strength * 2 + dexterity / 3; }
+    public int spellPower() { return 4 + magic * 2 + intelligence + wisdom / 2; }
+    public int armor() { return endurance / 2 + strength / 4; }
+    public int criticalChancePercent() { return Math.min(50, 5 + dexterity / 2); }
+    public int evasionPercent() { return Math.min(35, dexterity / 3); }
+
+    public int addExperience(int amount) {
+        if (amount <= 0 || level >= MAX_LEVEL) return 0;
+        experience = Math.min(Integer.MAX_VALUE - amount, experience) + amount;
+        int gained = 0;
+        while (level < MAX_LEVEL && experience >= experienceRequired(level)) {
+            experience -= experienceRequired(level);
+            level++;
+            unspentAttributePoints += 3;
+            currentHealth = maxHealth();
+            currentMana = maxMana();
+            gained++;
+        }
+        if (level == MAX_LEVEL) experience = 0;
+        return gained;
+    }
+
+    public static int experienceRequired(int currentLevel) {
+        int safeLevel = Math.max(1, Math.min(MAX_LEVEL, currentLevel));
+        return 50 + safeLevel * 35 + safeLevel * safeLevel * 8;
+    }
+
+    public boolean spendAttributePoint(String attribute) {
+        if (unspentAttributePoints <= 0 || attribute == null) return false;
+        switch (attribute) {
+            case "strength": strength++; break;
+            case "intelligence": intelligence++; break;
+            case "magic": magic++; break;
+            case "wisdom": wisdom++; break;
+            case "dexterity": dexterity++; break;
+            case "endurance": endurance++; break;
+            case "charisma": charisma++; break;
+            default: return false;
+        }
+        unspentAttributePoints--;
+        if ("endurance".equals(attribute)) currentHealth = Math.min(maxHealth(), currentHealth + 12);
+        if ("magic".equals(attribute) || "wisdom".equals(attribute) || "intelligence".equals(attribute))
+            currentMana = Math.min(maxMana(), currentMana + ("magic".equals(attribute) ? 10 : "wisdom".equals(attribute) ? 4 : 2));
+        return true;
+    }
+
+    public void restore(int health, int mana) {
+        currentHealth = clamp(health, 0, maxHealth());
+        currentMana = clamp(mana, 0, maxMana());
+    }
+    public void damage(int amount) { currentHealth = Math.max(0, currentHealth - Math.max(0, amount)); }
+    public void heal(int amount) { currentHealth = Math.min(maxHealth(), currentHealth + Math.max(0, amount)); }
+    public boolean spendMana(int amount) {
+        if (amount < 0 || currentMana < amount) return false;
+        currentMana -= amount; return true;
+    }
+    public void restoreMana(int amount) { currentMana = Math.min(maxMana(), currentMana + Math.max(0, amount)); }
+    public boolean isAlive() { return currentHealth > 0; }
+
+    private static int clamp(int value, int min, int max) { return Math.max(min, Math.min(max, value)); }
+}
