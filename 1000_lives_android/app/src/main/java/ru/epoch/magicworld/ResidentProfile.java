@@ -14,6 +14,7 @@ public final class ResidentProfile {
     private float x, z, food, water, wood, ore;
     private long partnerId = -1L;
     private boolean alive = true;
+    private boolean deathRecorded;
 
     public ResidentProfile(long id, Sex sex, float ageDays, Profession profession,
                            float x, float z, long personalitySeed) {
@@ -63,6 +64,11 @@ public final class ResidentProfile {
     public float courage() { return courage; }
     public long partnerId() { return partnerId; }
     public boolean isAlive() { return alive; }
+    boolean markDeathRecorded() {
+        if (deathRecorded) return false;
+        deathRecorded = true;
+        return true;
+    }
     public boolean isAdult() { return ageDays >= 18f * 365.25f; }
     public boolean isChild() { return ageDays < 14f * 365.25f; }
 
