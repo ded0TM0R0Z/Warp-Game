@@ -12,8 +12,8 @@ import java.util.LinkedHashMap;
  * Rendering, terrain queries and Android lifecycle are deliberately kept outside this class.
  */
 public final class ResidentSimulationCore {
-    private static final float FIXED_STEP_SECONDS = 0.25f;
-    private static final int MAX_STEPS_PER_ADVANCE = 32;
+    private static final float FIXED_STEP_SECONDS = 1f / 30f;
+    private static final int MAX_STEPS_PER_ADVANCE = 8;
     private static final float GRID_CELL_SIZE = 12f;
     private static final int MAX_POPULATION = 5000;
     private static final int MAX_RESOURCE_NODES = 4096;
@@ -27,6 +27,7 @@ public final class ResidentSimulationCore {
     private final Map<Long, ResidentDecisionEngine.Goal> goals = new HashMap<>();
     private final Map<Long, Long> targets = new HashMap<>();
     private final Map<Long, Float> decisionTimers = new HashMap<>();
+    private final Map<Long, float[]> explorationTargets = new HashMap<>();
     private final Map<Long, Float> relationships = new LinkedHashMap<Long, Float>(256, 0.75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<Long, Float> eldest) {
             return size() > 8192;
@@ -153,6 +154,7 @@ public final class ResidentSimulationCore {
                 releaseTarget(resident.id());
                 goals.remove(resident.id());
                 decisionTimers.remove(resident.id());
+                explorationTargets.remove(resident.id());
                 perceivedDanger.remove(resident.id());
                 pregnancyTimers.remove(resident.id());
                 pregnancyFatherIds.remove(resident.id());
@@ -175,6 +177,7 @@ public final class ResidentSimulationCore {
                 releaseTarget(resident.id());
                 goals.remove(resident.id());
                 decisionTimers.remove(resident.id());
+                explorationTargets.remove(resident.id());
                 perceivedDanger.remove(resident.id());
                 pregnancyTimers.remove(resident.id());
                 pregnancyFatherIds.remove(resident.id());
@@ -327,6 +330,7 @@ public final class ResidentSimulationCore {
             current == null ? ResidentDecisionEngine.Goal.EXPLORE : current, scoreCurrent(resident, current));
         if (ResidentDecisionEngine.shouldSwitch(previous, candidate, 7f) || current == null) {
             releaseTarget(resident.id());
+            explorationTargets.remove(resident.id());
             goals.put(resident.id(), candidate.goal);
         }
         if (goals.get(resident.id()) == ResidentDecisionEngine.Goal.SEEK_FOOD
@@ -468,9 +472,34 @@ public final class ResidentSimulationCore {
                 break;
             case EXPLORE:
             default:
+                explore(resident, delta, activityScale);
                 resident.changeNeeds(0f, 0f, 0.012f * delta, 0f);
                 break;
         }
+    }
+
+    /**
+     * Low-pressure roaming gives residents a persistent local destination instead of leaving
+     * EXPLORE as a stationary placeholder. Targets are stable until reached, preventing
+     * per-tick random direction changes and the resulting twitching.
+     */
+    private void explore(ResidentProfile resident, float delta, float scale) {
+        float[] target = explorationTargets.get(resident.id());
+        if (target == null || distance(resident.x(), resident.z(), target[0], target[1]) < 1.6f) {
+            long seed = mix64(resident.id() * 0x9e3779b97f4a7c15L
+                ^ Double.doubleToLongBits(worldTimeExactSeconds));
+            float angle = (float)((seed >>> 11) * 0x1.0p-53 * Math.PI * 2.0);
+            float radius = 7f + (float)((mix64(seed) >>> 11) * 0x1.0p-53) * 11f;
+            float halfWidth = Math.max(12f, MapGeography.MAP_WIDTH * 0.5f - 10f);
+            float halfDepth = Math.max(12f, MapGeography.MAP_DEPTH * 0.5f - 10f);
+            float targetX = clamp(resident.x() + (float)Math.cos(angle) * radius,
+                -halfWidth, halfWidth);
+            float targetZ = clamp(resident.z() + (float)Math.sin(angle) * radius,
+                -halfDepth, halfDepth);
+            target = new float[] { targetX, targetZ };
+            explorationTargets.put(resident.id(), target);
+        }
+        moveToward(resident, target[0], target[1], delta, scale);
     }
 
     private void gatherOrWork(ResidentProfile resident, float delta, float scale,
@@ -720,6 +749,9 @@ public final class ResidentSimulationCore {
     private static float distance(float ax, float az, float bx, float bz) {
         float dx = ax - bx, dz = az - bz;
         return (float)Math.sqrt(dx * dx + dz * dz);
+    }
+    private static float clamp(float value, float minimum, float maximum) {
+        return Math.max(minimum, Math.min(maximum, value));
     }
     private static float finite(float value) {
         return Float.isNaN(value) || Float.isInfinite(value) ? 0f : value;
