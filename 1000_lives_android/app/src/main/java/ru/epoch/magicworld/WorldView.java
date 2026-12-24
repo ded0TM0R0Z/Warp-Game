@@ -87,9 +87,9 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private long lastFrameNs = 0L;
     private long lastNotifyNs = 0L;
     private String eventText = "Сто жителей начинают жизнь в нетронутом мире.";
-    private final float[][] treeData = new float[240][3];
-    private final float[][] rockData = new float[105][3];
-    private final float[][] hillData = new float[22][3];
+    private final float[][] treeData = new float[150][3];
+    private final float[][] rockData = new float[75][3];
+    private final float[][] hillData = new float[18][3];
 
     public WorldView(Context context) {
         super(context);
@@ -284,9 +284,8 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             dayProgress -= 7f;
             day++;
             if (day % 30 == 0) {
-                int change = random.nextInt(11) - 5;
-                if (change < 0 && population < 100) change = 1;
-                population = Math.max(1, population + change);
+                // Until births and deaths are simulated, keep the count tied to real agents.
+                population = agents.size();
                 String[] events = {
                     "Весенние дожди наполнили ручьи и пробудили новые травы.",
                     "В скалах обнаружены светящиеся кристаллы неизвестного происхождения.",
