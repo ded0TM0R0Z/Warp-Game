@@ -1610,9 +1610,18 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             float z = t[1];
             float s = t[2];
             float base = terrainHeight(x, z);
+            float health = Math.max(0f, Math.min(1f, t[4] / Math.max(1f, t[3])));
+            if (health < 0.08f) {
+                draw(cylinder, 0xff62482f, x, base + 0.18f*s, z,
+                    0.22f*s, 0.36f*s, 0.22f*s, 0f);
+                continue;
+            }
+            float canopy = 0.62f + health * 0.38f;
             draw(cylinder, 0xff60462f, x, base, z, 0.15f*s, 1.0f*s, 0.15f*s, 0f);
-            draw(cone, 0xff244f38, x, base + 0.55f*s, z, 1.05f*s, 2.2f*s, 1.05f*s, 0f);
-            draw(cone, 0xff34704a, x, base + 1.20f*s, z, 0.78f*s, 1.65f*s, 0.78f*s, 0f);
+            draw(cone, 0xff244f38, x, base + 0.55f*s, z,
+                1.05f*s*canopy, 2.2f*s*canopy, 1.05f*s*canopy, 0f);
+            draw(cone, 0xff34704a, x, base + 1.20f*s, z,
+                0.78f*s*canopy, 1.65f*s*canopy, 0.78f*s*canopy, 0f);
         }
 
         // Stones and small rocky outcrops.
@@ -1653,7 +1662,32 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 0.36f, 0.58f, 0.32f, node.z * 7f);
         }
 
-        for (Agent a : agents) if (nearCamera(a.x, a.z)) drawAgent(a);
+        for (Agent a : agents) {
+            if (!nearCamera(a.x, a.z)) continue;
+            drawAgent(a);
+            if ("Рубит дерево".equals(a.state) && a.targetTree >= 0 &&
+                a.targetTree < treeData.length) {
+                float pulse = Math.abs((float)Math.sin(a.animation * 2.4f));
+                float x = treeData[a.targetTree][0] - 0.18f + pulse * 0.24f;
+                float z = treeData[a.targetTree][1] + 0.16f;
+                float y = terrainHeight(x, z) + 0.55f + pulse * 0.18f;
+                draw(sphere, 0xffc28b4d, x, y, z, 0.07f, 0.045f, 0.07f, a.animation * 34f);
+                draw(sphere, 0xffa66d3f, x + 0.18f, y + 0.12f, z - 0.12f,
+                    0.055f, 0.035f, 0.055f, -a.animation * 27f);
+            } else if ("Добывает руду".equals(a.state) && a.targetNode >= 0 &&
+                a.targetNode < oreNodes.length && oreNodes[a.targetNode] != null) {
+                float pulse = Math.abs((float)Math.sin(a.animation * 2.1f));
+                ResourceNode node = oreNodes[a.targetNode];
+                draw(sphere, 0xffaeb9bd, node.x + pulse * 0.32f, terrainHeight(node.x,node.z) + 0.45f,
+                    node.z + 0.18f, 0.065f, 0.055f, 0.065f, a.animation * 43f);
+            } else if ("Собирает".equals(a.state) && a.targetNode >= 0 &&
+                a.targetNode < foodNodes.length && foodNodes[a.targetNode] != null) {
+                ResourceNode node = foodNodes[a.targetNode];
+                float pulse = Math.abs((float)Math.sin(a.animation * 2.7f));
+                draw(sphere, 0xffb64458, node.x + 0.26f, terrainHeight(node.x,node.z) + 0.55f + pulse*0.12f,
+                    node.z - 0.12f, 0.065f, 0.065f, 0.065f, a.animation * 26f);
+            }
+        }
     }
 
     private void drawAgent(Agent a) {
@@ -1685,10 +1719,17 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             leftHandY = 0.50f * h;
             leftHandZ = 0.06f * h;
         } else if ("Добывает руду".equals(a.state)) {
-            rightHandY = 1.14f * h + Math.max(0f, (float)Math.sin(phase * 2f)) * 0.12f * h;
-            rightHandZ = -0.08f * h;
-            leftHandY = 0.76f * h;
+            float strike = Math.max(0f, (float)Math.sin(phase * 2.25f));
+            rightHandY = 0.78f * h + strike * 0.48f * h;
+            rightHandZ = -0.22f * h;
+            leftHandY = 0.62f * h;
             leftHandZ = -0.08f * h;
+        } else if ("Рубит дерево".equals(a.state)) {
+            float strike = Math.max(0f, (float)Math.sin(phase * 2.6f));
+            rightHandY = 0.74f * h + strike * 0.62f * h;
+            rightHandZ = -0.26f * h;
+            leftHandY = 0.66f * h;
+            leftHandZ = -0.12f * h;
         } else if ("Общается".equals(a.state)) {
             rightHandY = 0.90f * h + Math.max(0f, (float)Math.sin(phase * 1.8f)) * 0.12f * h;
             leftHandY = 0.82f * h;
@@ -1753,6 +1794,21 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
             Math.max(0.09f*h, Math.abs(shoulderY-rY)*0.48f), 0.085f*w, yaw);
         draw(sphere, a.skin, lHandX, lY, lHandZ, 0.09f*w, 0.075f*h, 0.09f*w, yaw);
         draw(sphere, a.skin, rHandX, rY, rHandZ, 0.09f*w, 0.075f*h, 0.09f*w, yaw);
+
+        if ("Рубит дерево".equals(a.state)) {
+            draw(cylinder, 0xff76502f, rHandX, rY + 0.16f*h, rHandZ,
+                0.035f*w, 0.27f*h, 0.035f*w, yaw + 24f);
+            draw(cube, 0xffa7aeb0, rHandX + forwardX*0.11f, rY + 0.29f*h,
+                rHandZ + forwardZ*0.11f, 0.24f*w, 0.045f*h, 0.07f*w, yaw + 28f);
+        } else if ("Добывает руду".equals(a.state)) {
+            draw(cylinder, 0xff76502f, rHandX, rY + 0.14f*h, rHandZ,
+                0.03f*w, 0.24f*h, 0.03f*w, yaw + 18f);
+            draw(cube, 0xffaeb8bc, rHandX + rightX*0.10f, rY + 0.27f*h,
+                rHandZ + rightZ*0.10f, 0.24f*w, 0.04f*h, 0.055f*w, yaw + 18f);
+        } else if ("Собирает".equals(a.state)) {
+            draw(sphere, 0xff8a6040, rHandX, rY + 0.06f*h, rHandZ,
+                0.11f*w, 0.07f*h, 0.10f*w, yaw);
+        }
 
         draw(sphere, a.skin, a.x, base + 1.10f*h + bob, a.z,
             0.17f*h, 0.18f*h, 0.16f*h, yaw);
