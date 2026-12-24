@@ -9,9 +9,7 @@ public final class AttributeTrainingZones {
     public enum Attribute { STRENGTH, ENDURANCE, WISDOM }
 
     public static final long TRAINING_INTERVAL_MS = 10_000L;
-    public static final long REST_INTERVAL_MS = 60_000L;
     public static final int BASE_TRAINING_XP = 4;
-    public static final int MAX_XP_PER_VISIT = 240;
 
     public static final class Zone {
         public final String id;
