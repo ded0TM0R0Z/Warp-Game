@@ -53,6 +53,26 @@ public class WorldSaveRepositoryTest {
         assertTrue(result.warning.contains("не удалось"));
     }
 
+    @Test public void failedLegacyCleanupDoesNotDeleteCurrentSave() {
+        final Map<String, String> values = new HashMap<>();
+        values.put("1000_lives_world_v2", "current-save");
+        values.put("1000_lives_world_v1", "legacy-save");
+        WorldSaveRepository.Storage storage = new WorldSaveRepository.Storage() {
+            @Override public String read(String key) { return values.get(key); }
+            @Override public void writeAtomically(String key, String value) { values.put(key, value); }
+            @Override public void delete(String key) throws Exception {
+                if ("1000_lives_world_v1".equals(key)) throw new Exception("legacy delete failed");
+                values.remove(key);
+            }
+        };
+        try {
+            new WorldSaveRepository(storage).delete();
+            fail("Expected legacy cleanup failure");
+        } catch (Exception expected) {
+            assertEquals("current-save", values.get("1000_lives_world_v2"));
+        }
+    }
+
     private WorldSaveRepository.Storage memoryStorage(final Map<String, String> values) {
         return new WorldSaveRepository.Storage() {
             @Override public String read(String key) { return values.get(key); }
