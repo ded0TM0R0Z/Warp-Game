@@ -31,8 +31,9 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         0xff392b25, 0xff60442f, 0xffc1a06c,
         0xff282522, 0xff754b32, 0xffd4d0e8
     };
-    private static final float MAP_HALF_X = 58f;
-    private static final float MAP_HALF_Z = 44f;
+    private static final float MAP_HALF_X = 112f;
+    private static final float MAP_HALF_Z = 84f;
+    private static final float MAX_POPULATION = 1000f;
     private static final String[] RACES = {
         "Люди", "Эльфы", "Дворфы", "Орки", "Зверолюды", "Духи"
     };
@@ -81,15 +82,18 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     private float cameraDistance = 98f;
     private float downX, downY, lastX, lastY;
     private float pinchDistance = 0f;
-    private float pinchMidX = 0f;
-    private float pinchMidY = 0f;
+    private float twoFingerAngle = 0f;
     private boolean touchMoved = false;
     private long lastFrameNs = 0L;
     private long lastNotifyNs = 0L;
     private String eventText = "Сто жителей начинают жизнь в нетронутом мире.";
-    private final float[][] treeData = new float[150][3];
-    private final float[][] rockData = new float[75][3];
-    private final float[][] hillData = new float[18][3];
+    private int nextAgentId = 100;
+    private final float[][] treeData = new float[310][3];
+    private final float[][] rockData = new float[210][3];
+    private final float[][] hillData = new float[34][3];
+    private final float[][] groundPatchData = new float[150][4];
+    private final ResourceNode[] foodNodes = new ResourceNode[115];
+    private final ResourceNode[] oreNodes = new ResourceNode[52];
 
     public WorldView(Context context) {
         super(context);
@@ -101,6 +105,7 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         loadWorld();
         createAgents();
         createEnvironment();
+        createResources();
     }
 
     public void setListener(Listener value) {
@@ -122,20 +127,48 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     }
 
     public void saveWorld() {
-        prefs.edit()
-            .putInt("worldVersion", 3)
-            .putLong("day", day)
-            .putInt("population", population)
-            .apply();
+        StringBuilder agentData = new StringBuilder();
+        for (Agent a : agents) {
+            if (agentData.length() > 0) agentData.append('|');
+            int jobIndex = 0;
+            for (int j = 0; j < JOBS.length; j++) if (JOBS[j].equals(a.job)) jobIndex = j;
+            agentData.append(a.id).append(',').append(a.x).append(',').append(a.z).append(',')
+                .append(a.race).append(',').append(a.age).append(',').append(jobIndex).append(',')
+                .append(a.skin).append(',').append(a.hair).append(',').append(a.stature).append(',')
+                .append(a.build).append(',').append(a.female ? 1 : 0).append(',')
+                .append(a.hunger).append(',').append(a.thirst).append(',').append(a.fatigue).append(',')
+                .append(a.health).append(',').append(a.food).append(',').append(a.ore);
+        }
+        StringBuilder foodData = new StringBuilder();
+        for (ResourceNode node : foodNodes) if (node != null) {
+            if (foodData.length() > 0) foodData.append(',');
+            foodData.append(node.amount);
+        }
+        StringBuilder oreData = new StringBuilder();
+        for (ResourceNode node : oreNodes) if (node != null) {
+            if (oreData.length() > 0) oreData.append(',');
+            oreData.append(node.amount);
+        }
+        prefs.edit().putInt("worldVersion", 4).putLong("day", day)
+            .putInt("population", agents.size()).putInt("nextAgentId", nextAgentId)
+            .putString("agents", agentData.toString()).putString("foodNodes", foodData.toString())
+            .putString("oreNodes", oreData.toString())
+            .putFloat("cameraX", cameraX).putFloat("cameraZ", cameraZ)
+            .putFloat("cameraYaw", cameraYaw).putFloat("cameraDistance", cameraDistance).apply();
     }
 
     private void loadWorld() {
         int savedVersion = prefs.getInt("worldVersion", 0);
-        if (savedVersion < 3) {
+        nextAgentId = Math.max(100, prefs.getInt("nextAgentId", 100));
+        cameraX = prefs.getFloat("cameraX", 0f);
+        cameraZ = prefs.getFloat("cameraZ", 0f);
+        cameraYaw = prefs.getFloat("cameraYaw", 0f);
+        cameraDistance = Math.max(24f, Math.min(210f, prefs.getFloat("cameraDistance", 145f)));
+        if (savedVersion < 4) {
             day = 1L;
             population = 100;
             prefs.edit()
-                .putInt("worldVersion", 3)
+                .putInt("worldVersion", 4)
                 .putLong("day", day)
                 .putInt("population", population)
                 .apply();
@@ -147,16 +180,45 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
 
     private void createAgents() {
         agents.clear();
+        String saved = prefs.getString("agents", "");
+        if (!saved.isEmpty()) {
+            try {
+                for (String row : saved.split("\\|")) {
+                    String[] v = row.split(",");
+                    if (v.length < 17) continue;
+                    int id = Integer.parseInt(v[0]);
+                    int race = Math.max(0, Math.min(RACES.length - 1, Integer.parseInt(v[3])));
+                    int age = Math.max(0, Integer.parseInt(v[4]));
+                    int jobIndex = Math.max(0, Math.min(JOBS.length - 1, Integer.parseInt(v[5])));
+                    Agent a = new Agent(id, Float.parseFloat(v[1]), Float.parseFloat(v[2]), race, age,
+                        JOBS[jobIndex], Integer.parseInt(v[6]), Integer.parseInt(v[7]),
+                        Float.parseFloat(v[8]), Float.parseFloat(v[9]));
+                    a.female = "1".equals(v[10]);
+                    a.hunger = Float.parseFloat(v[11]);
+                    a.thirst = Float.parseFloat(v[12]);
+                    a.fatigue = Float.parseFloat(v[13]);
+                    a.health = Float.parseFloat(v[14]);
+                    a.food = Float.parseFloat(v[15]);
+                    a.ore = Float.parseFloat(v[16]);
+                    chooseTarget(a);
+                    agents.add(a);
+                    nextAgentId = Math.max(nextAgentId, id + 1);
+                }
+            } catch (RuntimeException invalidSave) {
+                agents.clear();
+            }
+        }
+        if (!agents.isEmpty()) { population = agents.size(); return; }
+
         Random spawnRandom = new Random(71231L);
         for (int i = 0; i < 100; i++) {
-            float x;
-            float z;
+            float x, z;
             int attempts = 0;
             do {
-                x = (spawnRandom.nextFloat() * 2f - 1f) * (MAP_HALF_X - 7f);
-                z = (spawnRandom.nextFloat() * 2f - 1f) * (MAP_HALF_Z - 7f);
+                x = (spawnRandom.nextFloat() * 2f - 1f) * (MAP_HALF_X - 12f);
+                z = (spawnRandom.nextFloat() * 2f - 1f) * (MAP_HALF_Z - 12f);
                 attempts++;
-            } while (Math.abs(z - riverCenterZ(x)) < 5f && attempts < 50);
+            } while (Math.abs(z - riverCenterZ(x)) < 6f && attempts < 50);
             int race = spawnRandom.nextInt(RACES.length);
             int age = 16 + spawnRandom.nextInt(50);
             String job = JOBS[spawnRandom.nextInt(JOBS.length)];
@@ -164,9 +226,15 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                 SKIN_COLORS[race], HAIR_COLORS[spawnRandom.nextInt(HAIR_COLORS.length)],
                 0.88f + spawnRandom.nextFloat() * 0.24f,
                 0.85f + spawnRandom.nextFloat() * 0.35f);
+            agent.female = spawnRandom.nextBoolean();
+            agent.hunger = 12f + spawnRandom.nextFloat() * 24f;
+            agent.thirst = 10f + spawnRandom.nextFloat() * 25f;
+            agent.fatigue = 5f + spawnRandom.nextFloat() * 22f;
             chooseTarget(agent);
             agents.add(agent);
         }
+        nextAgentId = 100;
+        population = agents.size();
     }
 
     private void createEnvironment() {
