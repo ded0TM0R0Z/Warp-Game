@@ -58,6 +58,7 @@ final class WildlifeSimulation {
     float predatorX(int index) { return predators.x(index); }
     float predatorZ(int index) { return predators.z(index); }
     float predatorRadius(int index) { return predators.radius(index); }
+    float predatorHeading(int index) { return predators.heading(index); }
     long predatorId(int index) { return predators.id(index); }
     int predatorPackId(int index) { return predators.packId(index); }
     float predatorHunger(int index) { return predators.hunger(index); }
