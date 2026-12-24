@@ -93,4 +93,18 @@ public class ResidentAITest {
         assertTrue(!ResidentAI.shouldReplan(4f, false));
     }
 
+    @Test
+    public void steeringChoosesDetourWhenDirectPathIsBlocked() {
+        float direct = ResidentAI.steeringScore(1f, 0f, -2.2f);
+        float detour = ResidentAI.steeringScore(0.7f, 0.35f, -0.5f);
+        assertTrue(detour > direct);
+    }
+
+    @Test
+    public void steeringKeepsDirectPathWhenItIsClear() {
+        float direct = ResidentAI.steeringScore(1f, 0f, 4f);
+        float detour = ResidentAI.steeringScore(0.7f, 0.35f, 4f);
+        assertTrue(direct > detour);
+    }
+
 }
