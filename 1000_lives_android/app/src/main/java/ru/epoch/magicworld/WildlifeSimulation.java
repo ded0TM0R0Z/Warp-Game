@@ -244,7 +244,15 @@ final class WildlifeSimulation {
             if (!animals[i].alive) continue;
             float dx = x - animals[i].x;
             float dz = z - animals[i].z;
-            if (dx * dx + dz * dz < minimumSquared) return true;
+            float nextDistanceSquared = dx * dx + dz * dz;
+            if (nextDistanceSquared < minimumSquared) {
+                float currentX = moving.x - animals[i].x;
+                float currentZ = moving.z - animals[i].z;
+                float currentDistanceSquared = currentX * currentX + currentZ * currentZ;
+                // Permit a small step that increases separation when two agents already
+                // overlap; otherwise a hard collision check can trap them forever.
+                if (nextDistanceSquared <= currentDistanceSquared + 0.0001f) return true;
+            }
         }
         return false;
     }
@@ -445,15 +453,22 @@ final class WildlifeSimulation {
         }
 
         float steerX = targetDx / targetDistance
-            + cohesionX + alignmentX + separationX * 0.82f;
+            + cohesionX + alignmentX + separationX * 1.5f;
         float steerZ = targetDz / targetDistance
-            + cohesionZ + alignmentZ + separationZ * 0.82f;
+            + cohesionZ + alignmentZ + separationZ * 1.5f;
         float steerLength = (float)Math.sqrt(steerX * steerX + steerZ * steerZ);
         // Flocking forces can mathematically cancel the goal vector. Dividing a near-zero
         // vector by an arbitrary epsilon produces microscopic steps and apparent freezing.
         if (steerLength < 0.12f) {
-            steerX = targetDx / targetDistance;
-            steerZ = targetDz / targetDistance;
+            float separationLength = (float)Math.sqrt(
+                separationX * separationX + separationZ * separationZ);
+            if (separationLength > 0.2f) {
+                steerX = separationX / separationLength;
+                steerZ = separationZ / separationLength;
+            } else {
+                steerX = targetDx / targetDistance;
+                steerZ = targetDz / targetDistance;
+            }
             steerLength = 1f;
         } else {
             steerX /= steerLength;
