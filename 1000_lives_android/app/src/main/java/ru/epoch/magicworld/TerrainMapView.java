@@ -62,12 +62,14 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private long animalPreviousRenderMs = Long.MIN_VALUE;
     private final float[] animalModel = new float[16];
     private final float[] animalMvp = new float[16];
+    private final float[] animalNormalRotation = new float[16];
 
     private int program;
     private int positionAttribute;
     private int normalAttribute;
     private int colorAttribute;
     private int matrixUniform;
+    private int normalRotationUniform;
     private int lightUniform;
     private int ambientUniform;
     private int sunIntensityUniform;
@@ -165,6 +167,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         normalAttribute = GLES20.glGetAttribLocation(program, "aNormal");
         colorAttribute = GLES20.glGetAttribLocation(program, "aColor");
         matrixUniform = GLES20.glGetUniformLocation(program, "uMvp");
+        normalRotationUniform = GLES20.glGetUniformLocation(program, "uNormalRotation");
         lightUniform = GLES20.glGetUniformLocation(program, "uLightDirection");
         ambientUniform = GLES20.glGetUniformLocation(program, "uAmbientLight");
         sunIntensityUniform = GLES20.glGetUniformLocation(program, "uSunIntensity");
@@ -201,6 +204,8 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
         GLES20.glUseProgram(program);
         GLES20.glUniformMatrix4fv(matrixUniform, 1, false, viewProjection, 0);
+        Matrix.setIdentityM(animalNormalRotation, 0);
+        GLES20.glUniformMatrix4fv(normalRotationUniform, 1, false, animalNormalRotation, 0);
         GLES20.glUniform3f(lightUniform,
             sunDirection[0], sunDirection[1], sunDirection[2]);
         GLES20.glUniform1f(ambientUniform, lightLevels[0]);
@@ -1207,9 +1212,12 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             float bob = walking
                 ? 0.022f * (float)Math.sin(realtimeNowMs * 0.012f + animalAnimationPhase[i])
                 : 0.006f * (float)Math.sin(realtimeNowMs * 0.003f + animalAnimationPhase[i]);
+            float rotationDegrees = (float)-Math.toDegrees(animalYaw[i]);
             Matrix.setIdentityM(animalModel, 0);
             Matrix.translateM(animalModel, 0, x, ground + bob, z);
-            Matrix.rotateM(animalModel, 0, (float)-Math.toDegrees(animalYaw[i]), 0f, 1f, 0f);
+            Matrix.rotateM(animalModel, 0, rotationDegrees, 0f, 1f, 0f);
+            Matrix.setRotateM(animalNormalRotation, 0, rotationDegrees, 0f, 1f, 0f);
+            GLES20.glUniformMatrix4fv(normalRotationUniform, 1, false, animalNormalRotation, 0);
             Matrix.scaleM(animalModel, 0, radius, radius, radius);
             Matrix.multiplyMM(animalMvp, 0, viewProjection, 0, animalModel, 0);
             GLES20.glUniformMatrix4fv(matrixUniform, 1, false, animalMvp, 0);
@@ -1221,6 +1229,9 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             GLES20.glUniform4f(tintUniform, tint[0], tint[1], tint[2], tint[3]);
             drawMesh(model);
         }
+        GLES20.glUniformMatrix4fv(normalRotationUniform, 1, false, viewProjection, 0);
+        Matrix.setIdentityM(animalNormalRotation, 0);
+        GLES20.glUniformMatrix4fv(normalRotationUniform, 1, false, animalNormalRotation, 0);
         GLES20.glUniform4f(tintUniform, 1f, 1f, 1f, 1f);
     }
 
@@ -1405,6 +1416,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             "attribute vec3 aNormal;\n" +
             "attribute vec4 aColor;\n" +
             "uniform mat4 uMvp;\n" +
+            "uniform mat4 uNormalRotation;\n" +
             "uniform vec3 uLightDirection;\n" +
             "uniform float uAmbientLight;\n" +
             "uniform float uSunIntensity;\n" +
@@ -1413,7 +1425,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             "varying float vLight;\n" +
             "varying vec3 vWorldPosition;\n" +
             "void main(){ gl_Position=uMvp*vec4(aPosition,1.0); " +
-            "vec3 n=normalize(aNormal); float d=max(dot(n,normalize(uLightDirection)),0.0); " +
+            "vec3 n=normalize((uNormalRotation*vec4(aNormal,0.0)).xyz); float d=max(dot(n,normalize(uLightDirection)),0.0); " +
             "vLight=uAmbientLight+uSunIntensity*d; vColor=aColor*uTintColor; vWorldPosition=aPosition; }";
         String fragment =
             "precision mediump float;\n" +
