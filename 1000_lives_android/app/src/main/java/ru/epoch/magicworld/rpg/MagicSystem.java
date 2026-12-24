@@ -45,7 +45,10 @@ public final class MagicSystem {
         ranks.put(skill,rank+1);
         return true;
     }
-    public long getRemainingCooldown(Skill skill,long nowMs){\n        if(nowMs<0)return 0;\n        return Math.max(0,(readyAt.containsKey(skill)?readyAt.get(skill):0L)-nowMs);\n    }
+    public long getRemainingCooldown(Skill skill,long nowMs){
+        if(nowMs<0)return 0;
+        return Math.max(0,(readyAt.containsKey(skill)?readyAt.get(skill):0L)-nowMs);
+    }
     public CastResult cast(Skill skill,RpgCharacter caster,int targetsHit,long nowMs){
         Spell spell=SPELLS.get(skill);
         if(spell==null||caster==null)return new CastResult(false,"Некорректное заклинание",0,0);
