@@ -6,11 +6,11 @@ android {
 
     defaultConfig {
         // Separate preview package avoids signature conflicts with v0.3 installations.
-        applicationId 'ru.epoch.magicworld.preview.v05'
+        applicationId 'ru.epoch.magicworld.preview.v06'
         minSdk 23
         targetSdk 35
-        versionCode 50
-        versionName '0.5.0-preview'
+        versionCode 60
+        versionName '0.6.0-preview'
     }
 
     compileOptions {
