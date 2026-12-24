@@ -107,4 +107,12 @@ public class ResidentAITest {
         assertTrue(direct > detour);
     }
 
+    @Test
+    public void travelDecisionWindowGrowsWithDistance() {
+        float near = ResidentAI.travelDecisionTime(8f, 0.8f);
+        float far = ResidentAI.travelDecisionTime(80f, 0.8f);
+        assertTrue(far > near);
+        assertTrue(ResidentAI.travelDecisionTime(80f, 0f) > far);
+    }
+
 }
