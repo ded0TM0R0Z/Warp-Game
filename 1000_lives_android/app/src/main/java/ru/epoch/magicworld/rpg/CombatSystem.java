@@ -45,16 +45,38 @@ public final class CombatSystem {
     }
 
     public Result attack(Fighter attacker,Fighter defender){
-        if(attacker==null||defender==null||attacker.character==defender.character||!attacker.character.isAlive()||!defender.character.isAlive())
+        return attack(attacker,defender,null,0L);
+    }
+
+    /**
+     * Resolves a physical attack with active status modifiers. Advancing effects
+     * first guarantees that expired buffs and due periodic damage are processed
+     * before hit chance and damage are calculated.
+     */
+    public Result attack(Fighter attacker,Fighter defender,StatusEffectSystem effects,long nowMs){
+        if(attacker==null||defender==null||attacker.character==defender.character
+                ||!attacker.character.isAlive()||!defender.character.isAlive())
             return new Result(0,false,false,false);
+        if(effects!=null){
+            if(nowMs<0)return new Result(0,false,false,false);
+            effects.advance(nowMs);
+            if(!attacker.character.isAlive()||!defender.character.isAlive())
+                return new Result(0,false,false,!defender.character.isAlive());
+        }
         int dodgeChance=defender.character.evasionPercent();
         if(random.nextInt(100)<dodgeChance)return new Result(0,false,true,false);
+        int attackModifier=effects==null?0:effects.getAttackModifier(attacker.character);
+        int defenseModifier=effects==null?0:effects.getDefenseModifier(defender.character);
+        int vulnerability=effects==null?0:effects.getDamageTakenPercent(defender.character);
+        long raw=Math.max(1L,(long)attacker.character.physicalDamage()+attacker.bonusAttack+attackModifier);
         boolean critical=random.nextInt(100)<attacker.character.criticalChancePercent();
-        long raw=Math.max(1L,(long)attacker.character.physicalDamage()+attacker.bonusAttack);
         if(critical)raw=Math.min(Integer.MAX_VALUE,(long)Math.ceil(raw*1.75));
-        int mitigated=(int)Math.max(1L,raw-defender.character.armor()-defender.bonusDefense);
-        defender.character.damage(mitigated);
-        return new Result(mitigated,critical,false,!defender.character.isAlive());
+        long mitigation=Math.max(0L,(long)defender.character.armor()+defender.bonusDefense+defenseModifier);
+        long damage=Math.max(1L,raw-mitigation);
+        damage=Math.min(Integer.MAX_VALUE,damage*(100L+vulnerability)/100L);
+        int applied=(int)damage;
+        defender.character.damage(applied);
+        return new Result(applied,critical,false,!defender.character.isAlive());
     }
 
     /** Casts once, then applies the returned per-target damage to living targets in list order. */
