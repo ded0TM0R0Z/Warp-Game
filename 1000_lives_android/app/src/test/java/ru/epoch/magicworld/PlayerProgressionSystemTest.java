@@ -48,10 +48,10 @@ public class PlayerProgressionSystemTest {
         profile.getCharacter().restoreProgress(1, 0, 0, zone.requiredAttribute,
             0, 0, 0, 0, 0, 0, 0, 100, 40);
         for (int i = 0; i < 4; i++) {
-            system.recordPhysicalHit(profile, zone);
+            system.recordPhysicalHit(profile, zone, i);
             assertEquals(zone.requiredAttribute, profile.getCharacter().getStrength());
         }
-        PlayerProgressionSystem.Update result = system.recordPhysicalHit(profile, zone);
+        PlayerProgressionSystem.Update result = system.recordPhysicalHit(profile, zone, 5L);
         assertTrue(result.changed);
         assertEquals(zone.requiredAttribute + 1, profile.getCharacter().getStrength());
     }
