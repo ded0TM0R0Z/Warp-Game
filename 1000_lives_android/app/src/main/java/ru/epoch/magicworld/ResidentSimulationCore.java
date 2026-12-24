@@ -21,6 +21,7 @@ public final class ResidentSimulationCore {
     private final Map<Long, Long> targets = new HashMap<>();
     private final Map<Long, Float> decisionTimers = new HashMap<>();
     private final Map<Long, Float> relationships = new HashMap<>();
+    private final Map<Long, Long> perceivedDanger = new HashMap<>();
     private final WorldHistoryLog history = new WorldHistoryLog(2048);
     private final Map<Long, ArrayList<ResidentProfile>> spatialGrid = new HashMap<>();
 
@@ -286,8 +287,14 @@ public final class ResidentSimulationCore {
     private void fleeFromDanger(ResidentProfile resident, float delta, float scale) {
         WorldDangerZone danger = nearestDanger(resident);
         if (danger == null) {
+            perceivedDanger.remove(resident.id());
             goals.put(resident.id(), ResidentDecisionEngine.Goal.EXPLORE);
             return;
+        }
+        Long previousDanger = perceivedDanger.put(resident.id(), danger.id());
+        if (previousDanger == null || previousDanger.longValue() != danger.id()) {
+            history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.DANGER_AVOIDED,
+                resident.id(), danger.id(), "Житель заметил опасность и отступает");
         }
         float dx = resident.x() - danger.x();
         float dz = resident.z() - danger.z();
