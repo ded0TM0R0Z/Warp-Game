@@ -1175,10 +1175,10 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         if (boundArrayBuffer != mesh.vertexBuffer) {
             GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, mesh.vertexBuffer);
             boundArrayBuffer = mesh.vertexBuffer;
+            GLES20.glVertexAttribPointer(positionAttribute, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, 0);
+            GLES20.glVertexAttribPointer(normalAttribute, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, 12);
+            GLES20.glVertexAttribPointer(colorAttribute, 4, GLES20.GL_FLOAT, false, STRIDE_BYTES, 24);
         }
-        GLES20.glVertexAttribPointer(positionAttribute, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, 0);
-        GLES20.glVertexAttribPointer(normalAttribute, 3, GLES20.GL_FLOAT, false, STRIDE_BYTES, 12);
-        GLES20.glVertexAttribPointer(colorAttribute, 4, GLES20.GL_FLOAT, false, STRIDE_BYTES, 24);
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, mesh.vertexCount);
     }
 
