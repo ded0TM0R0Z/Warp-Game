@@ -5,6 +5,13 @@ import static org.junit.Assert.assertTrue;
 
 public class WildlifeSimulationTest {
     @Test
+    public void initialWildlifePopulationIsExpanded() {
+        WildlifeSimulation wildlife = new WildlifeSimulation(MapGeography.SEED);
+        assertTrue("the world should begin with a substantial wildlife population",
+            wildlife.count() >= 48);
+    }
+
+    @Test
     public void peacefulAnimalsSpawnInSuitableLandHabitats() {
         WildlifeSimulation wildlife = new WildlifeSimulation(MapGeography.SEED);
         assertTrue("the map should have a useful wildlife population", wildlife.count() >= 24);
@@ -42,6 +49,20 @@ public class WildlifeSimulationTest {
                 WildlifeSimulation.isSafePosition(wildlife.x(i), wildlife.z(i)));
         }
         assertTrue("animals should autonomously move around the world", moved > 0);
+    }
+
+    @Test
+    public void wellFedMatureHerdsCanProduceOffspring() {
+        WildlifeSimulation wildlife = new WildlifeSimulation(MapGeography.SEED);
+        int initialPopulation = wildlife.count();
+        wildlife.update(1_000L);
+        for (long time = 1_180L; time <= 901_000L; time += 180L) {
+            wildlife.update(time);
+        }
+        assertTrue("food-rich mature herds should reproduce over a long simulation",
+            wildlife.count() > initialPopulation);
+        assertTrue("reproduction must respect the population cap",
+            wildlife.count() <= WildlifeSimulation.MAX_ANIMAL_COUNT);
     }
 
     @Test
