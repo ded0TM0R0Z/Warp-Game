@@ -137,6 +137,32 @@ public class ResidentSimulationCoreTest {
         assertEquals(1, additionalChildren);
     }
 
+    @Test public void pregnancyIsCancelledAndRecordedIfTheFatherDies() {
+        ResidentSimulationCore sim = new ResidentSimulationCore();
+        ResidentProfile mother = new ResidentProfile(1L, ResidentProfile.Sex.FEMALE,
+            25f * 365.25f, ResidentProfile.Profession.NONE, 0f, 0f, 3L);
+        ResidentProfile father = new ResidentProfile(2L, ResidentProfile.Sex.MALE,
+            26f * 365.25f, ResidentProfile.Profession.NONE, 1f, 0f, 4L);
+        mother.setNeeds(10f, 10f, 10f, 95f);
+        father.setNeeds(10f, 10f, 10f, 95f);
+        sim.addResident(mother);
+        sim.addResident(father);
+        for (int i = 0; i < 4; i++) sim.advance(8f);
+        assertEquals(father.id(), mother.partnerId());
+
+        father.die();
+        for (int i = 0; i < 8; i++) sim.advance(8f);
+        assertEquals(1, sim.population());
+        boolean pregnancyLost = false;
+        for (WorldHistoryLog.Event event : sim.history().snapshot()) {
+            if (event.type == WorldHistoryLog.Type.PREGNANCY_LOST
+                && event.subjectId == mother.id() && event.relatedId == father.id()) {
+                pregnancyLost = true;
+            }
+        }
+        assertTrue("interrupted pregnancy should be recorded", pregnancyLost);
+    }
+
     @Test public void incompatiblePersonalitiesDevelopNegativeRelationships() {
         ResidentSimulationCore sim = new ResidentSimulationCore();
         ResidentProfile first = new ResidentProfile(1L, ResidentProfile.Sex.FEMALE,
