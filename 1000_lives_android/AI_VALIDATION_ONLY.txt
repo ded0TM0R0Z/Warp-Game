@@ -1,0 +1,1 @@
+Temporary isolated CI trigger for living-world AI validation. Not part of the production project.
