@@ -78,6 +78,19 @@ public class PlayerProgressionSystemTest {
         assertTrue(character.getCurrentHealth() < health);
     }
 
+    @Test public void respawnRestoresHealthAndManaWithoutResettingAttributes() {
+        RpgCharacter character = new RpgCharacter();
+        character.trainStrength();
+        character.damage(500);
+        character.spendMana(20);
+        assertFalse(character.isAlive());
+        character.respawn();
+        assertTrue(character.isAlive());
+        assertEquals(character.maxHealth(), character.getCurrentHealth());
+        assertEquals(character.maxMana(), character.getCurrentMana());
+        assertEquals(1, character.getStrength());
+    }
+
     @Test public void meditationRestoresManaAndDevelopsWisdom() {
         RpgProfile profile = new RpgProfile("player:test-meditation", 8, 40);
         RpgCharacter character = profile.getCharacter();
