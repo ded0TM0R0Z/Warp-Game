@@ -569,6 +569,8 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
 
     private void assignWaterTarget(Agent a) {
         releaseSocialReservation(a);
+        releaseResourceReservation(a);
+        releaseWaterReservation(a);
         float bestScore = Float.MAX_VALUE;
         int bestSpot = -1;
         for (int i = 0; i < waterSpotX.length; i++) {
@@ -759,10 +761,32 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
         }
     }
 
+    private void releaseResourceReservation(Agent a) {
+        int node = a.targetNode;
+        if (node >= 0) {
+            if (node < foodReservations.length && isFoodState(a.state)) {
+                foodReservations[node] = ResidentAI.releaseReservation(foodReservations[node]);
+            } else if (node < oreReservations.length &&
+                ("Идёт к руде".equals(a.state) || "Добывает руду".equals(a.state))) {
+                oreReservations[node] = ResidentAI.releaseReservation(oreReservations[node]);
+            }
+        }
+        a.targetNode = -1;
+    }
+
+    private void releaseWaterReservation(Agent a) {
+        int spot = a.waterSpot;
+        if (spot >= 0 && spot < waterReservations.length) {
+            waterReservations[spot] = ResidentAI.releaseReservation(waterReservations[spot]);
+        }
+        a.waterSpot = -1;
+    }
+
     private void chooseAgentGoal(Agent a) {
         a.hungerFallbackActive = false;
         releaseSocialReservation(a);
-        a.waterSpot = -1;
+        releaseResourceReservation(a);
+        releaseWaterReservation(a);
         int foodIndex = bestFoodNode(a);
         int oreIndex = bestOreNode(a);
         Agent partner = a.socialNeed >= 58f ? findSocialPartner(a) : null;
@@ -1055,7 +1079,8 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
                             a.failedNode = a.targetNode;
                             a.failedNodeTimer = 30f;
                         }
-                        a.targetNode = -1;
+                        releaseResourceReservation(a);
+                        releaseWaterReservation(a);
                         chooseEscapeTarget(a);
                     }
                     a.progressX = a.x;
