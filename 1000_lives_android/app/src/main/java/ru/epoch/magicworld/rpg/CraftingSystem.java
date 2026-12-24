@@ -46,7 +46,7 @@ public final class CraftingSystem {
     public static Recipe getRecipe(String recipeId){return RECIPES.get(recipeId);}
     public static Map<String,Recipe> getRecipes(){return RECIPES;}
 
-    public CraftResult craft(String recipeId,Inventory inventory,RpgCharacter character){
+    public static CraftResult craft(String recipeId,Inventory inventory,RpgCharacter character){
         Recipe recipe=RECIPES.get(recipeId);
         if(recipe==null)return new CraftResult(false,"Рецепт не найден",null,0);
         if(inventory==null||character==null)return new CraftResult(false,"Некорректные данные",null,0);
