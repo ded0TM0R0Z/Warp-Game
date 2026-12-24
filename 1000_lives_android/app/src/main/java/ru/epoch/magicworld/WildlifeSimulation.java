@@ -8,7 +8,8 @@ import java.util.Random;
  * the canyon, mountains and the desert transition zone.
  */
 final class WildlifeSimulation {
-    static final int ANIMAL_COUNT = 32;
+    static final int INITIAL_ANIMAL_COUNT = 64;
+    static final int MAX_ANIMAL_COUNT = 96;
     static final int WANDERING = 0;
     static final int GRAZING = 1;
     static final int RESTING = 2;
@@ -18,7 +19,7 @@ final class WildlifeSimulation {
     private static final float EDGE_MARGIN = 8f;
     private static final float MIN_NEIGHBOR_DISTANCE = 1.35f;
 
-    private final Animal[] animals = new Animal[ANIMAL_COUNT];
+    private final Animal[] animals = new Animal[MAX_ANIMAL_COUNT];
     private final Random random;
     private int count;
     private long lastUpdateRealtimeMs = Long.MIN_VALUE;
@@ -50,7 +51,7 @@ final class WildlifeSimulation {
 
     private void createHerds() {
         final int herdCount = 8;
-        final int membersPerHerd = ANIMAL_COUNT / herdCount;
+        final int membersPerHerd = INITIAL_ANIMAL_COUNT / herdCount;
         float[] herdX = new float[herdCount];
         float[] herdZ = new float[herdCount];
         int herdsCreated = 0;
@@ -83,7 +84,7 @@ final class WildlifeSimulation {
             herdZ[herdsCreated] = anchorZ;
             herdsCreated++;
 
-            for (int member = 0; member < membersPerHerd && count < ANIMAL_COUNT; member++) {
+            for (int member = 0; member < membersPerHerd && count < INITIAL_ANIMAL_COUNT; member++) {
                 boolean placed = false;
                 for (int attempt = 0; attempt < 28; attempt++) {
                     float angle = random.nextFloat() * (float)(Math.PI * 2.0);
@@ -103,7 +104,7 @@ final class WildlifeSimulation {
             }
         }
 
-        for (int attempt = 0; attempt < 5000 && count < ANIMAL_COUNT; attempt++) {
+        for (int attempt = 0; attempt < 5000 && count < INITIAL_ANIMAL_COUNT; attempt++) {
             float x = (random.nextFloat() * 2f - 1f) * (HALF_WORLD - 20f);
             float z = (random.nextFloat() * 2f - 1f) * (HALF_WORLD - 20f);
             if (!isSafePosition(x, z) || overlapsExisting(x, z, 2.0f)) continue;
@@ -121,6 +122,10 @@ final class WildlifeSimulation {
         animal.colorIndex = color;
         animal.radius = 0.52f + random.nextFloat() * 0.18f;
         animal.walkSpeed = 0.85f + random.nextFloat() * 0.62f;
+        animal.sex = random.nextBoolean() ? 1 : 0;
+        animal.ageSeconds = 35f + random.nextFloat() * 180f;
+        animal.foodReserve = 38f + random.nextFloat() * 38f;
+        animal.reproductionCooldown = 8f + random.nextFloat() * 28f;
         animal.heading = random.nextFloat() * (float)(Math.PI * 2.0);
         animal.state = WANDERING;
         animal.stateTimer = 9f + random.nextFloat() * 7f;
@@ -152,11 +157,21 @@ final class WildlifeSimulation {
 
     private void updateAnimal(int index, float deltaSeconds) {
         Animal animal = animals[index];
+        animal.ageSeconds += deltaSeconds;
+        animal.reproductionCooldown = Math.max(0f, animal.reproductionCooldown - deltaSeconds);
+        if (animal.pregnancyTimer > 0f) {
+            animal.pregnancyTimer -= deltaSeconds;
+            if (animal.pregnancyTimer <= 0f) giveBirth(animal);
+        }
         animal.stateTimer -= deltaSeconds;
 
         if (animal.state == GRAZING || animal.state == RESTING) {
             animal.velocityX = 0f;
             animal.velocityZ = 0f;
+            if (animal.state == GRAZING) {
+                animal.foodReserve = Math.min(100f, animal.foodReserve + 0.62f * deltaSeconds);
+                tryStartReproduction(animal);
+            }
             if (animal.stateTimer <= 0f) beginWander(animal);
             return;
         }
@@ -283,10 +298,62 @@ final class WildlifeSimulation {
         animal.stateTimer = 0.5f;
     }
 
+    private void tryStartReproduction(Animal female) {
+        if (female.sex != 0 || female.pregnancyTimer > 0f || female.reproductionCooldown > 0f
+            || female.ageSeconds < 90f || female.foodReserve < 78f
+            || count >= animals.length) return;
+        Animal mate = null;
+        float bestDistanceSquared = 14f * 14f;
+        for (int i = 0; i < count; i++) {
+            Animal candidate = animals[i];
+            if (candidate == female || candidate.herdId != female.herdId || candidate.sex != 1
+                || candidate.ageSeconds < 90f || candidate.reproductionCooldown > 0f
+                || candidate.foodReserve < 45f) continue;
+            float dx = candidate.x - female.x;
+            float dz = candidate.z - female.z;
+            float distanceSquared = dx * dx + dz * dz;
+            if (distanceSquared < bestDistanceSquared) {
+                bestDistanceSquared = distanceSquared;
+                mate = candidate;
+            }
+        }
+        if (mate == null) return;
+        female.pregnancyTimer = 38f + random.nextFloat() * 22f;
+        female.reproductionCooldown = 150f;
+        female.foodReserve -= 24f;
+        mate.reproductionCooldown = 65f;
+        mate.foodReserve = Math.max(0f, mate.foodReserve - 8f);
+    }
+
+    private void giveBirth(Animal mother) {
+        if (count >= animals.length || !isSafePosition(mother.x, mother.z)) return;
+        for (int attempt = 0; attempt < 18; attempt++) {
+            float angle = random.nextFloat() * (float)(Math.PI * 2.0);
+            float distance = 0.9f + random.nextFloat() * 1.8f;
+            float x = mother.x + (float)Math.cos(angle) * distance;
+            float z = mother.z + (float)Math.sin(angle) * distance;
+            if (!isSafePosition(x, z) || overlapsExisting(x, z, 0.9f)) continue;
+            addAnimal(x, z, mother.herdId, mother.colorIndex);
+            Animal newborn = animals[count - 1];
+            newborn.sex = random.nextBoolean() ? 1 : 0;
+            newborn.ageSeconds = 0f;
+            newborn.foodReserve = 32f;
+            newborn.reproductionCooldown = 9999f;
+            newborn.radius = 0.34f;
+            newborn.walkSpeed = 0.48f;
+            newborn.state = RESTING;
+            newborn.stateTimer = 12f + random.nextFloat() * 8f;
+            mother.foodReserve = Math.max(0f, mother.foodReserve - 18f);
+            return;
+        }
+        mother.pregnancyTimer = 8f;
+    }
+
     private static final class Animal {
         float x, z, targetX, targetZ;
         float velocityX, velocityZ;
         float radius, walkSpeed, heading, stateTimer;
-        int herdId, colorIndex, state;
+        float ageSeconds, foodReserve, reproductionCooldown, pregnancyTimer;
+        int herdId, colorIndex, state, sex;
     }
 }
