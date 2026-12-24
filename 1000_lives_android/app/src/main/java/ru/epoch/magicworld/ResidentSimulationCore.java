@@ -16,6 +16,7 @@ public final class ResidentSimulationCore {
 
     private final ArrayList<ResidentProfile> residents = new ArrayList<>();
     private final ArrayList<WorldResourceNode> resources = new ArrayList<>();
+    private final ArrayList<WorldDangerZone> dangerZones = new ArrayList<>();
     private final Map<Long, ResidentDecisionEngine.Goal> goals = new HashMap<>();
     private final Map<Long, Long> targets = new HashMap<>();
     private final Map<Long, Float> decisionTimers = new HashMap<>();
@@ -36,6 +37,24 @@ public final class ResidentSimulationCore {
         goals.put(resident.id(), ResidentDecisionEngine.Goal.EXPLORE);
         decisionTimers.put(resident.id(), 0f);
         history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.BIRTH, resident.id(), -1L, "Новый житель");
+    }
+
+    public void addDangerZone(WorldDangerZone danger) {
+        if (danger == null) throw new IllegalArgumentException("danger zone is required");
+        for (WorldDangerZone existing : dangerZones) {
+            if (existing.id() == danger.id()) throw new IllegalArgumentException("duplicate danger zone id");
+        }
+        dangerZones.add(danger);
+    }
+
+    public boolean removeDangerZone(long dangerId) {
+        for (int i = 0; i < dangerZones.size(); i++) {
+            if (dangerZones.get(i).id() == dangerId) {
+                dangerZones.remove(i);
+                return true;
+            }
+        }
+        return false;
     }
 
     public void addResource(WorldResourceNode resource) {
@@ -120,7 +139,8 @@ public final class ResidentSimulationCore {
         ResidentDecisionEngine.Context context = new ResidentDecisionEngine.Context(
             Math.round(resident.ageYears()), resident.profession(), resident.hunger(),
             resident.thirst(), resident.fatigue(), resident.socialNeed(), resident.food(),
-            resident.water(), foodAvailable, waterAvailable, workAvailable, partnerAvailable, false);
+            resident.water(), foodAvailable, waterAvailable, workAvailable, partnerAvailable,
+            nearestDanger(resident) != null);
         ResidentDecisionEngine.Decision candidate = ResidentDecisionEngine.choose(context);
         ResidentDecisionEngine.Decision previous = new ResidentDecisionEngine.Decision(
             current == null ? ResidentDecisionEngine.Goal.EXPLORE : current, scoreCurrent(resident, current));
@@ -138,8 +158,12 @@ public final class ResidentSimulationCore {
     private float scoreCurrent(ResidentProfile r, ResidentDecisionEngine.Goal goal) {
         if (goal == null) return 0f;
         switch (goal) {
+            case FLEE:
+                fleeFromDanger(resident, delta, activityScale);
+                break;
             case DRINK: return r.thirst() > 45f && r.water() > 0f ? 65f : 0f;
             case EAT: return r.hunger() > 35f && r.food() > 0f ? 60f : 0f;
+            case FLEE: return nearestDanger(r) != null ? 1000f : 0f;
             case REST: return r.fatigue() > 55f ? 45f : 0f;
             case SOCIALIZE: case PLAY: return r.socialNeed() > 60f ? 40f : 0f;
             case SEEK_FOOD: return r.hunger() > 40f ? 40f : 0f;
@@ -246,6 +270,36 @@ public final class ResidentSimulationCore {
         } else {
             moveToward(resident, partner.x(), partner.z(), delta, scale);
         }
+    }
+
+    private WorldDangerZone nearestDanger(ResidentProfile resident) {
+        WorldDangerZone nearest = null;
+        float bestDistance = Float.MAX_VALUE;
+        for (WorldDangerZone danger : dangerZones) {
+            if (!danger.threatens(resident.x(), resident.z(), 12f)) continue;
+            float d = distance(resident.x(), resident.z(), danger.x(), danger.z());
+            if (d < bestDistance) { bestDistance = d; nearest = danger; }
+        }
+        return nearest;
+    }
+
+    private void fleeFromDanger(ResidentProfile resident, float delta, float scale) {
+        WorldDangerZone danger = nearestDanger(resident);
+        if (danger == null) {
+            goals.put(resident.id(), ResidentDecisionEngine.Goal.EXPLORE);
+            return;
+        }
+        float dx = resident.x() - danger.x();
+        float dz = resident.z() - danger.z();
+        float length = (float)Math.sqrt(dx * dx + dz * dz);
+        if (length < 0.001f) {
+            dx = (resident.id() & 1L) == 0L ? 1f : -1f;
+            dz = 0.5f;
+            length = (float)Math.sqrt(dx * dx + dz * dz);
+        }
+        float targetX = resident.x() + dx / length * 24f;
+        float targetZ = resident.z() + dz / length * 24f;
+        moveToward(resident, targetX, targetZ, delta, Math.max(1f, scale) * 1.65f);
     }
 
     private void moveToward(ResidentProfile resident, float targetX, float targetZ,
