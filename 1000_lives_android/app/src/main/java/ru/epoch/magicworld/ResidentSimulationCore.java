@@ -44,6 +44,7 @@ public final class ResidentSimulationCore {
     private final Map<Long, Long> pregnancyFatherIds = new HashMap<>();
     private final Map<Long, Float> reproductionCooldowns = new HashMap<>();
     private final Map<Long, Double> professionSearchAfter = new HashMap<>();
+    private final Map<Long, Double> resourceActionLogAfter = new HashMap<>();
     private final WorldHistoryLog history = new WorldHistoryLog(2048);
     private final Map<Long, ArrayList<ResidentProfile>> spatialGrid = new HashMap<>();
 
@@ -59,7 +60,7 @@ public final class ResidentSimulationCore {
         residents.add(resident);
         residentIndex.put(resident.id(), resident);
         nextResidentId = Math.max(nextResidentId, resident.id() + 1L);
-        goals.put(resident.id(), ResidentDecisionEngine.Goal.EXPLORE);
+        goals.put(resident.id(), ResidentDecisionEngine.Goal.IDLE);
         decisionTimers.put(resident.id(), 0f);
         if (resident.hasParents()) {
             history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.BIRTH,
@@ -173,6 +174,8 @@ public final class ResidentSimulationCore {
                 pregnancyFatherIds.remove(resident.id());
                 reproductionCooldowns.remove(resident.id());
                 professionSearchAfter.remove(resident.id());
+                resourceActionLogAfter.remove(resident.id());
+                resident.setActivity(ResidentProfile.Activity.IDLE);
                 continue;
             }
             resident.age(delta);
@@ -199,6 +202,8 @@ public final class ResidentSimulationCore {
                 pregnancyFatherIds.remove(resident.id());
                 reproductionCooldowns.remove(resident.id());
                 professionSearchAfter.remove(resident.id());
+                resourceActionLogAfter.remove(resident.id());
+                resident.setActivity(ResidentProfile.Activity.IDLE);
                 if (resident.markDeathRecorded()) {
                     history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.DEATH, resident.id(), -1L,
                         "Смерть от истощения");
@@ -361,10 +366,10 @@ public final class ResidentSimulationCore {
             Math.round(resident.ageYears()), resident.profession(), resident.hunger(),
             resident.thirst(), resident.fatigue(), resident.socialNeed(), resident.food(),
             resident.water(), foodAvailable, waterAvailable, workAvailable, partnerAvailable,
-            detectedDanger != null);
+            detectedDanger != null, resident.curiosity());
         ResidentDecisionEngine.Decision candidate = ResidentDecisionEngine.choose(context);
         ResidentDecisionEngine.Decision previous = new ResidentDecisionEngine.Decision(
-            current == null ? ResidentDecisionEngine.Goal.EXPLORE : current, scoreCurrent(resident, current));
+            current == null ? ResidentDecisionEngine.Goal.IDLE : current, scoreCurrent(resident, current));
         if (ResidentDecisionEngine.shouldSwitch(previous, candidate, 7f) || current == null) {
             releaseTarget(resident.id());
             explorationTargets.remove(resident.id());
@@ -394,7 +399,8 @@ public final class ResidentSimulationCore {
         }
         for (ResidentProfile.Profession candidate : new ResidentProfile.Profession[] {
             ResidentProfile.Profession.GATHERER, ResidentProfile.Profession.FARMER,
-            ResidentProfile.Profession.WOODCUTTER, ResidentProfile.Profession.BUILDER,
+            ResidentProfile.Profession.WOODCUTTER, ResidentProfile.Profession.STONECUTTER,
+            ResidentProfile.Profession.MINER, ResidentProfile.Profession.BUILDER,
             ResidentProfile.Profession.CRAFTSMAN
         }) {
             WorldResourceNode.Type type = workType(candidate);
@@ -413,6 +419,8 @@ public final class ResidentSimulationCore {
                 case FARMER: aptitude = resident.diligence() * 0.75f + resident.sociability() * 0.25f; break;
                 case GATHERER: aptitude = resident.curiosity() * 0.65f + resident.diligence() * 0.35f; break;
                 case WOODCUTTER: aptitude = resident.courage() * 0.55f + resident.diligence() * 0.45f; break;
+                case STONECUTTER: aptitude = resident.diligence() * 0.6f + resident.courage() * 0.4f; break;
+                case MINER: aptitude = resident.courage() * 0.6f + resident.curiosity() * 0.4f; break;
                 case BUILDER: aptitude = resident.diligence() * 0.65f + resident.courage() * 0.35f; break;
                 case CRAFTSMAN: aptitude = resident.curiosity() * 0.7f + resident.diligence() * 0.3f; break;
                 default: aptitude = 0f;
@@ -472,10 +480,12 @@ public final class ResidentSimulationCore {
             case EAT: return r.hunger() > 35f && r.food() > 0f ? 60f : 0f;
             case REST: return r.fatigue() > 55f ? 45f : 0f;
             case SOCIALIZE: case PLAY: return r.socialNeed() > 60f ? 40f : 0f;
-            case SEEK_FOOD: return r.hunger() > 40f ? 40f : 0f;
-            case SEEK_WATER: return r.thirst() > 45f ? 45f : 0f;
-            case WORK: return 30f;
-            default: return 5f;
+            case SEEK_FOOD: return r.hunger() > 40f && hasResource(WorldResourceNode.Type.FOOD) ? 40f : 0f;
+            case SEEK_WATER: return r.thirst() > 45f && hasResource(WorldResourceNode.Type.WATER) ? 45f : 0f;
+            case WORK: return hasWorkResource(r.profession()) ? 30f : 0f;
+            case EXPLORE: return r.curiosity() >= 0.72f ? 18f + r.curiosity() * 8f : 0f;
+            case IDLE: return 8f;
+            default: return 0f;
         }
     }
 
@@ -484,21 +494,25 @@ public final class ResidentSimulationCore {
             ResidentDecisionEngine.Goal.EXPLORE);
         switch (goal) {
             case FLEE:
+                resident.setActivity(ResidentProfile.Activity.FLEEING);
                 fleeFromDanger(resident, delta, activityScale);
                 break;
             case DRINK:
+                resident.setActivity(ResidentProfile.Activity.DRINKING);
                 if (resident.water() > 0.05f) {
                     resident.consumeWater(Math.min(0.12f, resident.water()));
                     resident.changeNeeds(0f, -2.8f * delta, 0f, 0f);
                 } else goals.put(resident.id(), ResidentDecisionEngine.Goal.SEEK_WATER);
                 break;
             case EAT:
+                resident.setActivity(ResidentProfile.Activity.EATING);
                 if (resident.food() > 0.05f) {
                     resident.consumeFood(Math.min(0.09f, resident.food()));
                     resident.changeNeeds(-2.2f * delta, 0f, 0f, 0f);
                 } else goals.put(resident.id(), ResidentDecisionEngine.Goal.SEEK_FOOD);
                 break;
             case REST:
+                resident.setActivity(ResidentProfile.Activity.RESTING);
                 resident.changeNeeds(0f, 0f, -1.7f * delta, 0f);
                 break;
             case SOCIALIZE:
@@ -511,9 +525,13 @@ public final class ResidentSimulationCore {
                 gatherOrWork(resident, delta, activityScale, goal);
                 break;
             case EXPLORE:
-            default:
                 explore(resident, delta, activityScale);
                 resident.changeNeeds(0f, 0f, 0.012f * delta, 0f);
+                break;
+            case IDLE:
+            default:
+                resident.setActivity(ResidentProfile.Activity.IDLE);
+                resident.changeNeeds(0f, 0f, -0.22f * delta, 0f);
                 break;
         }
     }
@@ -601,6 +619,7 @@ public final class ResidentSimulationCore {
             history.addLast(new float[] { bestX, bestZ });
             while (history.size() > 4) history.removeFirst();
         }
+        resident.setActivity(ResidentProfile.Activity.WALKING);
         moveToward(resident, target[0], target[1], delta, scale);
     }
 
@@ -612,18 +631,27 @@ public final class ResidentSimulationCore {
             target = findTarget(resident.id());
         }
         if (target == null) {
-            goals.put(resident.id(), ResidentDecisionEngine.Goal.EXPLORE);
+            goals.put(resident.id(), ResidentDecisionEngine.Goal.IDLE);
+            resident.setActivity(ResidentProfile.Activity.IDLE);
             return;
         }
         float distance = distance(resident.x(), resident.z(), target.x(), target.z());
         if (distance <= 1.35f) {
+            resident.setActivity(activityFor(target.type()));
             float gathered = target.harvest(resident.id(), 0.18f * delta);
             if (gathered > 0f) {
                 switch (target.type()) {
-                    case FOOD: resident.addInventory(gathered, 0f, 0f, 0f); break;
-                    case WATER: resident.addInventory(0f, gathered, 0f, 0f); break;
-                    case WOOD: resident.addInventory(0f, 0f, gathered, 0f); break;
-                    case ORE: resident.addInventory(0f, 0f, 0f, gathered); break;
+                    case FOOD: resident.addInventory(gathered, 0f, 0f, 0f, 0f); break;
+                    case WATER: resident.addInventory(0f, gathered, 0f, 0f, 0f); break;
+                    case WOOD: resident.addInventory(0f, 0f, gathered, 0f, 0f); break;
+                    case STONE: resident.addInventory(0f, 0f, 0f, gathered, 0f); break;
+                    case ORE: resident.addInventory(0f, 0f, 0f, 0f, gathered); break;
+                }
+                double nextLog = resourceActionLogAfter.getOrDefault(resident.id(), 0d);
+                if (worldTimeExactSeconds >= nextLog) {
+                    history.add((long)worldTimeExactSeconds, WorldHistoryLog.Type.RESOURCE_HARVESTED,
+                        resident.id(), target.id(), harvestDescription(target.type()));
+                    resourceActionLogAfter.put(resident.id(), worldTimeExactSeconds + 4d);
                 }
             }
             if (target.isDepleted()) {
@@ -632,6 +660,7 @@ public final class ResidentSimulationCore {
                 releaseTarget(resident.id());
             }
         } else {
+            resident.setActivity(ResidentProfile.Activity.WALKING);
             moveToward(resident, target.x(), target.z(), delta, scale);
         }
         resident.changeNeeds(0f, 0f, 0.012f * delta, 0f);
@@ -640,10 +669,12 @@ public final class ResidentSimulationCore {
     private void socialize(ResidentProfile resident, float delta, float scale) {
         ResidentProfile partner = findSocialPartner(resident, 10f);
         if (partner == null) {
-            goals.put(resident.id(), ResidentDecisionEngine.Goal.EXPLORE);
+            goals.put(resident.id(), ResidentDecisionEngine.Goal.IDLE);
+            resident.setActivity(ResidentProfile.Activity.IDLE);
             return;
         }
         if (distance(resident.x(), resident.z(), partner.x(), partner.z()) <= 2.2f) {
+            resident.setActivity(ResidentProfile.Activity.SOCIALIZING);
             resident.changeNeeds(0f, 0f, -0.01f * delta, -0.55f * delta);
             partner.changeNeeds(0f, 0f, 0f, -0.25f * delta);
             long key = pairKey(resident.id(), partner.id());
@@ -664,6 +695,7 @@ public final class ResidentSimulationCore {
                     resident.id(), partner.id(), "Сформирована пара");
             }
         } else {
+            resident.setActivity(ResidentProfile.Activity.WALKING);
             moveToward(resident, partner.x(), partner.z(), delta, scale);
         }
     }
@@ -683,7 +715,8 @@ public final class ResidentSimulationCore {
         WorldDangerZone danger = nearestDanger(resident);
         if (danger == null) {
             perceivedDanger.remove(resident.id());
-            goals.put(resident.id(), ResidentDecisionEngine.Goal.EXPLORE);
+            goals.put(resident.id(), ResidentDecisionEngine.Goal.IDLE);
+            resident.setActivity(ResidentProfile.Activity.IDLE);
             return;
         }
         Long previousDanger = perceivedDanger.put(resident.id(), danger.id());
@@ -937,10 +970,34 @@ public final class ResidentSimulationCore {
     private WorldResourceNode.Type workType(ResidentProfile.Profession profession) {
         if (profession == ResidentProfile.Profession.WOODCUTTER
             || profession == ResidentProfile.Profession.BUILDER) return WorldResourceNode.Type.WOOD;
-        if (profession == ResidentProfile.Profession.CRAFTSMAN) return WorldResourceNode.Type.ORE;
+        if (profession == ResidentProfile.Profession.STONECUTTER) return WorldResourceNode.Type.STONE;
+        if (profession == ResidentProfile.Profession.MINER
+            || profession == ResidentProfile.Profession.CRAFTSMAN) return WorldResourceNode.Type.ORE;
         if (profession == ResidentProfile.Profession.GATHERER
             || profession == ResidentProfile.Profession.FARMER) return WorldResourceNode.Type.FOOD;
         return null;
+    }
+
+    private static ResidentProfile.Activity activityFor(WorldResourceNode.Type type) {
+        switch (type) {
+            case FOOD: return ResidentProfile.Activity.GATHERING_BERRIES;
+            case WOOD: return ResidentProfile.Activity.CHOPPING_TREE;
+            case STONE: return ResidentProfile.Activity.MINING_STONE;
+            case ORE: return ResidentProfile.Activity.MINING_ORE;
+            case WATER:
+            default: return ResidentProfile.Activity.IDLE;
+        }
+    }
+
+    private static String harvestDescription(WorldResourceNode.Type type) {
+        switch (type) {
+            case FOOD: return "Собирает ягоды";
+            case WOOD: return "Рубит дерево";
+            case STONE: return "Добывает камень";
+            case ORE: return "Добывает руду";
+            case WATER:
+            default: return "Набирает воду";
+        }
     }
 
     private float socialCompatibility(ResidentProfile first, ResidentProfile second) {
