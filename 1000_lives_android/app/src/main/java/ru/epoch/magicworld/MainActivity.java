@@ -31,6 +31,12 @@ public final class MainActivity extends Activity {
     private static final long MIN_LOADING_MS = 750L;
 
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
+    private final Runnable autosave = new Runnable() {
+        @Override public void run() {
+            savePlayerProfile();
+            uiHandler.postDelayed(this, 30_000L);
+        }
+    };
     private FrameLayout root;
     private TerrainMapView mapView;
     private LoadingOverlay loadingOverlay;
@@ -91,6 +97,11 @@ public final class MainActivity extends Activity {
         addMenuControls();
         addResidentInfoPanel();
         addPlayerControls();
+        if (playerProfile != null) {
+            mapView.setPlayerTraining(playerProfile.getCharacter(), status -> {
+                if (playerInfoPanel != null) playerInfoPanel.setTrainingStatus(status);
+            });
+        }
         if (playerProfile != null && saveRepository != null) {
             WorldSaveRepository.LoadResult saved = saveRepository.load();
             if (saved.isSuccess()) {
@@ -501,6 +512,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        uiHandler.removeCallbacks(autosave);
         savePlayerProfile();
         if (mapView != null) mapView.onPause();
         super.onPause();
@@ -509,6 +521,8 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        uiHandler.removeCallbacks(autosave);
+        uiHandler.postDelayed(autosave, 30_000L);
         if (mapView != null) {
             mapView.onResume();
             applyImmersiveMode();
