@@ -323,17 +323,235 @@ public class WorldView extends GLSurfaceView implements GLSurfaceView.Renderer {
     }
 
     private void chooseTarget(Agent a) {
-        float x;
-        float z;
+        float x, z;
         int attempts = 0;
         do {
-            x = (random.nextFloat() * 2f - 1f) * (MAP_HALF_X - 4f);
-            z = (random.nextFloat() * 2f - 1f) * (MAP_HALF_Z - 4f);
+            x = (random.nextFloat() * 2f - 1f) * (MAP_HALF_X - 5f);
+            z = (random.nextFloat() * 2f - 1f) * (MAP_HALF_Z - 5f);
             attempts++;
-        } while (Math.abs(z - riverCenterZ(x)) < 4f && attempts < 40);
+        } while (Math.abs(z - riverCenterZ(x)) < 5f && attempts < 40);
         a.targetX = x;
         a.targetZ = z;
+        a.targetNode = -1;
+        a.state = "Исследует";
     }
+
+    private void chooseAgentGoal(Agent a) {
+        if (a.thirst > 48f) {
+            a.state = "Ищет воду";
+            a.targetX = Math.max(-MAP_HALF_X + 3f, Math.min(MAP_HALF_X - 3f, a.x));
+            a.targetZ = riverCenterZ(a.targetX);
+            a.targetNode = -1;
+            return;
+        }
+        if (a.hunger > 46f) {
+            int best = -1;
+            float bestDistance = Float.MAX_VALUE;
+            for (int i = 0; i < foodNodes.length; i++) {
+                ResourceNode node = foodNodes[i];
+                if (node == null || node.amount < 0.8f) continue;
+                float dx = node.x - a.x, dz = node.z - a.z;
+                float d = dx * dx + dz * dz;
+                if (d < bestDistance) { bestDistance = d; best = i; }
+            }
+            if (best >= 0) {
+                a.targetNode = best;
+                a.targetX = foodNodes[best].x;
+                a.targetZ = foodNodes[best].z;
+                a.state = "Ищет пищу";
+                return;
+            }
+        }
+        if (a.fatigue > 82f) {
+            a.state = "Отдыхает";
+            a.targetX = a.x;
+            a.targetZ = a.z;
+            a.targetNode = -1;
+            return;
+        }
+        if ((a.id + day) % 4 == 0) {
+            int best = -1;
+            float bestDistance = Float.MAX_VALUE;
+            for (int i = 0; i < oreNodes.length; i++) {
+                ResourceNode node = oreNodes[i];
+                if (node == null || node.amount < 1f) continue;
+                float dx = node.x - a.x, dz = node.z - a.z;
+                float d = dx * dx + dz * dz;
+                if (d < bestDistance) { bestDistance = d; best = i; }
+            }
+            if (best >= 0 && bestDistance < 900f) {
+                a.targetNode = best;
+                a.targetX = oreNodes[best].x;
+                a.targetZ = oreNodes[best].z;
+                a.state = "Добывает руду";
+                return;
+            }
+        }
+        chooseTarget(a);
+        a.state = a.job.equals("Собиратель") ? "Собирает" :
+            a.job.equals("Охотник") ? "Охотится" :
+            a.job.equals("Ремесленник") ? "Ищет материалы" :
+            a.job.equals("Маг") ? "Изучает магию" : "Исследует";
+    }
+
+    private void updateAgent(Agent a, float dt) {
+        a.hunger = Math.min(100f, a.hunger + dt * 0.52f);
+        a.thirst = Math.min(100f, a.thirst + dt * 0.92f);
+        a.actionTimer = Math.max(0f, a.actionTimer - dt);
+        a.aiTimer -= dt;
+
+        if (a.aiTimer <= 0f) {
+            chooseAgentGoal(a);
+            a.aiTimer = 0.55f + (a.id % 5) * 0.12f;
+        }
+
+        if ("Отдыхает".equals(a.state)) {
+            a.fatigue = Math.max(0f, a.fatigue - dt * 9f);
+            a.animation += dt * 0.35f;
+            if (a.fatigue < 28f) chooseAgentGoal(a);
+        } else {
+            float dx = a.targetX - a.x;
+            float dz = a.targetZ - a.z;
+            float distance = (float)Math.sqrt(dx * dx + dz * dz);
+            if (distance > 0.72f) {
+                float repelX = 0f, repelZ = 0f;
+                for (Agent other : agents) {
+                    if (other == a) continue;
+                    float sx = a.x - other.x, sz = a.z - other.z;
+                    float d2 = sx * sx + sz * sz;
+                    if (d2 > 0.0001f && d2 < 0.72f) {
+                        float inv = 1f / (float)Math.sqrt(d2);
+                        repelX += sx * inv;
+                        repelZ += sz * inv;
+                    }
+                }
+                float moveX = dx / distance + repelX * 0.11f;
+                float moveZ = dz / distance + repelZ * 0.11f;
+                float len = (float)Math.sqrt(moveX * moveX + moveZ * moveZ);
+                if (len > 0.001f) { moveX /= len; moveZ /= len; }
+                float pace = (0.62f + (a.race % 3) * 0.055f) * (1f - a.fatigue * 0.0025f);
+                float step = Math.min(distance, dt * pace);
+                a.x = Math.max(-MAP_HALF_X + 2f, Math.min(MAP_HALF_X - 2f, a.x + moveX * step));
+                a.z = Math.max(-MAP_HALF_Z + 2f, Math.min(MAP_HALF_Z - 2f, a.z + moveZ * step));
+                a.facing = (float)Math.atan2(moveX, moveZ);
+                a.fatigue = Math.min(100f, a.fatigue + dt * 0.65f);
+                a.animation += dt * 5.2f;
+            } else {
+                if ("Ищет воду".equals(a.state)) {
+                    a.thirst = Math.max(0f, a.thirst - dt * 30f);
+                    if (a.thirst < 12f) chooseAgentGoal(a);
+                } else if ("Ищет пищу".equals(a.state)) {
+                    if (a.actionTimer <= 0f && a.targetNode >= 0 && a.targetNode < foodNodes.length) {
+                        ResourceNode node = foodNodes[a.targetNode];
+                        if (node != null && node.amount >= 0.8f) {
+                            node.amount = Math.max(0f, node.amount - 1.1f);
+                            a.hunger = Math.max(0f, a.hunger - 43f);
+                            a.food += 1f;
+                            a.state = "Ест";
+                            a.actionTimer = 3.2f;
+                        } else chooseAgentGoal(a);
+                    }
+                } else if ("Добывает руду".equals(a.state)) {
+                    if (a.actionTimer <= 0f && a.targetNode >= 0 && a.targetNode < oreNodes.length) {
+                        ResourceNode node = oreNodes[a.targetNode];
+                        if (node != null && node.amount >= 1f) {
+                            node.amount = Math.max(0f, node.amount - 1f);
+                            a.ore += 1f;
+                            a.state = "Работает";
+                            a.actionTimer = 4f;
+                        } else chooseAgentGoal(a);
+                    }
+                } else if ("Ест".equals(a.state) || "Работает".equals(a.state)) {
+                    if (a.actionTimer <= 0f) chooseAgentGoal(a);
+                } else {
+                    chooseAgentGoal(a);
+                }
+            }
+        }
+
+        if (!"Отдыхает".equals(a.state)) a.fatigue = Math.max(0f, a.fatigue - dt * 0.06f);
+        if (a.hunger > 87f) a.health -= dt * (a.hunger - 82f) * 0.035f;
+        if (a.thirst > 82f) a.health -= dt * (a.thirst - 78f) * 0.055f;
+        if (a.fatigue > 98f) a.health -= dt * 0.3f;
+        if (a.age > 85) a.health -= dt * 0.018f;
+        a.health = Math.max(0f, Math.min(100f, a.health));
+    }
+
+    private void updateSimulation(float dt) {
+        float scaled = dt * speed;
+        dayProgress += scaled;
+        while (dayProgress >= 7f) {
+            dayProgress -= 7f;
+            day++;
+            if (day % 365 == 0) {
+                for (Agent a : agents) a.age++;
+                tryBirths();
+            }
+            if (day % 20 == 0) {
+                String[] events = {
+                    "Собиратели обнаружили новые ягодные заросли на опушках леса.",
+                    "Путники нашли богатую жилу руды в восточных холмах.",
+                    "Несколько жителей проложили безопасную тропу вдоль реки.",
+                    "В лесах усилилась активность диких животных.",
+                    "Маги заметили нестабильный поток энергии возле кристаллических полей.",
+                    "После засухи жители стали чаще объединяться у речных переправ."
+                };
+                eventText = events[random.nextInt(events.length)];
+            }
+            saveWorld();
+        }
+
+        for (ResourceNode node : foodNodes) if (node != null) {
+            node.amount = Math.min(node.maxAmount, node.amount + node.regenRate * scaled);
+        }
+        for (ResourceNode node : oreNodes) if (node != null) {
+            node.amount = Math.min(node.maxAmount, node.amount + node.regenRate * scaled);
+        }
+        for (int i = agents.size() - 1; i >= 0; i--) {
+            Agent a = agents.get(i);
+            updateAgent(a, scaled);
+            if (a.health <= 0f) {
+                if (selected == a.id) selected = -1;
+                agents.remove(i);
+                eventText = "Житель #" + (a.id + 1) + " погиб от истощения. Мир продолжает жить.";
+            }
+        }
+        population = agents.size();
+    }
+
+    private void tryBirths() {
+        if (agents.size() >= MAX_POPULATION || agents.size() < 2) return;
+        for (Agent mother : agents) {
+            if (!mother.female || mother.age < 18 || mother.age > 42 || mother.health < 75f ||
+                mother.hunger > 35f || mother.thirst > 35f) continue;
+            Agent father = null;
+            float nearest = 6.5f * 6.5f;
+            for (Agent candidate : agents) {
+                if (candidate == mother || candidate.female || candidate.age < 18 ||
+                    candidate.health < 70f || candidate.hunger > 45f || candidate.thirst > 45f) continue;
+                float dx = candidate.x - mother.x, dz = candidate.z - mother.z;
+                float d = dx * dx + dz * dz;
+                if (d < nearest) { nearest = d; father = candidate; }
+            }
+            if (father != null && random.nextFloat() < 0.16f) {
+                int race = random.nextBoolean() ? mother.race : father.race;
+                Agent child = new Agent(nextAgentId++, mother.x + (random.nextFloat() - 0.5f) * 1.2f,
+                    mother.z + (random.nextFloat() - 0.5f) * 1.2f, race, 0,
+                    "Собиратель", SKIN_COLORS[race], HAIR_COLORS[random.nextInt(HAIR_COLORS.length)],
+                    0.62f, 0.62f);
+                child.female = random.nextBoolean();
+                child.hunger = 10f;
+                child.thirst = 10f;
+                child.health = 100f;
+                chooseTarget(child);
+                agents.add(child);
+                eventText = "В мире родился ребёнок. Население постепенно растёт.";
+                if (agents.size() >= MAX_POPULATION) break;
+            }
+        }
+    }
+
+
 
     @Override
     public void onSurfaceCreated(GL10 unused, EGLConfig config) {
