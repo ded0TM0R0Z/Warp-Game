@@ -30,6 +30,7 @@ public final class CombatSystem {
     }
     public static final class Result {
         public final int damage; public final boolean critical, dodged, defeated;
+        private boolean experienceClaimed;
         private Result(int damage,boolean critical,boolean dodged,boolean defeated){
             this.damage=damage;this.critical=critical;this.dodged=dodged;this.defeated=defeated;
         }
@@ -97,6 +98,10 @@ public final class CombatSystem {
     /** Awards caller-defined encounter XP only when the supplied attack actually defeated its target. */
     public int awardExperienceForDefeat(Fighter victor,Result result,int experienceReward){
         if(victor==null||result==null||!result.defeated||experienceReward<=0)return 0;
+        synchronized(result){
+            if(result.experienceClaimed)return 0;
+            result.experienceClaimed=true;
+        }
         return victor.character.addExperience(experienceReward);
     }
 }
