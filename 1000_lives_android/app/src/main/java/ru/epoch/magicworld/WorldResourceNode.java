@@ -19,14 +19,20 @@ public final class WorldResourceNode {
     /** Regenerating nodes model renewable forage, springs and other natural resources. */
     public WorldResourceNode(long id, Type type, float x, float z, float amount,
                              float regenerationPerSecond) {
+        this(id, type, x, z, amount, amount, regenerationPerSecond);
+    }
+
+    /** Allows an exhausted natural node to recover toward a configured carrying capacity. */
+    public WorldResourceNode(long id, Type type, float x, float z, float amount,
+                             float maximumAmount, float regenerationPerSecond) {
         if (id < 0L) throw new IllegalArgumentException("id must be non-negative");
         if (type == null) throw new IllegalArgumentException("type is required");
         this.id = id;
         this.type = type;
         this.x = finite(x);
         this.z = finite(z);
-        this.amount = Math.max(0f, finite(amount));
-        this.maximumAmount = this.amount;
+        this.maximumAmount = Math.max(0f, finite(maximumAmount));
+        this.amount = Math.min(this.maximumAmount, Math.max(0f, finite(amount)));
         this.regenerationPerSecond = Math.max(0f, finite(regenerationPerSecond));
     }
 
