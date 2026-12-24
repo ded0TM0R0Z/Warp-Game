@@ -98,12 +98,37 @@ final class WorldPathfinder {
                 }
                 if (cursor != start) return null;
                 Collections.reverse(reversed);
-                float[] xs = new float[reversed.size()];
-                float[] zs = new float[reversed.size()];
-                for (int i = 0; i < reversed.size(); i++) {
-                    int node = reversed.get(i);
-                    xs[i] = worldX(node % GRID_X);
-                    zs[i] = worldZ(node / GRID_X);
+                // String-pull the A* cell chain: keep the farthest visible waypoint and
+                // remove unnecessary 45-degree/90-degree turns on otherwise clear ground.
+                ArrayList<Float> smoothX = new ArrayList<>();
+                ArrayList<Float> smoothZ = new ArrayList<>();
+                float anchorX = fromX;
+                float anchorZ = fromZ;
+                int anchorIndex = -1;
+                while (anchorIndex < reversed.size() - 1) {
+                    int bestIndex = anchorIndex + 1;
+                    for (int candidate = reversed.size() - 1;
+                         candidate > anchorIndex; candidate--) {
+                        int node = reversed.get(candidate);
+                        float candidateX = worldX(node % GRID_X);
+                        float candidateZ = worldZ(node / GRID_X);
+                        if (hasDirectPath(anchorX, anchorZ, candidateX, candidateZ, wildlife)) {
+                            bestIndex = candidate;
+                            break;
+                        }
+                    }
+                    int bestNode = reversed.get(bestIndex);
+                    anchorX = worldX(bestNode % GRID_X);
+                    anchorZ = worldZ(bestNode / GRID_X);
+                    smoothX.add(anchorX);
+                    smoothZ.add(anchorZ);
+                    anchorIndex = bestIndex;
+                }
+                float[] xs = new float[smoothX.size()];
+                float[] zs = new float[smoothZ.size()];
+                for (int i = 0; i < smoothX.size(); i++) {
+                    xs[i] = smoothX.get(i);
+                    zs[i] = smoothZ.get(i);
                 }
                 return new Route(xs, zs, gridX(toX), gridZ(toZ), wildlife);
             }
