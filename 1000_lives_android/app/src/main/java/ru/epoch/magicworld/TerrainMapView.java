@@ -17,6 +17,8 @@ import java.util.Random;
 import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
 
+import ru.epoch.magicworld.rpg.RpgCharacter;
+
 /**
  * Map-only renderer. All terrain, vegetation, banks and water are baked once into static VBOs.
  * The frame loop performs only camera math, chunk frustum tests and draw calls.
@@ -26,6 +28,8 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         void onProgress(int percentage, String stage);
         void onReady();
     }
+
+    public interface TrainingListener { void onTrainingStatusChanged(String status); }
 
     public interface ResidentSelectionListener {
         void onResidentSelected(ResidentProfile resident, ResidentDecisionEngine.Goal goal,
@@ -40,6 +44,28 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
     public void setResidentSelectionListener(ResidentSelectionListener listener) {
         residentSelectionListener = listener;
+    }
+
+    public void setPlayerTraining(RpgCharacter character, TrainingListener listener) {
+        playerCharacter = character;
+        trainingListener = listener;
+        lastTrainingUiStatus = "";
+        attributeTrainingSystem.resetRealtimeAnchor();
+    }
+
+    private void updateAttributeTraining(long realtimeNowMs) {
+        RpgCharacter character = playerCharacter;
+        if (character == null || !firstPersonEnabled) return;
+        AttributeTrainingSystem.Update update = attributeTrainingSystem.update(
+            playerX, playerZ, realtimeNowMs, character);
+        if (!update.status.equals(lastTrainingUiStatus) || update.experienceAwarded > 0) {
+            lastTrainingUiStatus = update.status;
+            TrainingListener listener = trainingListener;
+            if (listener != null) {
+                String status = update.status;
+                uiHandler.post(() -> listener.onTrainingStatusChanged(status));
+            }
+        }
     }
     private static final float MIN_CAMERA_DISTANCE = 24f;
     private static final float HALF_WIDTH = MapGeography.MAP_WIDTH * 0.5f;
@@ -149,6 +175,12 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private long lastPlayerFrameMs = Long.MIN_VALUE;
     private float savedMapDistance = 650f;
     private final FirstPersonCollisionWorld firstPersonCollisions = new FirstPersonCollisionWorld();
+    private final AttributeTrainingSystem attributeTrainingSystem = new AttributeTrainingSystem();
+    private volatile RpgCharacter playerCharacter;
+    private volatile TrainingListener trainingListener;
+    private String lastTrainingUiStatus = "";
+    private GpuMesh firstPersonHandsMesh;
+    private final float[] firstPersonHandsMvp = new float[16];
     private long lastDynamicCollisionSyncMs = Long.MIN_VALUE;
     private volatile boolean playerSpawnNeedsResolve;
 
@@ -176,6 +208,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     @Override
     public void onPause() {
         clockHandler.removeCallbacks(clockTick);
+        attributeTrainingSystem.resetRealtimeAnchor();
         super.onPause();
     }
 
@@ -329,6 +362,27 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         tintUniform = GLES20.glGetUniformLocation(program, "uTintColor");
 
         buildWorldGeometry();
+        buildFirstPersonHands();
+    }
+
+    private void buildFirstPersonHands() {
+        FloatBuilder hands = new FloatBuilder(1800);
+        int sleeve = 0xff34483a;
+        int skin = 0xffc18d70;
+        appendCylinderBetween(hands, -0.78f, -0.62f, -1.55f,
+            -0.39f, -0.43f, -0.92f, 0.13f, sleeve, 10);
+        appendCylinderBetween(hands, 0.78f, -0.62f, -1.55f,
+            0.39f, -0.43f, -0.92f, 0.13f, sleeve, 10);
+        appendSphere(hands, -0.37f, -0.43f, -0.91f, 0.15f, 0.12f, 0.16f, skin, 5, 8);
+        appendSphere(hands, 0.37f, -0.43f, -0.91f, 0.15f, 0.12f, 0.16f, skin, 5, 8);
+        for (int i = 0; i < 4; i++) {
+            float offset = (i - 1.5f) * 0.055f;
+            appendCylinderBetween(hands, -0.43f + offset, -0.46f, -0.88f,
+                -0.40f + offset, -0.49f, -0.78f, 0.027f, skin, 6);
+            appendCylinderBetween(hands, 0.43f - offset, -0.46f, -0.88f,
+                0.40f - offset, -0.49f, -0.78f, 0.027f, skin, 6);
+        }
+        firstPersonHandsMesh = upload(hands);
     }
 
     @Override
@@ -349,6 +403,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
         if (firstPersonEnabled) {
             updatePlayerMovement(realtimeNowMs);
+            updateAttributeTraining(realtimeNowMs);
             float eyeX = playerX;
             float eyeY = MapGeography.walkingHeight(playerX, playerZ) + 1.72f;
             float pitchCos = (float)Math.cos(playerPitch);
@@ -391,6 +446,15 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         drawWildlife(worldTimeMs);
         drawPredators(worldTimeMs);
         drawResidents(worldTimeMs);
+        if (firstPersonEnabled && firstPersonHandsMesh != null) {
+            Matrix.setIdentityM(firstPersonHandsMvp, 0);
+            Matrix.multiplyMM(firstPersonHandsMvp, 0, projection, 0, firstPersonHandsMvp, 0);
+            GLES20.glUniformMatrix4fv(matrixUniform, 1, false, firstPersonHandsMvp, 0);
+            GLES20.glDisable(GLES20.GL_DEPTH_TEST);
+            drawMesh(firstPersonHandsMesh);
+            GLES20.glEnable(GLES20.GL_DEPTH_TEST);
+            GLES20.glUniformMatrix4fv(matrixUniform, 1, false, viewProjection, 0);
+        }
 
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
         boundArrayBuffer = 0;
