@@ -18,6 +18,8 @@ final class FirstPersonCollisionWorld {
     private final Map<Long, ArrayList<Collider>> staticCells = new HashMap<>();
     private final Map<Long, ArrayList<Collider>> dynamicCells = new HashMap<>();
 
+    void clearStatic() { staticCells.clear(); }
+
     void addStaticCircle(float x, float z, float radius) {
         addCircle(staticCells, x, z, radius);
     }
