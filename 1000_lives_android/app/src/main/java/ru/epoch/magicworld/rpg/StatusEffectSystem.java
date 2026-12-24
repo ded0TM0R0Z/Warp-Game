@@ -1,6 +1,7 @@
 package ru.epoch.magicworld.rpg;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -15,6 +16,19 @@ public final class StatusEffectSystem {
     public enum Type {
         POISON, BURN, REGENERATION, MANA_REGENERATION,
         FOCUS, WEAKNESS, GUARD, EXPOSED
+    }
+
+    /** Read-only effect information for resident panels and combat previews. */
+    public static final class EffectSnapshot {
+        public final Type type;
+        public final int magnitude;
+        public final long remainingMs;
+
+        private EffectSnapshot(Type type, int magnitude, long remainingMs) {
+            this.type = type;
+            this.magnitude = magnitude;
+            this.remainingMs = remainingMs;
+        }
     }
 
     public static final class TickResult {
@@ -120,6 +134,23 @@ public final class StatusEffectSystem {
             if (characterEntry.getValue().isEmpty()) characters.remove();
         }
         return results;
+    }
+
+    /** Returns active effects in stable application order without exposing mutable state. */
+    public List<EffectSnapshot> getActiveEffects(RpgCharacter character, long nowMs) {
+        if (character == null || nowMs < 0) return Collections.emptyList();
+        Map<Type, ActiveEffect> effects = active.get(character);
+        if (effects == null || effects.isEmpty()) return Collections.emptyList();
+        List<EffectSnapshot> snapshots = new ArrayList<>();
+        for (ActiveEffect effect : effects.values()) {
+            long remaining = effect.expiresAt <= nowMs ? 0 : effect.expiresAt - nowMs;
+            if (remaining > 0) snapshots.add(new EffectSnapshot(effect.type, effect.magnitude, remaining));
+        }
+        return Collections.unmodifiableList(snapshots);
+    }
+
+    public int getMagnitude(RpgCharacter character, Type type) {
+        return modifier(character, type);
     }
 
     public boolean has(RpgCharacter character, Type type) {
