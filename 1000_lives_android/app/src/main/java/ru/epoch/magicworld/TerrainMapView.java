@@ -168,10 +168,10 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private volatile float playerForwardInput;
     private volatile float playerStrafeInput;
     private volatile float playerTurnInput;
-    private float playerX;
-    private float playerZ;
-    private float playerYaw;
-    private float playerPitch;
+    private volatile float playerX;
+    private volatile float playerZ;
+    private volatile float playerYaw;
+    private volatile float playerPitch;
     private long lastPlayerFrameMs = Long.MIN_VALUE;
     private float savedMapDistance = 650f;
     private final FirstPersonCollisionWorld firstPersonCollisions = new FirstPersonCollisionWorld();
