@@ -24,11 +24,14 @@ public final class PlayerInfoPanel extends LinearLayout {
     private final TextView title;
     private final TextView subtitle;
     private final TextView content;
-    private final LinearLayout attributeActions;
+    private final LinearLayout actionControls;
     private final TextView[] tabs = new TextView[4];
+    private final PlayerModelPreview modelPreview;
     private final RpgProfile profile;
     private int selectedTab;
     private CloseListener closeListener;
+    private Runnable equipmentChangedListener;
+    private Runnable profileChangedListener;
     private String trainingStatus = "Тренировка: войдите в одну из специальных зон.";
 
     public PlayerInfoPanel(Context context, RpgProfile playerProfile) {
@@ -74,47 +77,42 @@ public final class PlayerInfoPanel extends LinearLayout {
             tab.setOnClickListener(v -> { selectedTab = index; refresh(); });
         }
 
+        LinearLayout body = new LinearLayout(context);
+        body.setOrientation(HORIZONTAL);
+        LayoutParams bodyParams = new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f);
+        bodyParams.topMargin = dp(8);
+        addView(body, bodyParams);
+        modelPreview = new PlayerModelPreview(context, profile);
+        LayoutParams modelParams = new LayoutParams(0, LayoutParams.MATCH_PARENT, 0.42f);
+        modelParams.rightMargin = dp(7);
+        body.addView(modelPreview, modelParams);
         ScrollView scroll = new ScrollView(context);
         scroll.setFillViewport(true);
-        LayoutParams scrollParams = new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f);
-        scrollParams.topMargin = dp(8);
-        addView(scroll, scrollParams);
+        body.addView(scroll, new LayoutParams(0, LayoutParams.MATCH_PARENT, 0.58f));
+        LinearLayout contentColumn = new LinearLayout(context);
+        contentColumn.setOrientation(VERTICAL);
+        scroll.addView(contentColumn, new android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT));
         content = text(context, "", 12, 0xffe4eadf, false);
         content.setGravity(Gravity.TOP | Gravity.LEFT);
         content.setPadding(dp(4), dp(5), dp(4), dp(8));
         content.setLineSpacing(dp(3), 1f);
-        scroll.addView(content, new android.widget.FrameLayout.LayoutParams(
-            android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT));
-
-        attributeActions = new LinearLayout(context);
-        attributeActions.setOrientation(HORIZONTAL);
-        attributeActions.setGravity(Gravity.CENTER);
-        LayoutParams actionsParams = new LayoutParams(LayoutParams.MATCH_PARENT, dp(36));
-        actionsParams.topMargin = dp(6);
-        addView(attributeActions, actionsParams);
-        addAttributeAction(context, "СИЛА +", "strength");
-        addAttributeAction(context, "ВЫНОСЛИВОСТЬ +", "endurance");
-        addAttributeAction(context, "МУДРОСТЬ +", "wisdom");
-        attributeActions.setVisibility(GONE);
+        contentColumn.addView(content, new LayoutParams(
+            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        actionControls = new LinearLayout(context);
+        actionControls.setOrientation(VERTICAL);
+        actionControls.setPadding(dp(3), dp(4), dp(3), dp(8));
+        actionControls.setVisibility(GONE);
+        contentColumn.addView(actionControls, new LayoutParams(
+            LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         refresh();
     }
 
-    private void addAttributeAction(Context context, String label, String attribute) {
-        TextView action = text(context, label, 9, 0xffe6eee2, true);
-        action.setGravity(Gravity.CENTER);
-        action.setBackground(background(0xff304535, 0xff78916d));
-        LayoutParams params = new LayoutParams(0, LayoutParams.MATCH_PARENT, 1f);
-        params.leftMargin = dp(3);
-        params.rightMargin = dp(3);
-        attributeActions.addView(action, params);
-        action.setOnClickListener(v -> {
-            if (profile.getCharacter().spendAttributePoint(attribute)) refresh();
-        });
-    }
-
     public void setCloseListener(CloseListener listener) { closeListener = listener; }
-
+    public void setEquipmentChangedListener(Runnable listener) { equipmentChangedListener = listener; }
+    public void setProfileChangedListener(Runnable listener) { profileChangedListener = listener; }
+    public void refreshContent() { refresh(); }
     public void setTrainingStatus(String status) {
         if (status == null || status.equals(trainingStatus)) return;
         trainingStatus = status;
@@ -128,18 +126,135 @@ public final class PlayerInfoPanel extends LinearLayout {
                 active ? 0xff9bb78a : 0xff455849));
             tabs[i].setTextColor(active ? 0xffffffff : 0xffc7d2c2);
         }
+        modelPreview.invalidate();
         RpgCharacter c = profile.getCharacter();
-        attributeActions.setVisibility(selectedTab == 1 && c.getUnspentAttributePoints() > 0
-            ? VISIBLE : GONE);
         subtitle.setText("Игрок · уровень " + c.getLevel() + " · " + c.getExperience()
             + " / " + c.getExperienceToNextLevel() + " XP");
+        actionControls.removeAllViews();
+        actionControls.setVisibility(GONE);
         switch (selectedTab) {
-            case 1: content.setText(attributes(c)); break;
-            case 2: content.setText(inventory(profile.getInventory(), profile.getEquipment())); break;
-            case 3: content.setText(skills(profile.getMagic())); break;
+            case 1:
+                content.setText(attributes(c));
+                updateAttributeControls(c);
+                break;
+            case 2:
+                content.setText(inventory(profile.getInventory(), profile.getEquipment()));
+                updateInventoryControls();
+                break;
+            case 3:
+                content.setText(skills(profile.getMagic()));
+                updateSkillControls();
+                break;
             default: content.setText(overview(c, profile.getEquipment())); break;
         }
         content.setText(content.getText() + "\n\nТРЕНИРОВКА\n" + trainingStatus);
+    }
+
+    private void updateAttributeControls(RpgCharacter character) {
+        actionControls.setVisibility(VISIBLE);
+        actionControls.addView(text(getContext(), "РАСПРЕДЕЛЕНИЕ ОЧКОВ", 10,
+            0xffaebca8, true), new LayoutParams(LayoutParams.MATCH_PARENT, dp(28)));
+        String[][] attributes = {
+            {"strength", "Сила"}, {"intelligence", "Интеллект"},
+            {"magic", "Магия"}, {"wisdom", "Мудрость"},
+            {"dexterity", "Ловкость"}, {"endurance", "Выносливость"},
+            {"charisma", "Харизма"}
+        };
+        for (String[] attribute : attributes) {
+            LinearLayout row = new LinearLayout(getContext());
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            TextView label = text(getContext(), attribute[1], 11, 0xffe4eadf, false);
+            row.addView(label, new LayoutParams(0, dp(34), 1f));
+            TextView add = text(getContext(), "+1", 11, 0xffffffff, true);
+            add.setGravity(Gravity.CENTER);
+            add.setBackground(background(0xff405b43, 0xff9bb78a));
+            boolean enabled = character.getUnspentAttributePoints() > 0;
+            add.setEnabled(enabled);
+            add.setAlpha(enabled ? 1f : 0.35f);
+            row.addView(add, new LayoutParams(dp(42), dp(30)));
+            add.setOnClickListener(v -> {
+                if (character.spendAttributePoint(attribute[0])) refresh();
+            });
+            actionControls.addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, dp(36)));
+        }
+        actionControls.addView(text(getContext(),
+            "Осталось очков: " + character.getUnspentAttributePoints(), 10, 0xffaebca8, false),
+            new LayoutParams(LayoutParams.MATCH_PARENT, dp(24)));
+    }
+
+    private void updateSkillControls() {
+        actionControls.setVisibility(VISIBLE);
+        RpgCharacter character = profile.getCharacter();
+        MagicSystem magic = profile.getMagic();
+        actionControls.addView(text(getContext(),
+            "Очки навыков: " + character.getUnspentSkillPoints(), 10, 0xffaebca8, true),
+            new LayoutParams(LayoutParams.MATCH_PARENT, dp(28)));
+        for (MagicSystem.Skill skill : MagicSystem.Skill.values()) {
+            int rank = magic.getRank(skill);
+            if (rank >= 5) continue;
+            final MagicSystem.Skill selected = skill;
+            String label = rank == 0 ? "ИЗУЧИТЬ: " : "УЛУЧШИТЬ: ";
+            TextView button = actionButton(label + MagicSystem.getSpell(skill).name
+                + (rank == 0 ? "" : " · " + rank + " → " + (rank + 1)), () -> {
+                    boolean changed = rank == 0
+                        ? magic.learn(selected, character) : magic.upgrade(selected, character);
+                    if (changed) {
+                        refresh();
+                        if (profileChangedListener != null) profileChangedListener.run();
+                    }
+                });
+            boolean enabled = character.getUnspentSkillPoints() > 0;
+            button.setEnabled(enabled);
+            button.setAlpha(enabled ? 1f : 0.35f);
+            actionControls.addView(button, new LayoutParams(LayoutParams.MATCH_PARENT, dp(38)));
+        }
+    }
+
+    private void updateInventoryControls() {
+        Inventory inventory = profile.getInventory();
+        Equipment equipment = profile.getEquipment();
+        boolean hasActions = false;
+        for (Inventory.Stack stack : inventory.getStacks()) {
+            Item item = stack.getItem();
+            if (item.getType() != Item.Type.WEAPON && item.getType() != Item.Type.ARMOR) continue;
+            hasActions = true;
+            TextView equip = actionButton("НАДЕТЬ: " + item.getName(), () -> {
+                if (equipment.equip(item.getId(), inventory)) {
+                    refresh();
+                    if (equipmentChangedListener != null) equipmentChangedListener.run();
+                }
+            });
+            actionControls.addView(equip, new LayoutParams(LayoutParams.MATCH_PARENT, dp(38)));
+        }
+        if (equipment.getWeapon() != null) {
+            hasActions = true;
+            TextView unequip = actionButton("СНЯТЬ ОРУЖИЕ", () -> {
+                if (equipment.unequip(Item.Type.WEAPON, inventory)) {
+                    refresh();
+                    if (equipmentChangedListener != null) equipmentChangedListener.run();
+                }
+            });
+            actionControls.addView(unequip, new LayoutParams(LayoutParams.MATCH_PARENT, dp(38)));
+        }
+        if (equipment.getArmor() != null) {
+            hasActions = true;
+            TextView unequip = actionButton("СНЯТЬ БРОНЮ", () -> {
+                if (equipment.unequip(Item.Type.ARMOR, inventory)) {
+                    refresh();
+                    if (equipmentChangedListener != null) equipmentChangedListener.run();
+                }
+            });
+            actionControls.addView(unequip, new LayoutParams(LayoutParams.MATCH_PARENT, dp(38)));
+        }
+        actionControls.setVisibility(hasActions ? VISIBLE : GONE);
+    }
+
+    private TextView actionButton(String label, Runnable action) {
+        TextView button = text(getContext(), label, 10, 0xffffffff, true);
+        button.setGravity(Gravity.CENTER);
+        button.setBackground(background(0xff405b43, 0xff9bb78a));
+        button.setOnClickListener(v -> action.run());
+        return button;
     }
 
     private String overview(RpgCharacter c, Equipment equipment) {

@@ -1,6 +1,7 @@
 package ru.epoch.magicworld;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -18,6 +19,9 @@ import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
 
 import ru.epoch.magicworld.rpg.RpgCharacter;
+import ru.epoch.magicworld.rpg.Item;
+import ru.epoch.magicworld.rpg.ItemCatalog;
+import ru.epoch.magicworld.rpg.RpgProfile;
 
 /**
  * Map-only renderer. All terrain, vegetation, banks and water are baked once into static VBOs.
@@ -35,6 +39,10 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         void onResidentSelected(ResidentProfile resident, ResidentDecisionEngine.Goal goal,
                                 float relationship);
         void onSelectionCleared();
+    }
+
+    public interface PlayerHarvestListener {
+        void onHarvest(String message, boolean success);
     }
 
     private final LoadListener loadListener;
@@ -68,6 +76,10 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         }
     }
     private static final float MIN_CAMERA_DISTANCE = 24f;
+    private static final float MAX_WALKABLE_GRADE = 0.58f;
+    private static final float MAX_STEP_HEIGHT = 0.42f;
+    private static final float PLAYER_JUMP_SPEED = 7.2f;
+    private static final float PLAYER_GRAVITY = 19.5f;
     private static final float HALF_WIDTH = MapGeography.MAP_WIDTH * 0.5f;
     private static final float HALF_DEPTH = MapGeography.MAP_DEPTH * 0.5f;
     private static final int FLOATS_PER_VERTEX = 10;
@@ -172,9 +184,15 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private volatile float playerZ;
     private volatile float playerYaw;
     private volatile float playerPitch;
+    private volatile boolean jumpRequested;
+    private float playerVerticalOffset;
+    private float playerVerticalVelocity;
     private long lastPlayerFrameMs = Long.MIN_VALUE;
     private float savedMapDistance = 650f;
     private final FirstPersonCollisionWorld firstPersonCollisions = new FirstPersonCollisionWorld();
+    private final java.util.ArrayList<WorldResourceNode> playerResourceNodes = new java.util.ArrayList<>();
+    private long nextPlayerResourceId = 10_000_000L;
+    private static final long PLAYER_RESOURCE_OWNER_ID = Long.MIN_VALUE + 17L;
     private final AttributeTrainingSystem attributeTrainingSystem = new AttributeTrainingSystem();
     private volatile RpgCharacter playerCharacter;
     private volatile TrainingListener trainingListener;
@@ -290,7 +308,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             firstPersonEnabled = true;
             cameraTransitionToFirstPerson = true;
         } else {
-            float eyeY = MapGeography.walkingHeight(playerX, playerZ) + 1.72f;
+            float eyeY = MapGeography.walkingHeight(playerX, playerZ) + 1.72f + playerVerticalOffset;
             float pitchCos = (float)Math.cos(playerPitch);
             cameraTransitionStartEye[0] = playerX;
             cameraTransitionStartEye[1] = eyeY;
@@ -300,6 +318,9 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             cameraTransitionStartTarget[2] = playerZ - (float)Math.cos(playerYaw) * pitchCos;
 
             firstPersonEnabled = false;
+            playerVerticalOffset = 0f;
+            playerVerticalVelocity = 0f;
+            jumpRequested = false;
             cameraX = playerX;
             cameraZ = playerZ;
             cameraYaw = playerYaw;
@@ -320,6 +341,124 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     }
 
     public boolean isFirstPersonEnabled() { return firstPersonEnabled; }
+    public float getPlayerX() { return playerX; }
+    public float getPlayerZ() { return playerZ; }
+
+    public void respawnAtForest() {
+        queueEvent(() -> {
+            playerX = PlayerSpawnPoint.X;
+            playerZ = PlayerSpawnPoint.Z;
+            playerYaw = 0f;
+            playerPitch = 0f;
+            playerVerticalOffset = 0f;
+            playerVerticalVelocity = 0f;
+            jumpRequested = false;
+            cameraX = playerX;
+            cameraZ = playerZ;
+            cameraYaw = playerYaw;
+            playerForwardInput = 0f;
+            playerStrafeInput = 0f;
+            playerTurnInput = 0f;
+            playerPositionInitialized = true;
+            playerSpawnNeedsResolve = true;
+            firstPersonEnabled = true;
+            cameraTransitionActive = false;
+            cameraTransitionToFirstPerson = false;
+            lastPlayerFrameMs = Long.MIN_VALUE;
+            requestRender();
+        });
+    }
+
+    public void requestJump() {
+        if (firstPersonEnabled) {
+            jumpRequested = true;
+            requestRender();
+        }
+    }
+
+    /** Harvests a nearby generated tree, log, rock or ore vein. */
+    public void harvestNearestResource(RpgProfile profile, PlayerHarvestListener listener) {
+        if (profile == null) {
+            if (listener != null) listener.onHarvest("Профиль игрока недоступен.", false);
+            return;
+        }
+        queueEvent(() -> {
+            if (!firstPersonEnabled) {
+                postHarvestResult(listener, "Сначала войдите в игровой режим.", false);
+                return;
+            }
+            WorldResourceNode nearest = null;
+            float bestDistanceSquared = 3.2f * 3.2f;
+            for (WorldResourceNode node : playerResourceNodes) {
+                if (node.isDepleted()) continue;
+                float dx = node.x() - playerX, dz = node.z() - playerZ;
+                float d = dx * dx + dz * dz;
+                if (d < bestDistanceSquared) { bestDistanceSquared = d; nearest = node; }
+            }
+            if (nearest == null) {
+                postHarvestResult(listener, "Рядом нет дерева, камня или рудной жилы.", false);
+                return;
+            }
+            Item item = playerItemFor(nearest.type());
+            if (item == null || !nearest.reserve(PLAYER_RESOURCE_OWNER_ID)) {
+                postHarvestResult(listener, "Этот ресурс сейчас недоступен.", false);
+                return;
+            }
+            int quantity = (int)Math.floor(nearest.harvest(PLAYER_RESOURCE_OWNER_ID, 1f) + 0.0001f);
+            nearest.release(PLAYER_RESOURCE_OWNER_ID);
+            if (quantity <= 0) {
+                postHarvestResult(listener, "Не удалось добыть ресурс.", false);
+                return;
+            }
+            WorldResourceNode node = nearest;
+            uiHandler.post(() -> {
+                int accepted = profile.getInventory().add(item, quantity);
+                queueEvent(() -> {
+                    if (accepted < quantity) node.restoreHarvested(quantity - accepted);
+                    persistPlayerResourceAmount(node);
+                });
+                postHarvestResult(listener, accepted > 0
+                    ? "Получено: " + item.getName() + " ×" + accepted
+                    : "Инвентарь заполнен. Освободите место.", accepted > 0);
+            });
+        });
+    }
+
+    private void postHarvestResult(PlayerHarvestListener listener, String message, boolean success) {
+        if (listener != null) uiHandler.post(() -> listener.onHarvest(message, success));
+    }
+
+    private static Item playerItemFor(WorldResourceNode.Type type) {
+        switch (type) {
+            case WOOD: return ItemCatalog.get("wood");
+            case STONE: return ItemCatalog.get("stone");
+            case ORE: return ItemCatalog.get("copper_ore");
+            case FOOD: return ItemCatalog.get("berries");
+            default: return null;
+        }
+    }
+
+    private void registerPlayerResource(WorldResourceNode.Type type, float x, float z, float amount) {
+        if (playerResourceNodes.size() >= 12_000) return;
+        float capacity = Math.max(1f, Math.round(amount));
+        String key = playerResourceStateKey(type, x, z);
+        SharedPreferences state = getContext().getSharedPreferences(
+            "1000_lives_resource_state", Context.MODE_PRIVATE);
+        float remaining = Math.max(0f, Math.min(capacity, state.getFloat(key, capacity)));
+        if (remaining > 0.001f)
+            playerResourceNodes.add(new WorldResourceNode(nextPlayerResourceId++, type, x, z, remaining));
+    }
+
+    private void persistPlayerResourceAmount(WorldResourceNode node) {
+        if (node == null) return;
+        String key = playerResourceStateKey(node.type(), node.x(), node.z());
+        getContext().getSharedPreferences("1000_lives_resource_state", Context.MODE_PRIVATE)
+            .edit().putFloat(key, node.amount()).apply();
+    }
+
+    private static String playerResourceStateKey(WorldResourceNode.Type type, float x, float z) {
+        return "resource_" + type.name() + "_" + Math.round(x * 10f) + "_" + Math.round(z * 10f);
+    }
 
     public void setFirstPersonMove(float forward, float strafe) {
         playerForwardInput = Math.max(-1f, Math.min(1f, forward));
@@ -345,6 +484,17 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         float dt = Math.max(0f, Math.min(0.05f, (nowMs - lastPlayerFrameMs) / 1000f));
         lastPlayerFrameMs = nowMs;
         playerYaw += playerTurnInput * 1.8f * dt;
+        if (jumpRequested && playerVerticalOffset <= 0.001f && playerVerticalVelocity <= 0.001f)
+            playerVerticalVelocity = PLAYER_JUMP_SPEED;
+        jumpRequested = false;
+        if (playerVerticalOffset > 0f || playerVerticalVelocity > 0f) {
+            playerVerticalVelocity -= PLAYER_GRAVITY * dt;
+            playerVerticalOffset += playerVerticalVelocity * dt;
+            if (playerVerticalOffset <= 0f) {
+                playerVerticalOffset = 0f;
+                playerVerticalVelocity = 0f;
+            }
+        }
         float forward = playerForwardInput;
         float strafe = playerStrafeInput;
         float magnitude = (float)Math.sqrt(forward * forward + strafe * strafe);
@@ -354,6 +504,21 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             + (float)Math.cos(playerYaw) * strafe) * speed * dt;
         float deltaZ = (-(float)Math.cos(playerYaw) * forward
             + (float)Math.sin(playerYaw) * strafe) * speed * dt;
+        float horizontalDistance = (float)Math.sqrt(deltaX * deltaX + deltaZ * deltaZ);
+        if (horizontalDistance > 0.0001f) {
+            float currentGround = MapGeography.walkingHeight(playerX, playerZ);
+            float nextGround = MapGeography.walkingHeight(playerX + deltaX, playerZ + deltaZ);
+            float rise = nextGround - currentGround;
+            float grade = rise > 0f ? rise / horizontalDistance : 0f;
+            if (rise > MAX_STEP_HEIGHT || grade > MAX_WALKABLE_GRADE) {
+                deltaX = 0f;
+                deltaZ = 0f;
+            } else if (rise > 0f) {
+                float uphillFactor = 1f / (1f + grade * 1.75f);
+                deltaX *= uphillFactor;
+                deltaZ *= uphillFactor;
+            }
+        }
         refreshDynamicCollisions(nowMs, false);
         float[] resolved = firstPersonCollisions.move(playerX, playerZ, deltaX, deltaZ);
         playerX = Math.max(-HALF_WIDTH + FirstPersonCollisionWorld.PLAYER_RADIUS,
@@ -419,7 +584,6 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
         buildWorldGeometry();
         buildPlayerAvatar();
-        buildFirstPersonHands();
     }
 
     private void buildPlayerAvatar() {
@@ -509,7 +673,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             float endEyeX, endEyeY, endEyeZ, endTargetX, endTargetY, endTargetZ;
             if (cameraTransitionToFirstPerson) {
                 endEyeX = playerX;
-                endEyeY = MapGeography.walkingHeight(playerX, playerZ) + 1.72f;
+                endEyeY = MapGeography.walkingHeight(playerX, playerZ) + 1.72f + playerVerticalOffset;
                 endEyeZ = playerZ;
                 float pitchCos = (float)Math.cos(playerPitch);
                 endTargetX = endEyeX + (float)Math.sin(playerYaw) * pitchCos;
@@ -544,7 +708,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         } else if (firstPersonEnabled) {
             updatePlayerMovement(realtimeNowMs);
             float eyeX = playerX;
-            float eyeY = MapGeography.walkingHeight(playerX, playerZ) + 1.72f;
+            float eyeY = MapGeography.walkingHeight(playerX, playerZ) + 1.72f + playerVerticalOffset;
             float pitchCos = (float)Math.cos(playerPitch);
             float targetX = eyeX + (float)Math.sin(playerYaw) * pitchCos;
             float targetY = eyeY + (float)Math.sin(playerPitch);
@@ -587,16 +751,6 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         drawPredators(worldTimeMs);
         drawResidents(worldTimeMs);
         if (!firstPersonEnabled && playerPositionInitialized) drawPlayerAvatar();
-        if (firstPersonEnabled && !cameraTransitionActive && firstPersonHandsMesh != null) {
-            GLES20.glUniformMatrix4fv(matrixUniform, 1, false, projection, 0);
-            Matrix.setIdentityM(animalNormalRotation, 0);
-            GLES20.glUniformMatrix4fv(normalRotationUniform, 1, false, animalNormalRotation, 0);
-            GLES20.glUniform4f(tintUniform, 1f, 1f, 1f, 1f);
-            GLES20.glDisable(GLES20.GL_DEPTH_TEST);
-            drawMesh(firstPersonHandsMesh);
-            GLES20.glEnable(GLES20.GL_DEPTH_TEST);
-            GLES20.glUniformMatrix4fv(matrixUniform, 1, false, viewProjection, 0);
-        }
 
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
         boundArrayBuffer = 0;
@@ -613,6 +767,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
     private void buildWorldGeometry() {
         firstPersonCollisions.clearStatic();
+        playerResourceNodes.clear();
         reportLoadProgress(8, "Расчёт высот и биомов");
         buildHeightAndBiomeMaps();
         wildlife = new WildlifeSimulation(MapGeography.SEED);
@@ -1169,6 +1324,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
     private void appendTree(FloatBuilder out, float x, float base, float z,
                             float size, Random random, BiomeMap.Biome biome) {
+        registerPlayerResource(WorldResourceNode.Type.WOOD, x, z, Math.max(2f, 5f * size));
         int selected = TreeSpecies.chooseIndex(biome, random.nextInt(100));
         float collisionRadius = selected == TreeSpecies.SPRUCE ? 0.98f * size
             : (selected == TreeSpecies.PINE ? 0.72f * size
@@ -1313,6 +1469,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         appendFacetedBoulder(out, x, base, z,
             0.70f * size, 0.58f * size, 0.62f * size, color, random);
         firstPersonCollisions.addStaticCircle(x, z, 0.72f * size);
+        registerPlayerResource(WorldResourceNode.Type.STONE, x, z, Math.max(2f, 4f * size));
     }
 
     private void appendFacetedBoulder(FloatBuilder out, float x, float base, float z,
@@ -1461,6 +1618,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private void appendDesertRock(FloatBuilder out, float x, float base, float z,
                                   float size, Random random) {
         firstPersonCollisions.addStaticCircle(x, z, 0.68f * size);
+        registerPlayerResource(WorldResourceNode.Type.STONE, x, z, Math.max(2f, 3f * size));
         int color = random.nextBoolean() ? 0xff9a8058 : 0xffad9166;
         appendFacetedBoulder(out, x, base, z,
             0.66f * size, 0.42f * size, 0.58f * size, color, random);
@@ -1469,6 +1627,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private void appendOreVein(FloatBuilder out, float x, float base, float z,
                                float size, Random random) {
         firstPersonCollisions.addStaticCircle(x, z, 0.60f * size);
+        registerPlayerResource(WorldResourceNode.Type.ORE, x, z, Math.max(2f, 3f * size));
         int host = random.nextBoolean() ? 0xff4f5551 : 0xff5d625d;
         appendFacetedBoulder(out, x, base, z,
             0.56f * size, 0.30f * size, 0.50f * size, host, random);
@@ -1527,6 +1686,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         float y = base + 0.16f * size;
         firstPersonCollisions.addStaticCapsule(x - dx, z - dz, x + dx, z + dz,
             0.13f * size);
+        registerPlayerResource(WorldResourceNode.Type.WOOD, x, z, Math.max(2f, 2.5f * size));
         int bark = random.nextBoolean() ? 0xff654b35 : 0xff76583c;
         appendCylinderBetween(out, x - dx, y, z - dz, x + dx, y + 0.04f * size, z + dz,
             0.13f * size, bark, 7);
