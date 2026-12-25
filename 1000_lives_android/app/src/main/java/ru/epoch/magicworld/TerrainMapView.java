@@ -189,6 +189,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private final float[] cameraTransitionEndTarget = new float[3];
     private String lastTrainingUiStatus = "";
     private GpuMesh firstPersonHandsMesh;
+    private GpuMesh playerAvatarMesh;
     private long lastDynamicCollisionSyncMs = Long.MIN_VALUE;
     private volatile boolean playerSpawnNeedsResolve;
 
@@ -403,7 +404,49 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         tintUniform = GLES20.glGetUniformLocation(program, "uTintColor");
 
         buildWorldGeometry();
+        buildPlayerAvatar();
         buildFirstPersonHands();
+    }
+
+    private void buildPlayerAvatar() {
+        FloatBuilder avatar = new FloatBuilder(2200);
+        int jacket = 0xff405b45;
+        int skin = 0xffc18d70;
+        int trousers = 0xff343b3c;
+        int boots = 0xff292d2c;
+        appendCylinder(avatar, 0f, 0.34f, 0f, 0.22f, 0.55f, jacket, 10);
+        appendSphere(avatar, 0f, 1.02f, 0f, 0.18f, 0.21f, 0.18f, skin, 6, 8);
+        appendCylinderBetween(avatar, -0.18f, 0.78f, 0f, -0.31f, 0.28f, 0f,
+            0.075f, jacket, 8);
+        appendCylinderBetween(avatar, 0.18f, 0.78f, 0f, 0.31f, 0.28f, 0f,
+            0.075f, jacket, 8);
+        appendSphere(avatar, -0.31f, 0.24f, 0f, 0.075f, 0.09f, 0.075f, skin, 4, 6);
+        appendSphere(avatar, 0.31f, 0.24f, 0f, 0.075f, 0.09f, 0.075f, skin, 4, 6);
+        appendCylinderBetween(avatar, -0.10f, 0.36f, 0f, -0.12f, 0.07f, 0f,
+            0.085f, trousers, 8);
+        appendCylinderBetween(avatar, 0.10f, 0.36f, 0f, 0.12f, 0.07f, 0f,
+            0.085f, trousers, 8);
+        appendSphere(avatar, -0.12f, 0.055f, 0.045f, 0.10f, 0.055f, 0.16f, boots, 4, 7);
+        appendSphere(avatar, 0.12f, 0.055f, 0.045f, 0.10f, 0.055f, 0.16f, boots, 4, 7);
+        playerAvatarMesh = upload(avatar);
+    }
+
+    private void drawPlayerAvatar() {
+        if (playerAvatarMesh == null) return;
+        Matrix.setIdentityM(animalModel, 0);
+        Matrix.translateM(animalModel, 0, playerX,
+            MapGeography.walkingHeight(playerX, playerZ), playerZ);
+        Matrix.rotateM(animalModel, 0, (float)Math.toDegrees(playerYaw), 0f, 1f, 0f);
+        Matrix.multiplyMM(animalMvp, 0, viewProjection, 0, animalModel, 0);
+        GLES20.glUniformMatrix4fv(matrixUniform, 1, false, animalMvp, 0);
+        Matrix.setIdentityM(animalNormalRotation, 0);
+        Matrix.rotateM(animalNormalRotation, 0, (float)Math.toDegrees(playerYaw), 0f, 1f, 0f);
+        GLES20.glUniformMatrix4fv(normalRotationUniform, 1, false, animalNormalRotation, 0);
+        GLES20.glUniform4f(tintUniform, 1f, 1f, 1f, 1f);
+        drawMesh(playerAvatarMesh);
+        GLES20.glUniformMatrix4fv(matrixUniform, 1, false, viewProjection, 0);
+        Matrix.setIdentityM(animalNormalRotation, 0);
+        GLES20.glUniformMatrix4fv(normalRotationUniform, 1, false, animalNormalRotation, 0);
     }
 
     private void buildFirstPersonHands() {
@@ -529,6 +572,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         drawWildlife(worldTimeMs);
         drawPredators(worldTimeMs);
         drawResidents(worldTimeMs);
+        if (!firstPersonEnabled && playerPositionInitialized) drawPlayerAvatar();
         if (firstPersonEnabled && !cameraTransitionActive && firstPersonHandsMesh != null) {
             GLES20.glUniformMatrix4fv(matrixUniform, 1, false, projection, 0);
             Matrix.setIdentityM(animalNormalRotation, 0);
