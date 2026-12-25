@@ -1,6 +1,7 @@
 package ru.epoch.magicworld;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -22,6 +23,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import ru.epoch.magicworld.rpg.MagicSystem;
 import ru.epoch.magicworld.rpg.RpgProfile;
 import ru.epoch.magicworld.rpg.WorldSaveData;
 import ru.epoch.magicworld.rpg.WorldSaveRepository;
@@ -45,6 +47,32 @@ public final class MainActivity extends Activity {
     private LinearLayout timePanel;
     private ResidentInfoPanel residentInfoPanel;
     private PlayerInfoPanel playerInfoPanel;
+    private FirstPersonHandsView firstPersonHandsView;
+    private final TextView[] spellSlotViews = new TextView[2];
+    private final MagicSystem.Skill[] equippedSpells = new MagicSystem.Skill[2];
+    private SharedPreferences spellSlotPreferences;
+    private TextView progressionStatus;
+    private TextView meditationToggle;
+    private FrameLayout deathOverlay;
+    private boolean meditating;
+    private boolean deathShown;
+    private long lastMeditationManaTickMs = Long.MIN_VALUE;
+    private final Runnable progressionTick = new Runnable() {
+        @Override public void run() {
+            if (playerProfile != null && !playerProfile.getCharacter().isAlive()) showDeathScreen();
+            long now = SystemClock.elapsedRealtime();
+            if (meditating && playerProfile != null && playerProfile.getCharacter().isAlive()) {
+                if (lastMeditationManaTickMs == Long.MIN_VALUE) lastMeditationManaTickMs = now;
+                if (now - lastMeditationManaTickMs >= 2_000L) {
+                    playerProfile.getCharacter().restoreMana(3);
+                    lastMeditationManaTickMs = now;
+                    if (playerInfoPanel != null && playerInfoPanel.getVisibility() == View.VISIBLE)
+                        playerInfoPanel.refreshContent();
+                }
+            } else lastMeditationManaTickMs = Long.MIN_VALUE;
+            uiHandler.postDelayed(this, 1_000L);
+        }
+    };
     private RpgProfile playerProfile;
     private WorldSaveRepository saveRepository;
     private LinearLayout firstPersonControls;
@@ -68,6 +96,7 @@ public final class MainActivity extends Activity {
 
         loadingStartedAt = SystemClock.elapsedRealtime();
         root = new FrameLayout(this);
+        root.setMotionEventSplittingEnabled(true);
         root.setBackgroundColor(Color.rgb(13, 23, 19));
         initializePlayerProfile();
 
@@ -97,6 +126,11 @@ public final class MainActivity extends Activity {
         addMenuControls();
         addResidentInfoPanel();
         addPlayerControls();
+        if (playerProfile != null) {
+            mapView.setPlayerTraining(playerProfile.getCharacter(), status -> {
+                if (playerInfoPanel != null) playerInfoPanel.setTrainingStatus(status);
+            });
+        }
         if (playerProfile != null) {
             mapView.setPlayerTraining(playerProfile.getCharacter(), status -> {
                 if (playerInfoPanel != null) playerInfoPanel.setTrainingStatus(status);
@@ -280,13 +314,8 @@ public final class MainActivity extends Activity {
         topRow.addView(firstPersonToggle, new LinearLayout.LayoutParams(dp(150), dp(42)));
 
         playerProfileToggle = createMenuAction("ПЕРСОНАЖ");
-        playerProfileToggle.setVisibility(View.GONE);
-        playerProfileToggle.setOnClickListener(v -> {
-            if (playerInfoPanel != null) {
-                playerInfoPanel.setVisibility(playerInfoPanel.getVisibility() == View.VISIBLE
-                    ? View.GONE : View.VISIBLE);
-            }
-        });
+        playerProfileToggle.setVisibility(View.VISIBLE);
+        playerProfileToggle.setOnClickListener(v -> togglePlayerInfoPanel());
         LinearLayout.LayoutParams profileButtonParams =
             new LinearLayout.LayoutParams(dp(112), dp(42));
         profileButtonParams.leftMargin = dp(7);
@@ -299,41 +328,31 @@ public final class MainActivity extends Activity {
         topParams.topMargin = dp(12);
         root.addView(topRow, topParams);
 
+        firstPersonHandsView = new FirstPersonHandsView(this, playerProfile);
+        firstPersonHandsView.setVisibility(View.GONE);
+        root.addView(firstPersonHandsView, new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        progressionStatus = createMenuAction("");
+        progressionStatus.setTextSize(11f);
+        progressionStatus.setPadding(dp(12), dp(6), dp(12), dp(6));
+        progressionStatus.setVisibility(View.GONE);
+        FrameLayout.LayoutParams statusParams = new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        statusParams.topMargin = dp(62);
+        root.addView(progressionStatus, statusParams);
+
         firstPersonControls = new LinearLayout(this);
         firstPersonControls.setOrientation(LinearLayout.HORIZONTAL);
         firstPersonControls.setGravity(Gravity.BOTTOM | Gravity.CENTER_VERTICAL);
         firstPersonControls.setVisibility(View.GONE);
 
-        LinearLayout movementPad = new LinearLayout(this);
-        movementPad.setOrientation(LinearLayout.VERTICAL);
-        movementPad.setGravity(Gravity.CENTER);
-        TextView forward = createHoldButton("ВПЕРЁД",
-            () -> mapView.setFirstPersonMove(1f, 0f),
-            () -> mapView.setFirstPersonMove(0f, 0f));
-        movementPad.addView(forward, new LinearLayout.LayoutParams(dp(94), dp(42)));
-        LinearLayout lateral = new LinearLayout(this);
-        lateral.setOrientation(LinearLayout.HORIZONTAL);
-        TextView left = createHoldButton("ВЛЕВО",
-            () -> mapView.setFirstPersonMove(0f, -1f),
-            () -> mapView.setFirstPersonMove(0f, 0f));
-        TextView back = createHoldButton("НАЗАД",
-            () -> mapView.setFirstPersonMove(-1f, 0f),
-            () -> mapView.setFirstPersonMove(0f, 0f));
-        TextView right = createHoldButton("ВПРАВО",
-            () -> mapView.setFirstPersonMove(0f, 1f),
-            () -> mapView.setFirstPersonMove(0f, 0f));
-        lateral.addView(left, new LinearLayout.LayoutParams(dp(82), dp(42)));
-        LinearLayout.LayoutParams backParams = new LinearLayout.LayoutParams(dp(82), dp(42));
-        backParams.leftMargin = dp(4);
-        lateral.addView(back, backParams);
-        LinearLayout.LayoutParams rightParams = new LinearLayout.LayoutParams(dp(82), dp(42));
-        rightParams.leftMargin = dp(4);
-        lateral.addView(right, rightParams);
-        LinearLayout.LayoutParams lateralParams = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT, dp(42));
-        lateralParams.topMargin = dp(4);
-        movementPad.addView(lateral, lateralParams);
-        firstPersonControls.addView(movementPad);
+        VirtualJoystickView joystick = new VirtualJoystickView(this, (forward, strafe) -> {
+            if (Math.abs(forward) + Math.abs(strafe) > 0.08f) stopMeditationForAction();
+            if (mapView != null) mapView.setFirstPersonMove(forward, strafe);
+        });
+        firstPersonControls.addView(joystick, new LinearLayout.LayoutParams(dp(154), dp(154)));
 
         FrameLayout.LayoutParams movementParams = new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -342,35 +361,122 @@ public final class MainActivity extends Activity {
         movementParams.bottomMargin = dp(14);
         root.addView(firstPersonControls, movementParams);
 
-        LinearLayout turnPad = new LinearLayout(this);
-        turnPad.setOrientation(LinearLayout.HORIZONTAL);
-        TextView turnLeft = createHoldButton("ПОВОРОТ ◀",
-            () -> mapView.setFirstPersonTurn(-1f),
-            () -> mapView.setFirstPersonTurn(0f));
-        TextView turnRight = createHoldButton("ПОВОРОТ ▶",
-            () -> mapView.setFirstPersonTurn(1f),
-            () -> mapView.setFirstPersonTurn(0f));
-        turnPad.addView(turnLeft, new LinearLayout.LayoutParams(dp(108), dp(42)));
-        LinearLayout.LayoutParams turnRightParams = new LinearLayout.LayoutParams(dp(108), dp(42));
-        turnRightParams.leftMargin = dp(5);
-        turnPad.addView(turnRight, turnRightParams);
-        FrameLayout.LayoutParams turnParams = new FrameLayout.LayoutParams(
+        LinearLayout actionPad = new LinearLayout(this);
+        actionPad.setOrientation(LinearLayout.VERTICAL);
+        actionPad.setGravity(Gravity.CENTER);
+        LinearLayout spellRow = new LinearLayout(this);
+        spellRow.setOrientation(LinearLayout.HORIZONTAL);
+        spellRow.setGravity(Gravity.CENTER);
+        for (int i = 0; i < spellSlotViews.length; i++) {
+            final int slot = i;
+            TextView spellSlot = createMenuAction("+");
+            spellSlot.setTextSize(11f);
+            spellSlot.setGravity(Gravity.CENTER);
+            spellSlotViews[i] = spellSlot;
+            spellSlot.setOnClickListener(v -> {
+                if (equippedSpells[slot] == null) showSpellSelection(slot);
+                else castEquippedSpell(slot);
+            });
+            spellSlot.setOnLongClickListener(v -> {
+                showSpellSelection(slot);
+                return true;
+            });
+            LinearLayout.LayoutParams slotParams = new LinearLayout.LayoutParams(dp(50), dp(44));
+            if (i > 0) slotParams.leftMargin = dp(7);
+            spellRow.addView(spellSlot, slotParams);
+        }
+        LinearLayout.LayoutParams spellRowParams = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(46));
+        spellRowParams.bottomMargin = dp(7);
+        actionPad.addView(spellRow, spellRowParams);
+        loadSpellSlots();
+        updateSpellSlotLabels();
+        TextView harvest = createMenuAction("ДОБЫЧА");
+        harvest.setOnClickListener(v -> {
+            stopMeditationForAction();
+            if (firstPersonHandsView != null) firstPersonHandsView.playAction();
+            if (mapView != null && playerProfile != null) {
+                mapView.harvestNearestResource(playerProfile, (message, success) -> {
+                    showProgressionMessage(message);
+                    if (success && playerInfoPanel != null
+                            && playerInfoPanel.getVisibility() == View.VISIBLE)
+                        playerInfoPanel.refreshContent();
+                    if (success) savePlayerProfile();
+                });
+            }
+        });
+        actionPad.addView(harvest, new LinearLayout.LayoutParams(dp(112), dp(46)));
+        TextView strike = createMenuAction("УДАР");
+        LinearLayout.LayoutParams strikeParams = new LinearLayout.LayoutParams(dp(112), dp(46));
+        strikeParams.topMargin = dp(7);
+        strike.setOnClickListener(v -> performTrainingStrike());
+        actionPad.addView(strike, strikeParams);
+        meditationToggle = createMenuAction("МЕДИТАЦИЯ");
+        LinearLayout.LayoutParams meditationParams = new LinearLayout.LayoutParams(dp(112), dp(46));
+        meditationParams.topMargin = dp(7);
+        actionPad.addView(meditationToggle, meditationParams);
+        meditationToggle.setOnClickListener(v -> toggleMeditation());
+        TextView jump = createMenuAction("ПРЫЖОК");
+        LinearLayout.LayoutParams jumpParams = new LinearLayout.LayoutParams(dp(112), dp(46));
+        jumpParams.topMargin = dp(7);
+        actionPad.addView(jump, jumpParams);
+        jump.setOnClickListener(v -> {
+            stopMeditationForAction();
+            if (mapView != null) mapView.requestJump();
+        });
+        FrameLayout.LayoutParams actionParams = new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM | Gravity.END);
-        turnParams.rightMargin = dp(14);
-        turnParams.bottomMargin = dp(14);
-        root.addView(turnPad, turnParams);
-        turnPad.setVisibility(View.GONE);
-        firstPersonControls.setTag(turnPad);
+        actionParams.rightMargin = dp(14);
+        actionParams.bottomMargin = dp(14);
+        root.addView(actionPad, actionParams);
+        actionPad.setVisibility(View.GONE);
+        firstPersonControls.setTag(actionPad);
 
         playerInfoPanel = new PlayerInfoPanel(this, playerProfile);
+        playerInfoPanel.setEquipmentChangedListener(() -> {
+            if (firstPersonHandsView != null) firstPersonHandsView.invalidate();
+        });
+        playerInfoPanel.setProfileChangedListener(() -> {
+            updateSpellSlotLabels();
+            savePlayerProfile();
+        });
         playerInfoPanel.setVisibility(View.GONE);
         playerInfoPanel.setCloseListener(() -> playerInfoPanel.setVisibility(View.GONE));
+        android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+        int panelWidth = Math.max(dp(240), Math.min(dp(520), metrics.widthPixels - dp(24)));
+        int panelHeight = Math.max(dp(300), Math.min(dp(620), metrics.heightPixels - dp(80)));
         FrameLayout.LayoutParams panelParams = new FrameLayout.LayoutParams(
-            dp(350), dp(360), Gravity.BOTTOM | Gravity.END);
-        panelParams.rightMargin = dp(12);
-        panelParams.bottomMargin = dp(12);
+            panelWidth, panelHeight, Gravity.CENTER);
         root.addView(playerInfoPanel, panelParams);
+
+        deathOverlay = new FrameLayout(this);
+        deathOverlay.setBackgroundColor(0xb9000000);
+        LinearLayout deathCard = createMenuPanel();
+        deathCard.setGravity(Gravity.CENTER);
+        TextView deathTitle = createMenuHeading("ВЫ ПОГИБЛИ");
+        deathTitle.setTextSize(22f);
+        deathCard.addView(deathTitle, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(54)));
+        TextView deathDescription = new TextView(this);
+        deathDescription.setText("Ваш путь временно окончен.\nВозрождение вернёт вас в лес.");
+        deathDescription.setTextColor(0xffcbd6c8);
+        deathDescription.setTextSize(13f);
+        deathDescription.setGravity(Gravity.CENTER);
+        deathCard.addView(deathDescription, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(70)));
+        TextView respawn = createMenuAction("ВОЗРОДИТЬСЯ");
+        LinearLayout.LayoutParams respawnParams = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(48));
+        respawnParams.topMargin = dp(12);
+        deathCard.addView(respawn, respawnParams);
+        respawn.setOnClickListener(v -> respawnPlayer());
+        FrameLayout.LayoutParams deathCardParams = new FrameLayout.LayoutParams(
+            dp(300), dp(240), Gravity.CENTER);
+        deathOverlay.addView(deathCard, deathCardParams);
+        deathOverlay.setVisibility(View.GONE);
+        root.addView(deathOverlay, new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
     }
 
     private TextView createHoldButton(String label, Runnable onDown, Runnable onUp) {
@@ -397,12 +503,205 @@ public final class MainActivity extends Activity {
         mapView.setFirstPersonEnabled(enable);
         firstPersonToggle.setText(enable ? "ВЕРНУТЬ КАРТУ" : "В ПЕРВОЕ ЛИЦО");
         firstPersonControls.setVisibility(enable ? View.VISIBLE : View.GONE);
-        View turnPad = (View) firstPersonControls.getTag();
-        if (turnPad != null) turnPad.setVisibility(enable ? View.VISIBLE : View.GONE);
-        playerProfileToggle.setVisibility(enable ? View.VISIBLE : View.GONE);
+        if (firstPersonHandsView != null)
+            firstPersonHandsView.setVisibility(enable ? View.VISIBLE : View.GONE);
+        View actionPad = (View) firstPersonControls.getTag();
+        if (actionPad != null) actionPad.setVisibility(enable ? View.VISIBLE : View.GONE);
+        if (!enable) {
+            meditating = false;
+            if (meditationToggle != null) meditationToggle.setText("МЕДИТАЦИЯ");
+
+        }
+        playerProfileToggle.setVisibility(View.VISIBLE);
         if (menuDock != null) menuDock.setVisibility(enable ? View.GONE : View.VISIBLE);
         if (residentInfoPanel != null) residentInfoPanel.setVisibility(View.GONE);
         if (playerInfoPanel != null) playerInfoPanel.setVisibility(View.GONE);
+    }
+
+    private void togglePlayerInfoPanel() {
+        if (playerInfoPanel == null) return;
+        if (playerInfoPanel.getVisibility() == View.VISIBLE) {
+            playerInfoPanel.animate().alpha(0f).scaleX(0.94f).scaleY(0.94f)
+                .setDuration(140L).withEndAction(() -> {
+                    playerInfoPanel.setVisibility(View.GONE);
+                    playerInfoPanel.setAlpha(1f);
+                    playerInfoPanel.setScaleX(1f);
+                    playerInfoPanel.setScaleY(1f);
+                }).start();
+        } else {
+            playerInfoPanel.refreshContent();
+            playerInfoPanel.setAlpha(0f);
+            playerInfoPanel.setScaleX(0.94f);
+            playerInfoPanel.setScaleY(0.94f);
+            playerInfoPanel.setVisibility(View.VISIBLE);
+            playerInfoPanel.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .setDuration(180L).start();
+        }
+    }
+
+    private void loadSpellSlots() {
+        spellSlotPreferences = getSharedPreferences("1000_lives_spell_slots", MODE_PRIVATE);
+        for (int i = 0; i < equippedSpells.length; i++) {
+            String value = spellSlotPreferences.getString("slot_" + i, "");
+            try {
+                MagicSystem.Skill skill = value.isEmpty() ? null : MagicSystem.Skill.valueOf(value);
+                equippedSpells[i] = skill != null && playerProfile.getMagic().getRank(skill) > 0
+                    ? skill : null;
+            } catch (IllegalArgumentException invalid) {
+                equippedSpells[i] = null;
+            }
+        }
+        if (equippedSpells[0] != null && equippedSpells[0] == equippedSpells[1])
+            equippedSpells[1] = null;
+    }
+
+    private void saveSpellSlots() {
+        if (spellSlotPreferences == null) return;
+        SharedPreferences.Editor editor = spellSlotPreferences.edit();
+        for (int i = 0; i < equippedSpells.length; i++) {
+            editor.putString("slot_" + i, equippedSpells[i] == null ? "" : equippedSpells[i].name());
+        }
+        editor.apply();
+    }
+
+    private void updateSpellSlotLabels() {
+        for (int i = 0; i < spellSlotViews.length; i++) {
+            if (spellSlotViews[i] == null) continue;
+            MagicSystem.Skill skill = equippedSpells[i];
+            if (skill == null) {
+                spellSlotViews[i].setText("+");
+            } else {
+                String shortName = skill == MagicSystem.Skill.WIND_SPIRIT ? "ВЕТЕР"
+                    : skill == MagicSystem.Skill.EARTHEN_RIFT ? "РАЗЛОМ" : "МОЛНИЯ";
+                spellSlotViews[i].setText(shortName + "\n" + playerProfile.getMagic().getRank(skill));
+                spellSlotViews[i].setTextSize(8f);
+            }
+        }
+    }
+
+    private void showSpellSelection(int slot) {
+        if (playerProfile == null) return;
+        java.util.ArrayList<MagicSystem.Skill> learned = new java.util.ArrayList<>();
+        java.util.ArrayList<String> labels = new java.util.ArrayList<>();
+        MagicSystem.Skill other = equippedSpells[1 - slot];
+        for (MagicSystem.Skill skill : MagicSystem.Skill.values()) {
+            if (skill == other || playerProfile.getMagic().getRank(skill) <= 0) continue;
+            learned.add(skill);
+            labels.add(MagicSystem.getSpell(skill).name + " · ур. "
+                + playerProfile.getMagic().getRank(skill));
+        }
+        if (learned.isEmpty()) {
+            showProgressionMessage("Сначала изучите заклинание в меню навыков.");
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("Выбрать заклинание")
+            .setItems(labels.toArray(new String[0]), (dialog, which) -> {
+                equippedSpells[slot] = learned.get(which);
+                saveSpellSlots();
+                updateSpellSlotLabels();
+            }).setNegativeButton("ОТМЕНА", null).show();
+    }
+
+    private void castEquippedSpell(int slot) {
+        if (playerProfile == null || slot < 0 || slot >= equippedSpells.length) return;
+        MagicSystem.Skill skill = equippedSpells[slot];
+        if (skill == null) {
+            showSpellSelection(slot);
+            return;
+        }
+        MagicSystem.Spell spell = MagicSystem.getSpell(skill);
+        MagicSystem.CastResult result = playerProfile.getMagic().cast(skill,
+            playerProfile.getCharacter(), 1, SystemClock.elapsedRealtime());
+        showProgressionMessage(result.success
+            ? spell.name + ": магический импульс · сила " + result.damage
+            : result.reason);
+        if (result.success) {
+            if (playerInfoPanel != null && playerInfoPanel.getVisibility() == View.VISIBLE)
+                playerInfoPanel.refreshContent();
+            savePlayerProfile();
+        }
+    }
+
+    private void stopMeditationForAction() {
+        if (!meditating) return;
+        meditating = false;
+        if (meditationToggle != null) meditationToggle.setText("МЕДИТАЦИЯ");
+    }
+
+    private void toggleMeditation() {
+        if (mapView == null || !mapView.isFirstPersonEnabled() || playerProfile == null) return;
+        meditating = !meditating;
+        if (meditating) mapView.setFirstPersonMove(0f, 0f);
+        if (meditationToggle != null)
+            meditationToggle.setText(meditating ? "ПРЕРВАТЬ" : "МЕДИТАЦИЯ");
+        showProgressionMessage(meditating
+            ? "Медитация: мана восстанавливается, мудрость развивается со временем"
+            : "Медитация завершена");
+    }
+
+    private void performTrainingStrike() {
+        if (mapView == null || !mapView.isFirstPersonEnabled() || playerProfile == null) return;
+        stopMeditationForAction();
+        if (firstPersonHandsView != null) firstPersonHandsView.playAction();
+        AttributeTrainingZones.Zone zone = AttributeTrainingZones.at(
+            mapView.getPlayerX(), mapView.getPlayerZ());
+        showProgressionMessage(zone != null && zone.attribute == AttributeTrainingZones.Attribute.STRENGTH
+            ? "Удар выполнен. На этой площадке сила развивается при постоянном нахождении."
+            : "Удар выполнен.");
+    }
+
+    private void showProgressionMessage(String message) {
+        if (progressionStatus == null) return;
+        if (message == null || message.isEmpty()) {
+            progressionStatus.setVisibility(View.GONE);
+        } else {
+            progressionStatus.setText(message);
+            progressionStatus.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private void showDeathScreen() {
+        if (deathShown) return;
+        deathShown = true;
+        meditating = false;
+
+        if (meditationToggle != null) meditationToggle.setText("МЕДИТАЦИЯ");
+        if (mapView != null) mapView.setFirstPersonMove(0f, 0f);
+        if (firstPersonControls != null) firstPersonControls.setVisibility(View.GONE);
+        if (firstPersonHandsView != null) firstPersonHandsView.setVisibility(View.GONE);
+        if (firstPersonControls != null) {
+            View actionPad = (View) firstPersonControls.getTag();
+            if (actionPad != null) actionPad.setVisibility(View.GONE);
+        }
+        if (playerInfoPanel != null) playerInfoPanel.setVisibility(View.GONE);
+        if (residentInfoPanel != null) residentInfoPanel.setVisibility(View.GONE);
+        if (menuDock != null) menuDock.setVisibility(View.GONE);
+        if (deathOverlay != null) deathOverlay.setVisibility(View.VISIBLE);
+        showProgressionMessage("");
+        savePlayerProfile();
+    }
+
+    private void respawnPlayer() {
+        if (playerProfile == null || mapView == null) return;
+        playerProfile.getCharacter().respawn();
+        deathShown = false;
+        meditating = false;
+
+        mapView.respawnAtForest();
+        if (firstPersonToggle != null) firstPersonToggle.setText("ВЕРНУТЬ КАРТУ");
+        if (firstPersonControls != null) firstPersonControls.setVisibility(View.VISIBLE);
+        if (firstPersonHandsView != null) firstPersonHandsView.setVisibility(View.VISIBLE);
+        if (firstPersonControls != null) {
+            View actionPad = (View) firstPersonControls.getTag();
+            if (actionPad != null) actionPad.setVisibility(View.VISIBLE);
+        }
+        if (playerProfileToggle != null) playerProfileToggle.setVisibility(View.VISIBLE);
+        if (menuDock != null) menuDock.setVisibility(View.GONE);
+        if (deathOverlay != null) deathOverlay.setVisibility(View.GONE);
+        if (playerInfoPanel != null && playerInfoPanel.getVisibility() == View.VISIBLE)
+            playerInfoPanel.refreshContent();
+        showProgressionMessage("Вы возродились в лесу.");
+        uiHandler.postDelayed(this::savePlayerProfile, 250L);
     }
 
     private LinearLayout createMenuPanel() {
@@ -519,6 +818,8 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         uiHandler.removeCallbacks(autosave);
+        uiHandler.removeCallbacks(progressionTick);
+        meditating = false;
         savePlayerProfile();
         if (mapView != null) mapView.onPause();
         super.onPause();
@@ -527,6 +828,8 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        uiHandler.removeCallbacks(progressionTick);
+        uiHandler.post(progressionTick);
         uiHandler.removeCallbacks(autosave);
         uiHandler.postDelayed(autosave, 30_000L);
         if (mapView != null) {

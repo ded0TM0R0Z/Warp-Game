@@ -66,6 +66,11 @@ public final class WorldResourceNode {
         if (reservedBy == residentId) reservedBy = -1L;
     }
 
+    public void restoreHarvested(float restored) {
+        if (restored <= 0f || Float.isNaN(restored) || Float.isInfinite(restored)) return;
+        amount = Math.min(maximumAmount, amount + restored);
+    }
+
     public float harvest(long residentId, float requested) {
         if (reservedBy != residentId || requested <= 0f || Float.isNaN(requested)
             || Float.isInfinite(requested) || isDepleted()) return 0f;
