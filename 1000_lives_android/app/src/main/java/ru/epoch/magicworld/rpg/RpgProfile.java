@@ -20,6 +20,11 @@ public final class RpgProfile {
             throw new IllegalArgumentException("A stable profile owner ID is required");
         this.ownerId = stableOwnerId;
         character = new RpgCharacter();
+        if (stableOwnerId.startsWith("player:")) {
+            character.restoreProgress(1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0,
+                character.maxHealth(), character.maxMana());
+            character.restore(character.maxHealth(), character.maxMana());
+        }
         inventory = new Inventory(inventorySlots, inventoryWeightLimit);
         equipment = new Equipment();
         magic = new MagicSystem();
