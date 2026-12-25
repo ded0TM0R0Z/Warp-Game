@@ -78,7 +78,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private static final float MIN_CAMERA_DISTANCE = 24f;
     private static final float MAX_WALKABLE_GRADE = 0.58f;
     private static final float MAX_STEP_HEIGHT = 0.42f;
-    private static final float PLAYER_JUMP_SPEED = 7.2f;
+    private static final float PLAYER_JUMP_SPEED = 8.0f;
     private static final float PLAYER_GRAVITY = 19.5f;
     private static final float HALF_WIDTH = MapGeography.MAP_WIDTH * 0.5f;
     private static final float HALF_DEPTH = MapGeography.MAP_DEPTH * 0.5f;
@@ -510,17 +510,19 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             float nextGround = MapGeography.walkingHeight(playerX + deltaX, playerZ + deltaZ);
             float rise = nextGround - currentGround;
             float grade = rise > 0f ? rise / horizontalDistance : 0f;
-            if (rise > MAX_STEP_HEIGHT || grade > MAX_WALKABLE_GRADE) {
+            if (playerVerticalOffset < 0.25f
+                    && (rise > MAX_STEP_HEIGHT || grade > MAX_WALKABLE_GRADE)) {
                 deltaX = 0f;
                 deltaZ = 0f;
-            } else if (rise > 0f) {
+            } else if (playerVerticalOffset < 0.25f && rise > 0f) {
                 float uphillFactor = 1f / (1f + grade * 1.75f);
                 deltaX *= uphillFactor;
                 deltaZ *= uphillFactor;
             }
         }
         refreshDynamicCollisions(nowMs, false);
-        float[] resolved = firstPersonCollisions.move(playerX, playerZ, deltaX, deltaZ);
+        float[] resolved = firstPersonCollisions.move(
+            playerX, playerZ, deltaX, deltaZ, playerVerticalOffset);
         playerX = Math.max(-HALF_WIDTH + FirstPersonCollisionWorld.PLAYER_RADIUS,
             Math.min(HALF_WIDTH - FirstPersonCollisionWorld.PLAYER_RADIUS, resolved[0]));
         playerZ = Math.max(-HALF_DEPTH + FirstPersonCollisionWorld.PLAYER_RADIUS,
@@ -1460,7 +1462,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             0.40f * size, 0.40f * size, 0.40f * size, light, 3, 5);
         appendSphere(out, x + 0.35f * size, base + 0.39f * size, z - 0.10f * size,
             0.42f * size, 0.40f * size, 0.41f * size, dark, 3, 5);
-        firstPersonCollisions.addStaticCircle(x, z, 0.78f * size);
+        firstPersonCollisions.addStaticCircle(x, z, 0.78f * size, 0.90f * size);
     }
 
     private void appendRock(FloatBuilder out, float x, float base, float z,
@@ -1468,7 +1470,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         int color = random.nextBoolean() ? 0xff777b73 : 0xff85877d;
         appendFacetedBoulder(out, x, base, z,
             0.70f * size, 0.58f * size, 0.62f * size, color, random);
-        firstPersonCollisions.addStaticCircle(x, z, 0.72f * size);
+        firstPersonCollisions.addStaticCircle(x, z, 0.72f * size, 0.62f * size);
         registerPlayerResource(WorldResourceNode.Type.STONE, x, z, Math.max(2f, 4f * size));
     }
 
@@ -1617,7 +1619,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
     private void appendDesertRock(FloatBuilder out, float x, float base, float z,
                                   float size, Random random) {
-        firstPersonCollisions.addStaticCircle(x, z, 0.68f * size);
+        firstPersonCollisions.addStaticCircle(x, z, 0.68f * size, 0.48f * size);
         registerPlayerResource(WorldResourceNode.Type.STONE, x, z, Math.max(2f, 3f * size));
         int color = random.nextBoolean() ? 0xff9a8058 : 0xffad9166;
         appendFacetedBoulder(out, x, base, z,
@@ -1626,7 +1628,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
     private void appendOreVein(FloatBuilder out, float x, float base, float z,
                                float size, Random random) {
-        firstPersonCollisions.addStaticCircle(x, z, 0.60f * size);
+        firstPersonCollisions.addStaticCircle(x, z, 0.60f * size, 0.82f * size);
         registerPlayerResource(WorldResourceNode.Type.ORE, x, z, Math.max(2f, 3f * size));
         int host = random.nextBoolean() ? 0xff4f5551 : 0xff5d625d;
         appendFacetedBoulder(out, x, base, z,
@@ -1685,7 +1687,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         float dz = (float)Math.sin(angle) * 1.55f * size;
         float y = base + 0.16f * size;
         firstPersonCollisions.addStaticCapsule(x - dx, z - dz, x + dx, z + dz,
-            0.13f * size);
+            0.13f * size, 0.42f * size);
         registerPlayerResource(WorldResourceNode.Type.WOOD, x, z, Math.max(2f, 2.5f * size));
         int bark = random.nextBoolean() ? 0xff654b35 : 0xff76583c;
         appendCylinderBetween(out, x - dx, y, z - dz, x + dx, y + 0.04f * size, z + dz,
@@ -2712,6 +2714,12 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
             case MotionEvent.ACTION_MOVE:
                 if (event.getPointerCount() >= 2) {
+                    if (firstPersonEnabled) {
+                        pinchDistance = 0f;
+                        twoFingerAngle = 0f;
+                        requestRender();
+                        return true;
+                    }
                     float nextDistance = pointerDistance(event);
                     float nextAngle = pointerAngle(event);
                     if (pinchDistance > 0f && nextDistance > 0f) {
@@ -2731,7 +2739,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
                     if (Math.abs(x - downX) + Math.abs(y - downY) > 8f) moved = true;
                     if (firstPersonEnabled) {
                         if (moved) {
-                            playerYaw -= dx * 0.0065f;
+                            playerYaw += dx * 0.0065f;
                             playerPitch = Math.max(-0.65f, Math.min(0.65f,
                                 playerPitch - dy * 0.0045f));
                         }
