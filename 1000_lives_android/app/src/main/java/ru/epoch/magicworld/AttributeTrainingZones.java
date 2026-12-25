@@ -104,7 +104,7 @@ public final class AttributeTrainingZones {
         return best;
     }
 
-    /** Returns zero until the full interval has elapsed; caller owns visit/cooldown state. */
+    /** Returns the uncapped reward for one completed ten-second in-zone interval. */
     public static int reward(Zone zone, int currentAttribute) {
         return zone == null || !zone.canTrain(currentAttribute)
             ? 0 : zone.rewardPerInterval();
