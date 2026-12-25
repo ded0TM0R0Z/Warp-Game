@@ -81,4 +81,22 @@ public class RpgProfileTest {
         assertEquals(654, restored.getCharacter().getTrainingExperience("endurance"));
         assertEquals(987, restored.getCharacter().getTrainingExperience("wisdom"));
     }
+
+    @Test public void saveKeepsPlayerPositionSeparateFromMapCamera() {
+        RpgProfile profile = new RpgProfile("player:position", 24, 120.0);
+        WorldSaveData saved = profile.toSaveData(200L, 0,
+                10f, 20f, 0.25f, 650f, -30f, 45f, 1.1f, true);
+        WorldSaveData decoded;
+        try {
+            decoded = WorldSaveData.fromJson(saved.toJson());
+        } catch (org.json.JSONException error) {
+            throw new AssertionError(error);
+        }
+        assertEquals(10f, decoded.cameraX, 0.0001f);
+        assertEquals(20f, decoded.cameraZ, 0.0001f);
+        assertEquals(-30f, decoded.playerX, 0.0001f);
+        assertEquals(45f, decoded.playerZ, 0.0001f);
+        assertEquals(1.1f, decoded.playerYaw, 0.0001f);
+        assertTrue(decoded.playerPositionInitialized);
+    }
 }
