@@ -24,7 +24,7 @@ public class WorldSaveRepositoryTest {
         assertEquals(1, result.data.level);
         assertNotNull(result.warning);
         assertTrue(result.warning.contains("повреждено"));
-        assertTrue(values.get("1000_lives_world_v2").contains("\"version\":3"));
+        assertTrue(values.get("1000_lives_world_v2").contains("\"version\":4"));
         assertEquals(VALID_LEGACY, values.get("1000_lives_world_v1"));
     }
 
@@ -109,7 +109,7 @@ public class WorldSaveRepositoryTest {
         assertEquals(1, result.data.level);
         assertNotNull(result.warning);
         assertTrue(result.warning.contains("повреждено"));
-        assertTrue(values.get("1000_lives_world_v2").contains("\"version\":3"));
+        assertTrue(values.get("1000_lives_world_v2").contains("\"version\":4"));
     }
 
     @Test public void outOfRangeSkillRankInCurrentSaveFallsBackToLegacy() {
