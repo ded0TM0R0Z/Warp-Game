@@ -228,13 +228,13 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
     public void restoreSavedCamera(float x, float z, float yaw, float distance) {
         queueEvent(() -> {
-            playerPositionInitialized = true;
             cameraX = Math.max(-HALF_WIDTH + 8f, Math.min(HALF_WIDTH - 8f, x));
             cameraZ = Math.max(-HALF_DEPTH + 8f, Math.min(HALF_DEPTH - 8f, z));
             cameraYaw = yaw;
             cameraDistance = Math.max(90f, Math.min(1450f, distance));
             playerX = cameraX;
             playerZ = cameraZ;
+            playerPositionInitialized = true;
             playerYaw = cameraYaw;
             savedMapDistance = cameraDistance;
             requestRender();
@@ -249,10 +249,10 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         playerTurnInput = 0f;
         lastPlayerFrameMs = Long.MIN_VALUE;
         if (enabled) {
-            playerPositionInitialized = true;
             savedMapDistance = cameraDistance;
             playerX = cameraX;
             playerZ = cameraZ;
+            playerPositionInitialized = true;
             playerSpawnNeedsResolve = true;
             playerYaw = cameraYaw;
             playerPitch = 0f;
