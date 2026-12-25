@@ -234,17 +234,29 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     public float getSaveCameraDistance() {
         return firstPersonEnabled ? Math.max(90f, savedMapDistance) : Math.max(90f, cameraDistance);
     }
+    public float getSavePlayerX() { return playerPositionInitialized ? playerX : cameraX; }
+    public float getSavePlayerZ() { return playerPositionInitialized ? playerZ : cameraZ; }
+    public float getSavePlayerYaw() { return playerPositionInitialized ? playerYaw : cameraYaw; }
+    public boolean hasPlayerPosition() { return playerPositionInitialized; }
 
     public void restoreSavedCamera(float x, float z, float yaw, float distance) {
+        restoreSavedCamera(x, z, yaw, distance, x, z, yaw, true);
+    }
+
+    public void restoreSavedCamera(float x, float z, float yaw, float distance,
+                                   float savedPlayerX, float savedPlayerZ, float savedPlayerYaw,
+                                   boolean savedPlayerPositionInitialized) {
         queueEvent(() -> {
             cameraX = Math.max(-HALF_WIDTH + 8f, Math.min(HALF_WIDTH - 8f, x));
             cameraZ = Math.max(-HALF_DEPTH + 8f, Math.min(HALF_DEPTH - 8f, z));
             cameraYaw = yaw;
             cameraDistance = Math.max(90f, Math.min(1450f, distance));
-            playerX = cameraX;
-            playerZ = cameraZ;
-            playerPositionInitialized = true;
-            playerYaw = cameraYaw;
+            playerX = Math.max(-HALF_WIDTH + FirstPersonCollisionWorld.PLAYER_RADIUS,
+                Math.min(HALF_WIDTH - FirstPersonCollisionWorld.PLAYER_RADIUS, savedPlayerX));
+            playerZ = Math.max(-HALF_DEPTH + FirstPersonCollisionWorld.PLAYER_RADIUS,
+                Math.min(HALF_DEPTH - FirstPersonCollisionWorld.PLAYER_RADIUS, savedPlayerZ));
+            playerYaw = savedPlayerYaw;
+            playerPositionInitialized = savedPlayerPositionInitialized;
             savedMapDistance = cameraDistance;
             requestRender();
         });
