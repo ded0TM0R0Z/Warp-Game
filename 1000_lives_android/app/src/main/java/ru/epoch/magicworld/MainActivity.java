@@ -698,7 +698,10 @@ public final class MainActivity extends Activity {
         meditating = !meditating;
         lastMeditationManaTickMs = Long.MIN_VALUE;
         lastMeditationWisdomTickMs = Long.MIN_VALUE;
-        if (meditating) mapView.setFirstPersonMove(0f, 0f);
+        if (meditating) {
+            movementActive = false;
+            mapView.setFirstPersonMove(0f, 0f);
+        }
         if (meditationToggle != null)
             meditationToggle.setText(meditating ? "Ⅱ" : "✧");
         showProgressionMessage(meditating
