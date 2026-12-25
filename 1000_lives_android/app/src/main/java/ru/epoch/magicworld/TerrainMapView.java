@@ -143,7 +143,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private final Runnable clockTick = new Runnable() {
         @Override public void run() {
             requestRender();
-            clockHandler.postDelayed(this, firstPersonEnabled ? 16L : 140L);
+            clockHandler.postDelayed(this, firstPersonEnabled || cameraTransitionActive ? 16L : 140L);
         }
     };
 
