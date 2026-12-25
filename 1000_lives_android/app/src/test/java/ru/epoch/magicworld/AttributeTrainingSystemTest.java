@@ -48,7 +48,7 @@ public class AttributeTrainingSystemTest {
 
     @Test public void changingZoneRestartsTheTenSecondInterval() {
         AttributeTrainingSystem system=new AttributeTrainingSystem();
-        RpgCharacter c=character(1,1,1);
+        RpgCharacter c=character(2,1,1);
         AttributeTrainingZones.Zone first=zone("wisdom_mat"), second=zone("strength_cactus");
         system.update(first.x,first.z,0L,c);
         system.update(first.x,first.z,9_000L,c);
