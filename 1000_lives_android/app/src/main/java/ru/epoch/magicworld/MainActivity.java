@@ -684,7 +684,7 @@ public final class MainActivity extends Activity {
         meditating = false;
         lastMeditationManaTickMs = Long.MIN_VALUE;
         lastMeditationWisdomTickMs = Long.MIN_VALUE;
-        if (meditationToggle != null) meditationToggle.setText("МЕДИТАЦИЯ");
+        if (meditationToggle != null) meditationToggle.setText("✧");
     }
 
     private void toggleMeditation() {
@@ -694,7 +694,7 @@ public final class MainActivity extends Activity {
         lastMeditationWisdomTickMs = Long.MIN_VALUE;
         if (meditating) mapView.setFirstPersonMove(0f, 0f);
         if (meditationToggle != null)
-            meditationToggle.setText(meditating ? "ПРЕРВАТЬ" : "МЕДИТАЦИЯ");
+            meditationToggle.setText(meditating ? "Ⅱ" : "✧");
         showProgressionMessage(meditating
             ? "Медитация началась: +3 маны каждые 2 секунды, +5 опыта мудрости каждые 10 секунд."
             : "Медитация завершена");
