@@ -467,18 +467,18 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         FloatBuilder hands = new FloatBuilder(1800);
         int sleeve = 0xff34483a;
         int skin = 0xffc18d70;
-        appendCylinderBetween(hands, -0.78f, -0.45f, -1.55f,
-            -0.39f, -0.24f, -0.92f, 0.13f, sleeve, 10);
-        appendCylinderBetween(hands, 0.78f, -0.45f, -1.55f,
-            0.39f, -0.24f, -0.92f, 0.13f, sleeve, 10);
-        appendSphere(hands, -0.37f, -0.24f, -0.91f, 0.15f, 0.12f, 0.16f, skin, 5, 8);
-        appendSphere(hands, 0.37f, -0.24f, -0.91f, 0.15f, 0.12f, 0.16f, skin, 5, 8);
+        appendCylinderBetween(hands, -0.18f, -0.45f, -1.55f,
+            -0.09f, -0.24f, -0.92f, 0.075f, sleeve, 10);
+        appendCylinderBetween(hands, 0.18f, -0.45f, -1.55f,
+            0.09f, -0.24f, -0.92f, 0.075f, sleeve, 10);
+        appendSphere(hands, -0.09f, -0.24f, -0.91f, 0.075f, 0.10f, 0.09f, skin, 5, 8);
+        appendSphere(hands, 0.09f, -0.24f, -0.91f, 0.075f, 0.10f, 0.09f, skin, 5, 8);
         for (int i = 0; i < 4; i++) {
-            float offset = (i - 1.5f) * 0.055f;
-            appendCylinderBetween(hands, -0.43f + offset, -0.25f, -0.88f,
-                -0.40f + offset, -0.29f, -0.78f, 0.027f, skin, 6);
-            appendCylinderBetween(hands, 0.43f - offset, -0.25f, -0.88f,
-                0.40f - offset, -0.29f, -0.78f, 0.027f, skin, 6);
+            float offset = (i - 1.5f) * 0.015f;
+            appendCylinderBetween(hands, -0.10f + offset, -0.25f, -0.88f,
+                -0.09f + offset, -0.27f, -0.78f, 0.012f, skin, 6);
+            appendCylinderBetween(hands, 0.10f - offset, -0.25f, -0.88f,
+                0.09f - offset, -0.27f, -0.78f, 0.012f, skin, 6);
         }
         firstPersonHandsMesh = upload(hands);
     }
