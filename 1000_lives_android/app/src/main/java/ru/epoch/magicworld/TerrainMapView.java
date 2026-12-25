@@ -1462,7 +1462,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             0.40f * size, 0.40f * size, 0.40f * size, light, 3, 5);
         appendSphere(out, x + 0.35f * size, base + 0.39f * size, z - 0.10f * size,
             0.42f * size, 0.40f * size, 0.41f * size, dark, 3, 5);
-        firstPersonCollisions.addStaticCircle(x, z, 0.78f * size);
+        firstPersonCollisions.addStaticCircle(x, z, 0.78f * size, 0.90f * size);
     }
 
     private void appendRock(FloatBuilder out, float x, float base, float z,
@@ -1470,7 +1470,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         int color = random.nextBoolean() ? 0xff777b73 : 0xff85877d;
         appendFacetedBoulder(out, x, base, z,
             0.70f * size, 0.58f * size, 0.62f * size, color, random);
-        firstPersonCollisions.addStaticCircle(x, z, 0.72f * size);
+        firstPersonCollisions.addStaticCircle(x, z, 0.72f * size, 0.62f * size);
         registerPlayerResource(WorldResourceNode.Type.STONE, x, z, Math.max(2f, 4f * size));
     }
 
@@ -1619,7 +1619,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
     private void appendDesertRock(FloatBuilder out, float x, float base, float z,
                                   float size, Random random) {
-        firstPersonCollisions.addStaticCircle(x, z, 0.68f * size);
+        firstPersonCollisions.addStaticCircle(x, z, 0.68f * size, 0.48f * size);
         registerPlayerResource(WorldResourceNode.Type.STONE, x, z, Math.max(2f, 3f * size));
         int color = random.nextBoolean() ? 0xff9a8058 : 0xffad9166;
         appendFacetedBoulder(out, x, base, z,
@@ -1628,7 +1628,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
     private void appendOreVein(FloatBuilder out, float x, float base, float z,
                                float size, Random random) {
-        firstPersonCollisions.addStaticCircle(x, z, 0.60f * size);
+        firstPersonCollisions.addStaticCircle(x, z, 0.60f * size, 0.82f * size);
         registerPlayerResource(WorldResourceNode.Type.ORE, x, z, Math.max(2f, 3f * size));
         int host = random.nextBoolean() ? 0xff4f5551 : 0xff5d625d;
         appendFacetedBoulder(out, x, base, z,
@@ -1687,7 +1687,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         float dz = (float)Math.sin(angle) * 1.55f * size;
         float y = base + 0.16f * size;
         firstPersonCollisions.addStaticCapsule(x - dx, z - dz, x + dx, z + dz,
-            0.13f * size);
+            0.13f * size, 0.42f * size);
         registerPlayerResource(WorldResourceNode.Type.WOOD, x, z, Math.max(2f, 2.5f * size));
         int bark = random.nextBoolean() ? 0xff654b35 : 0xff76583c;
         appendCylinderBetween(out, x - dx, y, z - dz, x + dx, y + 0.04f * size, z + dz,
