@@ -76,6 +76,7 @@ public class RpgProfileTest {
             throw new AssertionError(error);
         }
         RpgProfile restored = RpgProfile.restore("player:test", decoded, 24, 120.0);
+        assertEquals(987, decoded.restoreCharacter().getTrainingExperience("wisdom"));
         assertEquals(321, restored.getCharacter().getTrainingExperience("strength"));
         assertEquals(654, restored.getCharacter().getTrainingExperience("endurance"));
         assertEquals(987, restored.getCharacter().getTrainingExperience("wisdom"));
