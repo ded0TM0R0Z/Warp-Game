@@ -413,7 +413,7 @@ public final class MainActivity extends Activity {
             FrameLayout.LayoutParams slotParams = new FrameLayout.LayoutParams(dp(56), dp(56),
                 Gravity.BOTTOM | Gravity.END);
             slotParams.rightMargin = dp(i == 0 ? 72 : 8);
-            slotParams.bottomMargin = dp(i == 0 ? 82 : 142);
+            slotParams.bottomMargin = dp(78);
             actionPad.addView(spellSlot, slotParams);
         }
         updateSpellSlotLabels();
