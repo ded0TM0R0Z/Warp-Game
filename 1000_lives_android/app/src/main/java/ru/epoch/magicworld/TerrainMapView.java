@@ -279,11 +279,13 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             cameraTransitionStartTarget[2] = cameraZ;
 
             savedMapDistance = cameraDistance;
-            playerX = cameraX;
-            playerZ = cameraZ;
+            if (!playerPositionInitialized) {
+                playerX = cameraX;
+                playerZ = cameraZ;
+                playerYaw = cameraYaw;
+            }
             playerPositionInitialized = true;
             playerSpawnNeedsResolve = true;
-            playerYaw = cameraYaw;
             playerPitch = 0f;
             firstPersonEnabled = true;
             cameraTransitionToFirstPerson = true;
