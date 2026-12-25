@@ -62,6 +62,9 @@ public final class MainActivity extends Activity {
     private boolean deathShown;
     private long lastMeditationManaTickMs = Long.MIN_VALUE;
     private long lastMeditationWisdomTickMs = Long.MIN_VALUE;
+    private final Runnable hideProgressionNotification = () -> {
+        if (progressionStatus != null) progressionStatus.setVisibility(View.GONE);
+    };
     private final Runnable progressionTick = new Runnable() {
         @Override public void run() {
             if (playerProfile != null && !playerProfile.getCharacter().isAlive()) showDeathScreen();
@@ -85,15 +88,18 @@ public final class MainActivity extends Activity {
                     lastMeditationManaTickMs = now;
                     profileChanged = true;
                 }
-                if (now - lastMeditationWisdomTickMs >= 10_000L) {
-                    int gained = character.addTrainingExperience("wisdom", 5);
+                if (now - lastMeditationWisdomTickMs >= 1_000L) {
+                    int gained = character.gainMeditationAttributes();
                     lastMeditationWisdomTickMs = now;
-                    showProgressionMessage("Медитация · Мудрость " + character.getWisdom()
-                        + " · опыт " + character.getTrainingExperience("wisdom")
-                        + " / " + character.getTrainingExperienceRequired("wisdom")
-                        + (gained > 0 ? " · уровень характеристики повышен" : ""));
-                    profileChanged = true;
-                    savePlayerProfile();
+                    if ((gained & 1) != 0 && (gained & 2) != 0) {
+                        showProgressionMessage("+1 Мудрость   +1 Интеллект");
+                    } else if ((gained & 1) != 0) {
+                        showProgressionMessage("+1 Мудрость");
+                    } else if ((gained & 2) != 0) {
+                        showProgressionMessage("+1 Интеллект");
+                    }
+                    profileChanged = gained != 0 || profileChanged;
+                    if (gained != 0) savePlayerProfile();
                 }
                 if (profileChanged && playerInfoPanel != null
                         && playerInfoPanel.getVisibility() == View.VISIBLE)
@@ -696,7 +702,7 @@ public final class MainActivity extends Activity {
         if (meditationToggle != null)
             meditationToggle.setText(meditating ? "Ⅱ" : "✧");
         showProgressionMessage(meditating
-            ? "Медитация началась: +3 маны каждые 2 секунды, +5 опыта мудрости каждые 10 секунд."
+            ? "Медитация: +1 Мудрость и +1 Интеллект в секунду."
             : "Медитация завершена");
     }
 
@@ -713,11 +719,13 @@ public final class MainActivity extends Activity {
 
     private void showProgressionMessage(String message) {
         if (progressionStatus == null) return;
+        progressionStatus.removeCallbacks(hideProgressionNotification);
         if (message == null || message.isEmpty()) {
             progressionStatus.setVisibility(View.GONE);
         } else {
             progressionStatus.setText(message);
             progressionStatus.setVisibility(View.VISIBLE);
+            progressionStatus.postDelayed(hideProgressionNotification, 1_150L);
         }
     }
 
@@ -726,7 +734,7 @@ public final class MainActivity extends Activity {
         deathShown = true;
         meditating = false;
 
-        if (meditationToggle != null) meditationToggle.setText("МЕДИТАЦИЯ");
+        if (meditationToggle != null) meditationToggle.setText("✧");
         if (mapView != null) mapView.setFirstPersonMove(0f, 0f);
         if (firstPersonControls != null) firstPersonControls.setVisibility(View.GONE);
         if (firstPersonHandsView != null) firstPersonHandsView.setVisibility(View.GONE);
