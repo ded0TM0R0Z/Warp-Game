@@ -378,7 +378,7 @@ public final class MainActivity extends Activity {
         FrameLayout.LayoutParams statusParams = new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        statusParams.topMargin = dp(62);
+        statusParams.topMargin = dp(102);
         root.addView(progressionStatus, statusParams);
 
         firstPersonControls = new LinearLayout(this);
