@@ -54,6 +54,9 @@ public final class MainActivity extends Activity {
     private SharedPreferences spellSlotPreferences;
     private TextView progressionStatus;
     private TextView meditationToggle;
+    private PlayerHudView playerHudView;
+    private float currentStamina = 100f;
+    private boolean movementActive;
     private FrameLayout deathOverlay;
     private boolean meditating;
     private boolean deathShown;
@@ -63,6 +66,15 @@ public final class MainActivity extends Activity {
         @Override public void run() {
             if (playerProfile != null && !playerProfile.getCharacter().isAlive()) showDeathScreen();
             long now = SystemClock.elapsedRealtime();
+            if (mapView != null && mapView.isFirstPersonEnabled()) {
+                currentStamina = Math.max(0f, Math.min(100f,
+                    currentStamina + (movementActive ? -16f : 12f)));
+                if (currentStamina <= 0f && movementActive) {
+                    movementActive = false;
+                    mapView.setFirstPersonMove(0f, 0f);
+                }
+                if (playerHudView != null) playerHudView.update(playerProfile, currentStamina);
+            }
             if (meditating && playerProfile != null && playerProfile.getCharacter().isAlive()) {
                 if (lastMeditationManaTickMs == Long.MIN_VALUE) lastMeditationManaTickMs = now;
                 if (lastMeditationWisdomTickMs == Long.MIN_VALUE) lastMeditationWisdomTickMs = now;
@@ -369,30 +381,27 @@ public final class MainActivity extends Activity {
         firstPersonControls.setVisibility(View.GONE);
 
         VirtualJoystickView joystick = new VirtualJoystickView(this, (forward, strafe) -> {
-            if (Math.abs(forward) + Math.abs(strafe) > 0.08f) stopMeditationForAction();
-            if (mapView != null) mapView.setFirstPersonMove(forward, strafe);
+            boolean moving = Math.abs(forward) + Math.abs(strafe) > 0.08f;
+            if (moving) stopMeditationForAction();
+            movementActive = moving && currentStamina > 0f;
+            if (mapView != null) mapView.setFirstPersonMove(
+                movementActive ? forward : 0f, movementActive ? strafe : 0f);
         });
         firstPersonControls.addView(joystick, new LinearLayout.LayoutParams(dp(154), dp(154)));
 
         FrameLayout.LayoutParams movementParams = new FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM | Gravity.START);
+            dp(154), dp(154), Gravity.BOTTOM | Gravity.START);
         movementParams.leftMargin = dp(14);
         movementParams.bottomMargin = dp(14);
         root.addView(firstPersonControls, movementParams);
 
-        LinearLayout actionPad = new LinearLayout(this);
-        actionPad.setOrientation(LinearLayout.VERTICAL);
-        actionPad.setGravity(Gravity.CENTER);
-        LinearLayout spellRow = new LinearLayout(this);
-        spellRow.setOrientation(LinearLayout.HORIZONTAL);
-        spellRow.setGravity(Gravity.CENTER);
+        FrameLayout actionPad = new FrameLayout(this);
+        loadSpellSlots();
         for (int i = 0; i < spellSlotViews.length; i++) {
             final int slot = i;
-            TextView spellSlot = createMenuAction("+");
-            spellSlot.setTextSize(11f);
-            spellSlot.setGravity(Gravity.CENTER);
+            TextView spellSlot = createRoundAction("✦", 56, 20, 0xff236b83);
             spellSlotViews[i] = spellSlot;
+            spellSlot.setContentDescription("Заклинание " + (i + 1));
             spellSlot.setOnClickListener(v -> {
                 if (equippedSpells[slot] == null) showSpellSelection(slot);
                 else castEquippedSpell(slot);
@@ -401,17 +410,16 @@ public final class MainActivity extends Activity {
                 showSpellSelection(slot);
                 return true;
             });
-            LinearLayout.LayoutParams slotParams = new LinearLayout.LayoutParams(dp(50), dp(44));
-            if (i > 0) slotParams.leftMargin = dp(7);
-            spellRow.addView(spellSlot, slotParams);
+            FrameLayout.LayoutParams slotParams = new FrameLayout.LayoutParams(dp(56), dp(56),
+                Gravity.BOTTOM | Gravity.END);
+            slotParams.rightMargin = dp(i == 0 ? 72 : 8);
+            slotParams.bottomMargin = dp(i == 0 ? 82 : 142);
+            actionPad.addView(spellSlot, slotParams);
         }
-        LinearLayout.LayoutParams spellRowParams = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(46));
-        spellRowParams.bottomMargin = dp(7);
-        actionPad.addView(spellRow, spellRowParams);
-        loadSpellSlots();
         updateSpellSlotLabels();
-        TextView harvest = createMenuAction("ДОБЫЧА");
+
+        TextView harvest = createRoundAction("⛏", 48, 19, 0xff8a3434);
+        harvest.setContentDescription("Сбор ресурсов");
         harvest.setOnClickListener(v -> {
             stopMeditationForAction();
             if (firstPersonHandsView != null) firstPersonHandsView.playAction();
@@ -425,33 +433,56 @@ public final class MainActivity extends Activity {
                 });
             }
         });
-        actionPad.addView(harvest, new LinearLayout.LayoutParams(dp(112), dp(46)));
-        TextView strike = createMenuAction("УДАР");
-        LinearLayout.LayoutParams strikeParams = new LinearLayout.LayoutParams(dp(112), dp(46));
-        strikeParams.topMargin = dp(7);
+        FrameLayout.LayoutParams harvestParams = new FrameLayout.LayoutParams(dp(48), dp(48),
+            Gravity.BOTTOM | Gravity.START);
+        harvestParams.leftMargin = dp(4);
+        harvestParams.bottomMargin = dp(5);
+        actionPad.addView(harvest, harvestParams);
+
+        TextView strike = createRoundAction("⚔", 76, 30, 0xff30343a);
+        strike.setContentDescription("Основная атака");
         strike.setOnClickListener(v -> performTrainingStrike());
+        FrameLayout.LayoutParams strikeParams = new FrameLayout.LayoutParams(dp(76), dp(76),
+            Gravity.BOTTOM | Gravity.END);
         actionPad.addView(strike, strikeParams);
-        meditationToggle = createMenuAction("МЕДИТАЦИЯ");
-        LinearLayout.LayoutParams meditationParams = new LinearLayout.LayoutParams(dp(112), dp(46));
-        meditationParams.topMargin = dp(7);
-        actionPad.addView(meditationToggle, meditationParams);
+
+        meditationToggle = createRoundAction("✧", 48, 22, 0xff315c43);
+        meditationToggle.setContentDescription("Медитация");
         meditationToggle.setOnClickListener(v -> toggleMeditation());
-        TextView jump = createMenuAction("ПРЫЖОК");
-        LinearLayout.LayoutParams jumpParams = new LinearLayout.LayoutParams(dp(112), dp(46));
-        jumpParams.topMargin = dp(7);
-        actionPad.addView(jump, jumpParams);
+        FrameLayout.LayoutParams meditationParams = new FrameLayout.LayoutParams(dp(48), dp(48),
+            Gravity.TOP | Gravity.START);
+        meditationParams.leftMargin = dp(4);
+        meditationParams.topMargin = dp(2);
+        actionPad.addView(meditationToggle, meditationParams);
+
+        TextView jump = createRoundAction("↑", 50, 26, 0xff4b4d58);
+        jump.setContentDescription("Прыжок");
         jump.setOnClickListener(v -> {
             stopMeditationForAction();
             if (mapView != null) mapView.requestJump();
         });
+        FrameLayout.LayoutParams jumpParams = new FrameLayout.LayoutParams(dp(50), dp(50),
+            Gravity.TOP | Gravity.END);
+        jumpParams.rightMargin = dp(5);
+        jumpParams.topMargin = dp(2);
+        actionPad.addView(jump, jumpParams);
+
         FrameLayout.LayoutParams actionParams = new FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM | Gravity.END);
-        actionParams.rightMargin = dp(14);
+            dp(190), dp(190), Gravity.BOTTOM | Gravity.END);
+        actionParams.rightMargin = dp(12);
         actionParams.bottomMargin = dp(14);
         root.addView(actionPad, actionParams);
         actionPad.setVisibility(View.GONE);
         firstPersonControls.setTag(actionPad);
+
+        playerHudView = new PlayerHudView(this);
+        playerHudView.setVisibility(View.GONE);
+        FrameLayout.LayoutParams hudParams = new FrameLayout.LayoutParams(dp(214), dp(88),
+            Gravity.TOP | Gravity.START);
+        hudParams.leftMargin = dp(10);
+        hudParams.topMargin = dp(8);
+        root.addView(playerHudView, hudParams);
+        playerHudView.update(playerProfile, currentStamina);
 
         playerInfoPanel = new PlayerInfoPanel(this, playerProfile);
         playerInfoPanel.setEquipmentChangedListener(() -> {
@@ -523,14 +554,21 @@ public final class MainActivity extends Activity {
         mapView.setFirstPersonEnabled(enable);
         firstPersonToggle.setText(enable ? "ВЕРНУТЬ КАРТУ" : "В ПЕРВОЕ ЛИЦО");
         firstPersonControls.setVisibility(enable ? View.VISIBLE : View.GONE);
+        movementActive = false;
+        if (!enable && mapView != null) mapView.setFirstPersonMove(0f, 0f);
+        if (playerHudView != null) {
+            playerHudView.setVisibility(enable ? View.VISIBLE : View.GONE);
+            playerHudView.update(playerProfile, currentStamina);
+        }
+        if (firstPersonToggle.getParent() instanceof View)
+            ((View) firstPersonToggle.getParent()).setVisibility(enable ? View.GONE : View.VISIBLE);
         if (firstPersonHandsView != null)
             firstPersonHandsView.setVisibility(enable ? View.VISIBLE : View.GONE);
         View actionPad = (View) firstPersonControls.getTag();
         if (actionPad != null) actionPad.setVisibility(enable ? View.VISIBLE : View.GONE);
         if (!enable) {
             meditating = false;
-            if (meditationToggle != null) meditationToggle.setText("МЕДИТАЦИЯ");
-
+            if (meditationToggle != null) meditationToggle.setText("✧");
         }
         playerProfileToggle.setVisibility(View.VISIBLE);
         if (menuDock != null) menuDock.setVisibility(enable ? View.GONE : View.VISIBLE);
@@ -590,11 +628,10 @@ public final class MainActivity extends Activity {
             MagicSystem.Skill skill = equippedSpells[i];
             if (skill == null) {
                 spellSlotViews[i].setText("+");
+                spellSlotViews[i].setContentDescription("Пустой слот заклинания");
             } else {
-                String shortName = skill == MagicSystem.Skill.WIND_SPIRIT ? "ВЕТЕР"
-                    : skill == MagicSystem.Skill.EARTHEN_RIFT ? "РАЗЛОМ" : "МОЛНИЯ";
-                spellSlotViews[i].setText(shortName + "\n" + playerProfile.getMagic().getRank(skill));
-                spellSlotViews[i].setTextSize(8f);
+                spellSlotViews[i].setText("✦\n" + playerProfile.getMagic().getRank(skill));
+                spellSlotViews[i].setContentDescription(MagicSystem.getSpell(skill).name);
             }
         }
     }
@@ -746,6 +783,23 @@ public final class MainActivity extends Activity {
         return heading;
     }
 
+    private TextView createRoundAction(String label, int sizeDp, int textSize, int fillColor) {
+        TextView action = new TextView(this);
+        action.setText(label);
+        action.setTextColor(Color.WHITE);
+        action.setTextSize(textSize);
+        action.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        action.setGravity(Gravity.CENTER);
+        action.setIncludeFontPadding(false);
+        GradientDrawable background = new GradientDrawable();
+        background.setShape(GradientDrawable.OVAL);
+        background.setColor(0xd91a211f);
+        background.setStroke(dp(2), fillColor);
+        action.setBackground(background);
+        action.setElevation(dp(5));
+        return action;
+    }
+
     private TextView createMenuAction(String label) {
         TextView action = new TextView(this);
         action.setText(label);
@@ -895,6 +949,78 @@ public final class MainActivity extends Activity {
             iconPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             iconPaint.setTextSize(9f * density);
             canvas.drawText("МЕНЮ", centerX, getHeight() - 8f * density, iconPaint);
+        }
+    }
+
+    private final class PlayerHudView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final float density = getResources().getDisplayMetrics().density;
+        private RpgProfile profile;
+        private float stamina = 100f;
+
+        PlayerHudView(Context context) { super(context); }
+
+        void update(RpgProfile value, float staminaValue) {
+            profile = value;
+            stamina = Math.max(0f, Math.min(100f, staminaValue));
+            invalidate();
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float d = density;
+            float left = 2f * d, top = 2f * d;
+            float width = getWidth() - 4f * d, height = getHeight() - 4f * d;
+            paint.setColor(0xc9101716);
+            canvas.drawRoundRect(left, top, left + width, top + height, 13f * d, 13f * d, paint);
+            paint.setColor(0xff68756e);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(1f * d);
+            canvas.drawRoundRect(left, top, left + width, top + height, 13f * d, 13f * d, paint);
+            paint.setStyle(Paint.Style.FILL);
+            RpgCharacter character = profile == null ? null : profile.getCharacter();
+            int level = character == null ? 1 : character.getLevel();
+            paint.setColor(0xff252f2c);
+            canvas.drawCircle(25f * d, 25f * d, 19f * d, paint);
+            paint.setColor(0xffe6ece5);
+            paint.setTextAlign(Paint.Align.CENTER);
+            paint.setTypeface(Typeface.create("sans-serif-bold", Typeface.NORMAL));
+            paint.setTextSize(13f * d);
+            canvas.drawText(String.valueOf(level), 25f * d, 29.5f * d, paint);
+
+            float barLeft = 52f * d, barRight = width - 10f * d;
+            float[] values = {
+                character == null ? 100f : character.getCurrentHealth(),
+                character == null ? 100f : character.getCurrentMana(),
+                stamina
+            };
+            float[] maximums = {
+                character == null ? 100f : character.maxHealth(),
+                character == null ? 100f : character.maxMana(),
+                100f
+            };
+            int[] colors = {0xffbd3d43, 0xff3396d2, 0xffd5a43a};
+            String[] labels = {"HP", "MP", "STA"};
+            for (int i = 0; i < values.length; i++) {
+                float y = (12f + i * 23f) * d;
+                float barHeight = 8f * d;
+                paint.setColor(0xff303b37);
+                canvas.drawRoundRect(barLeft, y, barRight, y + barHeight, 4f * d, 4f * d, paint);
+                float ratio = maximums[i] <= 0f ? 0f
+                    : Math.max(0f, Math.min(1f, values[i] / maximums[i]));
+                paint.setColor(colors[i]);
+                if (ratio > 0f) canvas.drawRoundRect(barLeft, y,
+                    barLeft + (barRight - barLeft) * ratio, y + barHeight,
+                    4f * d, 4f * d, paint);
+                paint.setColor(0xfff0f3ef);
+                paint.setTextAlign(Paint.Align.LEFT);
+                paint.setTypeface(Typeface.create("sans-serif-bold", Typeface.NORMAL));
+                paint.setTextSize(7f * d);
+                canvas.drawText(labels[i], barLeft + 3f * d, y + 6.5f * d, paint);
+                paint.setTextAlign(Paint.Align.RIGHT);
+                canvas.drawText(Math.round(values[i]) + "/" + Math.round(maximums[i]),
+                    barRight - 3f * d, y + 6.5f * d, paint);
+            }
         }
     }
 
