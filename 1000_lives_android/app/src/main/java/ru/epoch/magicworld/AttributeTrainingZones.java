@@ -8,10 +8,10 @@ import java.util.List;
 public final class AttributeTrainingZones {
     public enum Attribute { STRENGTH, ENDURANCE, WISDOM }
 
-    public static final long TRAINING_INTERVAL_MS = 10_000L;
+    public static final long TRAINING_INTERVAL_MS = 1_000L;
     public static final long REST_INTERVAL_MS = 60_000L;
-    public static final int BASE_TRAINING_XP = 4;
-    public static final int MAX_XP_PER_VISIT = 240;
+    public static final int BASE_TRAINING_XP = 10;
+    public static final int MAX_XP_PER_VISIT = 5_000;
 
     public static final class Zone {
         public final String id;
@@ -52,39 +52,39 @@ public final class AttributeTrainingZones {
         List<Zone> zones = new ArrayList<>();
 
         // Strength: entry training is accessible; the heaviest feats demand real strength.
-        zones.add(new Zone("strength_cactus", "Кактусовый уступ", Attribute.STRENGTH, 2,
-            -88f*s, -96f*s, 5.0f, 0.5f, 1,
+        zones.add(new Zone("strength_cactus", "Кактусовый уступ", Attribute.STRENGTH, 100,
+            -88f*s, -96f*s, 5.0f, 2.0f, 1,
             "Начальные упражнения с сопротивлением среди колючих зарослей."));
-        zones.add(new Zone("strength_forge_stone", "Каменная плита", Attribute.STRENGTH, 6,
-            -155f*s, 75f*s, 5.5f, 2.5f, 2,
+        zones.add(new Zone("strength_forge_stone", "Каменная плита", Attribute.STRENGTH, 500,
+            -155f*s, 75f*s, 5.5f, 5.0f, 2,
             "Перемещение тяжёлой плиты на горном плато."));
-        zones.add(new Zone("strength_boulder", "Камень великана", Attribute.STRENGTH, 12,
-            145f*s, -70f*s, 7.0f, 6.0f, 3,
+        zones.add(new Zone("strength_boulder", "Камень великана", Attribute.STRENGTH, 1_500,
+            145f*s, -70f*s, 7.0f, 10.0f, 3,
             "Подъём и удержание исполинского валуна."));
 
         // Endurance: harsher environments require preparation and grant much more progress.
-        zones.add(new Zone("endurance_cliff", "Ветровой уступ", Attribute.ENDURANCE, 2,
-            175f*s, 100f*s, 6.0f, 0.75f, 1,
+        zones.add(new Zone("endurance_cliff", "Ветровой уступ", Attribute.ENDURANCE, 100,
+            175f*s, 100f*s, 6.0f, 2.0f, 1,
             "Подъём по длинному горному склону."));
-        zones.add(new Zone("endurance_quicksand", "Зыбучие пески", Attribute.ENDURANCE, 5,
-            -55f*s, -150f*s, 7.0f, 2.0f, 3,
+        zones.add(new Zone("endurance_quicksand", "Зыбучие пески", Attribute.ENDURANCE, 400,
+            -55f*s, -150f*s, 7.0f, 4.0f, 3,
             "Преодоление зыбкой кромки по устойчивому маршруту."));
-        zones.add(new Zone("endurance_whirlwind", "Пустынный смерч", Attribute.ENDURANCE, 9,
-            -110f*s, -130f*s, 8.0f, 4.0f, 4,
+        zones.add(new Zone("endurance_whirlwind", "Пустынный смерч", Attribute.ENDURANCE, 1_000,
+            -110f*s, -130f*s, 8.0f, 8.0f, 4,
             "Короткие забеги против сильных порывов ветра."));
-        zones.add(new Zone("endurance_lava", "Лавовое озеро", Attribute.ENDURANCE, 15,
-            30f*s, 88f*s, 8.0f, 8.0f, 5,
+        zones.add(new Zone("endurance_lava", "Лавовое озеро", Attribute.ENDURANCE, 2_500,
+            30f*s, 88f*s, 8.0f, 15.0f, 5,
             "Тренировка у экстремального жара на защищённой площадке за пределами лавы."));
 
         // Wisdom: quiet contemplation starts early; the ancient monolith is an advanced site.
-        zones.add(new Zone("wisdom_mat", "Коврик у озера", Attribute.WISDOM, 1,
-            -130f*s, 52f*s + 34f, 4.0f, 0.5f, 0,
+        zones.add(new Zone("wisdom_mat", "Коврик у озера", Attribute.WISDOM, 50,
+            -130f*s, 52f*s + 34f, 4.0f, 2.0f, 0,
             "Начальная медитация у воды."));
-        zones.add(new Zone("wisdom_sakura", "Сакура мудреца", Attribute.WISDOM, 5,
-            -165f*s, 52f*s, 9.0f, 3.0f, 0,
+        zones.add(new Zone("wisdom_sakura", "Сакура мудреца", Attribute.WISDOM, 300,
+            -165f*s, 52f*s, 9.0f, 7.0f, 0,
             "Созерцание под древней сакурой."));
-        zones.add(new Zone("wisdom_monolith", "Древний монолит", Attribute.WISDOM, 11,
-            165f*s, 76f*s, 6.0f, 5.5f, 1,
+        zones.add(new Zone("wisdom_monolith", "Древний монолит", Attribute.WISDOM, 1_200,
+            165f*s, 76f*s, 6.0f, 18.0f, 1,
             "Изучение древних знаков у озера."));
         ZONES = Collections.unmodifiableList(zones);
     }

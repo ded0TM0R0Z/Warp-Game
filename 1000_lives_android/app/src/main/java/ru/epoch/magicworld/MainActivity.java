@@ -40,6 +40,12 @@ public final class MainActivity extends Activity {
     private final MagicSystem.Skill[] equippedSpells = new MagicSystem.Skill[2];
     private SharedPreferences spellSlotPreferences;
     private TextView progressionStatus;
+    private float lastProgressionX, lastProgressionZ;
+    private boolean hasProgressionPosition;
+    private final Runnable hideProgressionNotification = () -> {
+        if (progressionStatus != null) progressionStatus.animate().alpha(0f).setDuration(180L)
+            .withEndAction(() -> { if (progressionStatus != null) progressionStatus.setVisibility(View.GONE); }).start();
+    };
     private FrameLayout deathOverlay;
     private boolean deathShown;
     private final Runnable progressionTick = new Runnable() {
@@ -47,17 +53,21 @@ public final class MainActivity extends Activity {
             if (playerProfile != null && !playerProfile.getCharacter().isAlive()) showDeathScreen();
             if (mapView != null && mapView.isFirstPersonEnabled() && playerProfile != null
                     && playerProfile.getCharacter().isAlive()) {
-                AttributeTrainingZones.Zone zone = AttributeTrainingZones.at(
-                    mapView.getPlayerX(), mapView.getPlayerZ());
+                float px = mapView.getPlayerX(), pz = mapView.getPlayerZ();
+                boolean moving = hasProgressionPosition
+                    && Math.hypot(px - lastProgressionX, pz - lastProgressionZ) > 0.02;
+                lastProgressionX = px; lastProgressionZ = pz; hasProgressionPosition = true;
+                AttributeTrainingZones.Zone zone = AttributeTrainingZones.at(px, pz);
                 PlayerProgressionSystem.Update update = progressionSystem.advance(
-                    playerProfile, zone, meditating, SystemClock.elapsedRealtime());
-                showProgressionMessage(update.message);
+                    playerProfile, zone, meditating, moving, SystemClock.elapsedRealtime());
+                if (update.changed && !update.message.isEmpty()) showProgressionMessage(update.message);
                 if (update.changed && playerInfoPanel != null
                         && playerInfoPanel.getVisibility() == View.VISIBLE)
                     playerInfoPanel.refreshContent();
                 if (update.died) showDeathScreen();
             } else {
                 progressionSystem.reset();
+                hasProgressionPosition = false;
                 showProgressionMessage("");
             }
             uiHandler.postDelayed(this, 1_000L);
@@ -636,11 +646,14 @@ public final class MainActivity extends Activity {
 
     private void showProgressionMessage(String message) {
         if (progressionStatus == null) return;
+        uiHandler.removeCallbacks(hideProgressionNotification);
         if (message == null || message.isEmpty()) {
             progressionStatus.setVisibility(View.GONE);
         } else {
             progressionStatus.setText(message);
+            progressionStatus.setAlpha(1f);
             progressionStatus.setVisibility(View.VISIBLE);
+            uiHandler.postDelayed(hideProgressionNotification, 2_200L);
         }
     }
 

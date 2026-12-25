@@ -18,7 +18,7 @@ public class AttributeTrainingZonesTest {
 
     @Test public void sitesHaveProgressiveStatRequirements() {
         for (AttributeTrainingZones.Zone zone : AttributeTrainingZones.all()) {
-            assertTrue(zone.requiredAttribute >= 1);
+            assertTrue(zone.requiredAttribute >= 50);
             assertEquals(0, AttributeTrainingZones.reward(zone, zone.requiredAttribute - 1));
             assertEquals(zone.rewardPerInterval(),
                 AttributeTrainingZones.reward(zone, zone.requiredAttribute));
@@ -33,7 +33,7 @@ public class AttributeTrainingZonesTest {
             max=Math.max(max,reward);
         }
         assertTrue("Training sites should not all reward nearly the same XP", max >= min * 8);
-        assertEquals(32, max);
+        assertEquals(180, max);
     }
 
     @Test public void trainingDoesNotApplyOutsideTheSite() {
