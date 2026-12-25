@@ -21,11 +21,20 @@ final class FirstPersonCollisionWorld {
     void clearStatic() { staticCells.clear(); }
 
     void addStaticCircle(float x, float z, float radius) {
-        addCircle(staticCells, x, z, radius);
+        addCircle(staticCells, x, z, radius, Float.POSITIVE_INFINITY);
+    }
+
+    void addStaticCircle(float x, float z, float radius, float obstacleHeight) {
+        addCircle(staticCells, x, z, radius, obstacleHeight);
     }
 
     void addStaticCapsule(float ax, float az, float bx, float bz, float radius) {
-        addCapsule(staticCells, ax, az, bx, bz, radius);
+        addCapsule(staticCells, ax, az, bx, bz, radius, Float.POSITIVE_INFINITY);
+    }
+
+    void addStaticCapsule(float ax, float az, float bx, float bz, float radius,
+                          float obstacleHeight) {
+        addCapsule(staticCells, ax, az, bx, bz, radius, obstacleHeight);
     }
 
     void beginDynamicUpdate() {
@@ -33,37 +42,45 @@ final class FirstPersonCollisionWorld {
     }
 
     void addDynamicCircle(float x, float z, float radius) {
-        addCircle(dynamicCells, x, z, radius);
+        addCircle(dynamicCells, x, z, radius, 1.65f);
     }
 
     float[] move(float x, float z, float deltaX, float deltaZ) {
+        return move(x, z, deltaX, deltaZ, 0f);
+    }
+
+    float[] move(float x, float z, float deltaX, float deltaZ, float playerHeight) {
         float distance = (float)Math.sqrt(deltaX * deltaX + deltaZ * deltaZ);
         int steps = Math.max(1, (int)Math.ceil(distance / 0.18f));
         float stepX = deltaX / steps;
         float stepZ = deltaZ / steps;
         for (int i = 0; i < steps; i++) {
-            if (canOccupy(x + stepX, z + stepZ)) {
+            if (canOccupy(x + stepX, z + stepZ, playerHeight)) {
                 x += stepX;
                 z += stepZ;
                 continue;
             }
             // Resolve axes independently to slide along walls and tree trunks.
-            boolean movedX = canOccupy(x + stepX, z);
+            boolean movedX = canOccupy(x + stepX, z, playerHeight);
             if (movedX) x += stepX;
-            boolean movedZ = canOccupy(x, z + stepZ);
+            boolean movedZ = canOccupy(x, z + stepZ, playerHeight);
             if (movedZ) z += stepZ;
         }
         return new float[] {x, z};
     }
 
     boolean canOccupy(float x, float z) {
+        return canOccupy(x, z, 0f);
+    }
+
+    boolean canOccupy(float x, float z, float playerHeight) {
         int cellX = cell(x);
         int cellZ = cell(z);
         for (int dz = -QUERY_REACH; dz <= QUERY_REACH; dz++) {
             for (int dx = -QUERY_REACH; dx <= QUERY_REACH; dx++) {
                 long key = key(cellX + dx, cellZ + dz);
-                if (collides(staticCells.get(key), x, z)
-                    || collides(dynamicCells.get(key), x, z)) return false;
+                if (collides(staticCells.get(key), x, z, playerHeight)
+                    || collides(dynamicCells.get(key), x, z, playerHeight)) return false;
             }
         }
         return true;
@@ -85,10 +102,12 @@ final class FirstPersonCollisionWorld {
         return new float[] {x, z};
     }
 
-    private boolean collides(ArrayList<Collider> colliders, float x, float z) {
+    private boolean collides(ArrayList<Collider> colliders, float x, float z,
+                             float playerHeight) {
         if (colliders == null) return false;
         for (int i = 0; i < colliders.size(); i++) {
             Collider c = colliders.get(i);
+            if (playerHeight >= c.height) continue;
             float radius = PLAYER_RADIUS + c.radius;
             float dx;
             float dz;
@@ -111,15 +130,16 @@ final class FirstPersonCollisionWorld {
     }
 
     private void addCircle(Map<Long, ArrayList<Collider>> cells,
-                           float x, float z, float radius) {
+                           float x, float z, float radius, float obstacleHeight) {
         if (!(radius > 0f)) return;
-        put(cells, cell(x), cell(z), new Collider(x, z, radius));
+        put(cells, cell(x), cell(z), new Collider(x, z, radius, obstacleHeight));
     }
 
     private void addCapsule(Map<Long, ArrayList<Collider>> cells,
-                            float ax, float az, float bx, float bz, float radius) {
+                            float ax, float az, float bx, float bz, float radius,
+                            float obstacleHeight) {
         if (!(radius > 0f)) return;
-        Collider collider = new Collider(ax, az, bx, bz, radius);
+        Collider collider = new Collider(ax, az, bx, bz, radius, obstacleHeight);
         int minX = cell(Math.min(ax, bx) - radius);
         int maxX = cell(Math.max(ax, bx) + radius);
         int minZ = cell(Math.min(az, bz) - radius);
@@ -149,19 +169,20 @@ final class FirstPersonCollisionWorld {
     }
 
     private static final class Collider {
-        final float x, z, ax, az, bx, bz, radius;
+        final float x, z, ax, az, bx, bz, radius, height;
         final boolean segment;
 
-        Collider(float x, float z, float radius) {
+        Collider(float x, float z, float radius, float height) {
             this.x = x;
             this.z = z;
             this.ax = this.bx = x;
             this.az = this.bz = z;
             this.radius = radius;
+            this.height = height;
             this.segment = false;
         }
 
-        Collider(float ax, float az, float bx, float bz, float radius) {
+        Collider(float ax, float az, float bx, float bz, float radius, float height) {
             this.x = (ax + bx) * 0.5f;
             this.z = (az + bz) * 0.5f;
             this.ax = ax;
@@ -169,6 +190,7 @@ final class FirstPersonCollisionWorld {
             this.bx = bx;
             this.bz = bz;
             this.radius = radius;
+            this.height = height;
             this.segment = true;
         }
     }
