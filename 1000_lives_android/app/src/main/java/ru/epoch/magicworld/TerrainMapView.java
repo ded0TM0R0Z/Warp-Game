@@ -316,12 +316,6 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     }
 
     private void updatePlayerMovement(long nowMs) {
-        if (lastPlayerFrameMs == Long.MIN_VALUE) {
-            lastPlayerFrameMs = nowMs;
-            return;
-        }
-        float dt = Math.max(0f, Math.min(0.05f, (nowMs - lastPlayerFrameMs) / 1000f));
-        lastPlayerFrameMs = nowMs;
         if (playerSpawnNeedsResolve) {
             refreshDynamicCollisions(nowMs, true);
             float[] spawn = firstPersonCollisions.findFreePosition(playerX, playerZ);
@@ -329,6 +323,12 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             playerZ = spawn[1];
             playerSpawnNeedsResolve = false;
         }
+        if (lastPlayerFrameMs == Long.MIN_VALUE) {
+            lastPlayerFrameMs = nowMs;
+            return;
+        }
+        float dt = Math.max(0f, Math.min(0.05f, (nowMs - lastPlayerFrameMs) / 1000f));
+        lastPlayerFrameMs = nowMs;
         playerYaw += playerTurnInput * 1.8f * dt;
         float forward = playerForwardInput;
         float strafe = playerStrafeInput;
