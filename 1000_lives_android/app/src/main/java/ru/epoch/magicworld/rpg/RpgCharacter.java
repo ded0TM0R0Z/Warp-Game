@@ -9,10 +9,7 @@ public final class RpgCharacter {
     private int strengthTrainingExperience, enduranceTrainingExperience, wisdomTrainingExperience;
 
     public RpgCharacter() {
-        level = 1;
-        // A new character can always begin the basic wisdom meditation route.
-        wisdom = 1;
-        currentHealth = maxHealth(); currentMana = maxMana();
+        level = 1; currentHealth = maxHealth(); currentMana = maxMana();
     }
 
     public int getLevel() { return level; }
