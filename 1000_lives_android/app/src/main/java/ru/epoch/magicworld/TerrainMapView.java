@@ -55,7 +55,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
     private void updateAttributeTraining(long realtimeNowMs) {
         RpgCharacter character = playerCharacter;
-        if (character == null || !firstPersonEnabled) return;
+        if (character == null || !playerPositionInitialized) return;
         AttributeTrainingSystem.Update update = attributeTrainingSystem.update(
             playerX, playerZ, realtimeNowMs, character);
         if (!update.status.equals(lastTrainingUiStatus) || update.experienceAwarded > 0) {
@@ -178,6 +178,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private final AttributeTrainingSystem attributeTrainingSystem = new AttributeTrainingSystem();
     private volatile RpgCharacter playerCharacter;
     private volatile TrainingListener trainingListener;
+    private volatile boolean playerPositionInitialized;
     private String lastTrainingUiStatus = "";
     private GpuMesh firstPersonHandsMesh;
     private long lastDynamicCollisionSyncMs = Long.MIN_VALUE;
@@ -227,6 +228,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
     public void restoreSavedCamera(float x, float z, float yaw, float distance) {
         queueEvent(() -> {
+            playerPositionInitialized = true;
             cameraX = Math.max(-HALF_WIDTH + 8f, Math.min(HALF_WIDTH - 8f, x));
             cameraZ = Math.max(-HALF_DEPTH + 8f, Math.min(HALF_DEPTH - 8f, z));
             cameraYaw = yaw;
@@ -247,6 +249,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         playerTurnInput = 0f;
         lastPlayerFrameMs = Long.MIN_VALUE;
         if (enabled) {
+            playerPositionInitialized = true;
             savedMapDistance = cameraDistance;
             playerX = cameraX;
             playerZ = cameraZ;
@@ -402,7 +405,6 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
         if (firstPersonEnabled) {
             updatePlayerMovement(realtimeNowMs);
-            updateAttributeTraining(realtimeNowMs);
             float eyeX = playerX;
             float eyeY = MapGeography.walkingHeight(playerX, playerZ) + 1.72f;
             float pitchCos = (float)Math.cos(playerPitch);
@@ -419,6 +421,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ,
                 cameraX, 0.1f, cameraZ, 0f, 1f, 0f);
         }
+        updateAttributeTraining(realtimeNowMs);
         Matrix.multiplyMM(viewProjection, 0, projection, 0, view, 0);
         extractFrustum(viewProjection);
 
