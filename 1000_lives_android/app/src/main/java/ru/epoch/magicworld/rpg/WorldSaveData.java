@@ -133,6 +133,7 @@ public final class WorldSaveData {
     public RpgCharacter restoreCharacter(){
         RpgCharacter character=new RpgCharacter();
         character.restoreProgress(level,experience,unspentPoints,strength,intelligence,magic,wisdom,dexterity,skillPoints,endurance,charisma,health,mana);
+        character.restoreTrainingExperience(strengthTrainingExperience,enduranceTrainingExperience,wisdomTrainingExperience);
         return character;
     }
     public int getInventoryEntryCount(){return inventory.length();}
