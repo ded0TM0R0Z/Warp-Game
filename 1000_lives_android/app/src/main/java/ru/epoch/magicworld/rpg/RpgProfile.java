@@ -44,8 +44,17 @@ public final class RpgProfile {
     public WorldSaveData toSaveData(long savedAtEpochMs, int worldDay,
                                     float cameraX, float cameraZ,
                                     float cameraYaw, float cameraDistance) {
+        return toSaveData(savedAtEpochMs, worldDay, cameraX, cameraZ, cameraYaw,
+                cameraDistance, cameraX, cameraZ, cameraYaw, true);
+    }
+
+    public WorldSaveData toSaveData(long savedAtEpochMs, int worldDay,
+                                    float cameraX, float cameraZ, float cameraYaw, float cameraDistance,
+                                    float playerX, float playerZ, float playerYaw,
+                                    boolean playerPositionInitialized) {
         return new WorldSaveData(savedAtEpochMs, worldDay, cameraX, cameraZ, cameraYaw,
-                cameraDistance, character, inventory, equipment, magic);
+                cameraDistance, playerX, playerZ, playerYaw, playerPositionInitialized,
+                character, inventory, equipment, magic);
     }
 
     public static RpgProfile restore(String ownerId, WorldSaveData data,
