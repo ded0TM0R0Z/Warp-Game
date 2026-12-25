@@ -20,6 +20,11 @@ public final class RpgProfile {
             throw new IllegalArgumentException("A stable profile owner ID is required");
         this.ownerId = stableOwnerId;
         character = new RpgCharacter();
+        if (stableOwnerId.startsWith("player:")) {
+            character.restoreProgress(1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0,
+                character.maxHealth(), character.maxMana());
+            character.restore(character.maxHealth(), character.maxMana());
+        }
         inventory = new Inventory(inventorySlots, inventoryWeightLimit);
         equipment = new Equipment();
         magic = new MagicSystem();
@@ -44,8 +49,17 @@ public final class RpgProfile {
     public WorldSaveData toSaveData(long savedAtEpochMs, int worldDay,
                                     float cameraX, float cameraZ,
                                     float cameraYaw, float cameraDistance) {
+        return toSaveData(savedAtEpochMs, worldDay, cameraX, cameraZ, cameraYaw,
+                cameraDistance, cameraX, cameraZ, cameraYaw, true);
+    }
+
+    public WorldSaveData toSaveData(long savedAtEpochMs, int worldDay,
+                                    float cameraX, float cameraZ, float cameraYaw, float cameraDistance,
+                                    float playerX, float playerZ, float playerYaw,
+                                    boolean playerPositionInitialized) {
         return new WorldSaveData(savedAtEpochMs, worldDay, cameraX, cameraZ, cameraYaw,
-                cameraDistance, character, inventory, equipment, magic);
+                cameraDistance, playerX, playerZ, playerYaw, playerPositionInitialized,
+                character, inventory, equipment, magic);
     }
 
     public static RpgProfile restore(String ownerId, WorldSaveData data,
@@ -63,6 +77,8 @@ public final class RpgProfile {
         profile.character.restoreProgress(data.level, data.experience, data.unspentPoints,
                 data.strength, data.intelligence, data.magic, data.wisdom, data.dexterity,
                 data.skillPoints, data.endurance, data.charisma, data.health, data.mana);
+        profile.character.restoreTrainingExperience(data.strengthTrainingExperience,
+                data.enduranceTrainingExperience, data.wisdomTrainingExperience);
         if (!WorldSaveRepository.restoreInventory(data, profile.inventory, resolver::resolve))
             throw new IllegalArgumentException("Saved inventory cannot be restored completely");
         if (!data.restoreEquipment(profile.equipment, resolver))

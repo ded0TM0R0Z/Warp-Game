@@ -6,6 +6,7 @@ public final class RpgCharacter {
     private int level, experience, strength, intelligence, magic, wisdom, dexterity, endurance, charisma;
     private int unspentAttributePoints, unspentSkillPoints;
     private int currentHealth, currentMana;
+    private int strengthTrainingExperience, enduranceTrainingExperience, wisdomTrainingExperience;
 
     public RpgCharacter() {
         level = 1; currentHealth = maxHealth(); currentMana = maxMana();
@@ -23,6 +24,24 @@ public final class RpgCharacter {
     public int getDexterity() { return dexterity; }
     public int getEndurance() { return endurance; }
     public int getCharisma() { return charisma; }
+    public int getTrainingExperience(String attribute) {
+        switch (attribute) {
+            case "strength": return strengthTrainingExperience;
+            case "endurance": return enduranceTrainingExperience;
+            case "wisdom": return wisdomTrainingExperience;
+            default: throw new IllegalArgumentException("Unsupported training attribute");
+        }
+    }
+    public int getTrainingExperienceRequired(String attribute) {
+        int value;
+        switch (attribute) {
+            case "strength": value = strength; break;
+            case "endurance": value = endurance; break;
+            case "wisdom": value = wisdom; break;
+            default: throw new IllegalArgumentException("Unsupported training attribute");
+        }
+        return trainingExperienceRequired(value);
+    }
     public int getCurrentHealth() { return currentHealth; }
     public int getCurrentMana() { return currentMana; }
     public int maxHealth() { return 100 + endurance * 12 + strength * 2; }
@@ -54,6 +73,50 @@ public final class RpgCharacter {
     public static int experienceRequired(int currentLevel) {
         int safeLevel = Math.max(1, Math.min(MAX_LEVEL, currentLevel));
         return 50 + safeLevel * 35 + safeLevel * safeLevel * 8;
+    }
+
+    /** Training XP is separate from character level XP and free-point allocation. */
+    public int addTrainingExperience(String attribute, int amount) {
+        if (amount <= 0) return 0;
+        if ("strength".equals(attribute) && strength >= 9999
+                || "endurance".equals(attribute) && endurance >= 9999
+                || "wisdom".equals(attribute) && wisdom >= 9999) return 0;
+        int gained = 0;
+        switch (attribute) {
+            case "strength": {
+                long total = (long) strengthTrainingExperience + amount;
+                while (strength < 9999 && total >= trainingExperienceRequired(strength)) {
+                    total -= trainingExperienceRequired(strength++); gained++;
+                }
+                strengthTrainingExperience = (int) Math.min(total, Integer.MAX_VALUE); break;
+            }
+            case "endurance": {
+                long total = (long) enduranceTrainingExperience + amount;
+                while (endurance < 9999 && total >= trainingExperienceRequired(endurance)) {
+                    total -= trainingExperienceRequired(endurance++); gained++;
+                }
+                enduranceTrainingExperience = (int) Math.min(total, Integer.MAX_VALUE); break;
+            }
+            case "wisdom": {
+                long total = (long) wisdomTrainingExperience + amount;
+                while (wisdom < 9999 && total >= trainingExperienceRequired(wisdom)) {
+                    total -= trainingExperienceRequired(wisdom++); gained++;
+                }
+                wisdomTrainingExperience = (int) Math.min(total, Integer.MAX_VALUE); break;
+            }
+            default: throw new IllegalArgumentException("Unsupported training attribute");
+        }
+        return gained;
+    }
+
+    public void restoreTrainingExperience(int strengthXp, int enduranceXp, int wisdomXp) {
+        strengthTrainingExperience = clamp(strengthXp, 0, Math.max(0, trainingExperienceRequired(strength) - 1));
+        enduranceTrainingExperience = clamp(enduranceXp, 0, Math.max(0, trainingExperienceRequired(endurance) - 1));
+        wisdomTrainingExperience = clamp(wisdomXp, 0, Math.max(0, trainingExperienceRequired(wisdom) - 1));
+    }
+
+    public static int trainingExperienceRequired(int currentAttribute) {
+        return (int) Math.min(5_000_000L, 1000L + Math.max(0, currentAttribute) * 500L);
     }
 
     public boolean spendSkillPoint() {

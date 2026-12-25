@@ -17,6 +17,8 @@ import java.util.Random;
 import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
 
+import ru.epoch.magicworld.rpg.RpgCharacter;
+
 /**
  * Map-only renderer. All terrain, vegetation, banks and water are baked once into static VBOs.
  * The frame loop performs only camera math, chunk frustum tests and draw calls.
@@ -26,6 +28,8 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         void onProgress(int percentage, String stage);
         void onReady();
     }
+
+    public interface TrainingListener { void onTrainingStatusChanged(String status); }
 
     public interface ResidentSelectionListener {
         void onResidentSelected(ResidentProfile resident, ResidentDecisionEngine.Goal goal,
@@ -40,6 +44,28 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
     public void setResidentSelectionListener(ResidentSelectionListener listener) {
         residentSelectionListener = listener;
+    }
+
+    public void setPlayerTraining(RpgCharacter character, TrainingListener listener) {
+        playerCharacter = character;
+        trainingListener = listener;
+        lastTrainingUiStatus = "";
+        attributeTrainingSystem.resetRealtimeAnchor();
+    }
+
+    private void updateAttributeTraining(long realtimeNowMs) {
+        RpgCharacter character = playerCharacter;
+        if (character == null || !playerPositionInitialized) return;
+        AttributeTrainingSystem.Update update = attributeTrainingSystem.update(
+            playerX, playerZ, realtimeNowMs, character);
+        if (!update.status.equals(lastTrainingUiStatus) || update.experienceAwarded > 0) {
+            lastTrainingUiStatus = update.status;
+            TrainingListener listener = trainingListener;
+            if (listener != null) {
+                String status = update.status;
+                uiHandler.post(() -> listener.onTrainingStatusChanged(status));
+            }
+        }
     }
     private static final float MIN_CAMERA_DISTANCE = 24f;
     private static final float HALF_WIDTH = MapGeography.MAP_WIDTH * 0.5f;
@@ -117,7 +143,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private final Runnable clockTick = new Runnable() {
         @Override public void run() {
             requestRender();
-            clockHandler.postDelayed(this, firstPersonEnabled ? 16L : 140L);
+            clockHandler.postDelayed(this, firstPersonEnabled || cameraTransitionActive ? 16L : 140L);
         }
     };
 
@@ -142,13 +168,28 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private volatile float playerForwardInput;
     private volatile float playerStrafeInput;
     private volatile float playerTurnInput;
-    private float playerX;
-    private float playerZ;
-    private float playerYaw;
-    private float playerPitch;
+    private volatile float playerX;
+    private volatile float playerZ;
+    private volatile float playerYaw;
+    private volatile float playerPitch;
     private long lastPlayerFrameMs = Long.MIN_VALUE;
     private float savedMapDistance = 650f;
     private final FirstPersonCollisionWorld firstPersonCollisions = new FirstPersonCollisionWorld();
+    private final AttributeTrainingSystem attributeTrainingSystem = new AttributeTrainingSystem();
+    private volatile RpgCharacter playerCharacter;
+    private volatile TrainingListener trainingListener;
+    private volatile boolean playerPositionInitialized;
+    private volatile boolean cameraTransitionActive;
+    private boolean cameraTransitionToFirstPerson;
+    private long cameraTransitionStartedAtMs;
+    private static final long CAMERA_TRANSITION_DURATION_MS = 650L;
+    private final float[] cameraTransitionStartEye = new float[3];
+    private final float[] cameraTransitionStartTarget = new float[3];
+    private final float[] cameraTransitionEndEye = new float[3];
+    private final float[] cameraTransitionEndTarget = new float[3];
+    private String lastTrainingUiStatus = "";
+    private GpuMesh firstPersonHandsMesh;
+    private GpuMesh playerAvatarMesh;
     private long lastDynamicCollisionSyncMs = Long.MIN_VALUE;
     private volatile boolean playerSpawnNeedsResolve;
 
@@ -176,6 +217,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     @Override
     public void onPause() {
         clockHandler.removeCallbacks(clockTick);
+        attributeTrainingSystem.resetRealtimeAnchor();
         super.onPause();
     }
 
@@ -192,16 +234,29 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     public float getSaveCameraDistance() {
         return firstPersonEnabled ? Math.max(90f, savedMapDistance) : Math.max(90f, cameraDistance);
     }
+    public float getSavePlayerX() { return playerPositionInitialized ? playerX : cameraX; }
+    public float getSavePlayerZ() { return playerPositionInitialized ? playerZ : cameraZ; }
+    public float getSavePlayerYaw() { return playerPositionInitialized ? playerYaw : cameraYaw; }
+    public boolean hasPlayerPosition() { return playerPositionInitialized; }
 
     public void restoreSavedCamera(float x, float z, float yaw, float distance) {
+        restoreSavedCamera(x, z, yaw, distance, x, z, yaw, true);
+    }
+
+    public void restoreSavedCamera(float x, float z, float yaw, float distance,
+                                   float savedPlayerX, float savedPlayerZ, float savedPlayerYaw,
+                                   boolean savedPlayerPositionInitialized) {
         queueEvent(() -> {
             cameraX = Math.max(-HALF_WIDTH + 8f, Math.min(HALF_WIDTH - 8f, x));
             cameraZ = Math.max(-HALF_DEPTH + 8f, Math.min(HALF_DEPTH - 8f, z));
             cameraYaw = yaw;
             cameraDistance = Math.max(90f, Math.min(1450f, distance));
-            playerX = cameraX;
-            playerZ = cameraZ;
-            playerYaw = cameraYaw;
+            playerX = Math.max(-HALF_WIDTH + FirstPersonCollisionWorld.PLAYER_RADIUS,
+                Math.min(HALF_WIDTH - FirstPersonCollisionWorld.PLAYER_RADIUS, savedPlayerX));
+            playerZ = Math.max(-HALF_DEPTH + FirstPersonCollisionWorld.PLAYER_RADIUS,
+                Math.min(HALF_DEPTH - FirstPersonCollisionWorld.PLAYER_RADIUS, savedPlayerZ));
+            playerYaw = savedPlayerYaw;
+            playerPositionInitialized = savedPlayerPositionInitialized;
             savedMapDistance = cameraDistance;
             requestRender();
         });
@@ -209,24 +264,58 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
     public void setFirstPersonEnabled(boolean enabled) {
         if (firstPersonEnabled == enabled) return;
-        firstPersonEnabled = enabled;
         playerForwardInput = 0f;
         playerStrafeInput = 0f;
         playerTurnInput = 0f;
         lastPlayerFrameMs = Long.MIN_VALUE;
+
         if (enabled) {
+            float horizontal = cameraDistance * (float)Math.cos(cameraPitch);
+            cameraTransitionStartEye[0] = cameraX + (float)Math.sin(cameraYaw) * horizontal;
+            cameraTransitionStartEye[1] = (float)Math.sin(cameraPitch) * cameraDistance;
+            cameraTransitionStartEye[2] = cameraZ + (float)Math.cos(cameraYaw) * horizontal;
+            cameraTransitionStartTarget[0] = cameraX;
+            cameraTransitionStartTarget[1] = 0.1f;
+            cameraTransitionStartTarget[2] = cameraZ;
+
             savedMapDistance = cameraDistance;
-            playerX = cameraX;
-            playerZ = cameraZ;
+            if (!playerPositionInitialized) {
+                playerX = cameraX;
+                playerZ = cameraZ;
+                playerYaw = cameraYaw;
+            }
+            playerPositionInitialized = true;
             playerSpawnNeedsResolve = true;
-            playerYaw = cameraYaw;
             playerPitch = 0f;
+            firstPersonEnabled = true;
+            cameraTransitionToFirstPerson = true;
         } else {
+            float eyeY = MapGeography.walkingHeight(playerX, playerZ) + 1.72f;
+            float pitchCos = (float)Math.cos(playerPitch);
+            cameraTransitionStartEye[0] = playerX;
+            cameraTransitionStartEye[1] = eyeY;
+            cameraTransitionStartEye[2] = playerZ;
+            cameraTransitionStartTarget[0] = playerX + (float)Math.sin(playerYaw) * pitchCos;
+            cameraTransitionStartTarget[1] = eyeY + (float)Math.sin(playerPitch);
+            cameraTransitionStartTarget[2] = playerZ - (float)Math.cos(playerYaw) * pitchCos;
+
+            firstPersonEnabled = false;
             cameraX = playerX;
             cameraZ = playerZ;
             cameraYaw = playerYaw;
             cameraDistance = Math.max(90f, Math.min(650f, savedMapDistance));
+            float horizontal = cameraDistance * (float)Math.cos(cameraPitch);
+            cameraTransitionEndEye[0] = cameraX + (float)Math.sin(cameraYaw) * horizontal;
+            cameraTransitionEndEye[1] = (float)Math.sin(cameraPitch) * cameraDistance;
+            cameraTransitionEndEye[2] = cameraZ + (float)Math.cos(cameraYaw) * horizontal;
+            cameraTransitionEndTarget[0] = cameraX;
+            cameraTransitionEndTarget[1] = 0.1f;
+            cameraTransitionEndTarget[2] = cameraZ;
+            cameraTransitionToFirstPerson = false;
         }
+
+        cameraTransitionStartedAtMs = SystemClock.elapsedRealtime();
+        cameraTransitionActive = true;
         requestRender();
     }
 
@@ -242,12 +331,6 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     }
 
     private void updatePlayerMovement(long nowMs) {
-        if (lastPlayerFrameMs == Long.MIN_VALUE) {
-            lastPlayerFrameMs = nowMs;
-            return;
-        }
-        float dt = Math.max(0f, Math.min(0.05f, (nowMs - lastPlayerFrameMs) / 1000f));
-        lastPlayerFrameMs = nowMs;
         if (playerSpawnNeedsResolve) {
             refreshDynamicCollisions(nowMs, true);
             float[] spawn = firstPersonCollisions.findFreePosition(playerX, playerZ);
@@ -255,6 +338,12 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             playerZ = spawn[1];
             playerSpawnNeedsResolve = false;
         }
+        if (lastPlayerFrameMs == Long.MIN_VALUE) {
+            lastPlayerFrameMs = nowMs;
+            return;
+        }
+        float dt = Math.max(0f, Math.min(0.05f, (nowMs - lastPlayerFrameMs) / 1000f));
+        lastPlayerFrameMs = nowMs;
         playerYaw += playerTurnInput * 1.8f * dt;
         float forward = playerForwardInput;
         float strafe = playerStrafeInput;
@@ -329,6 +418,69 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         tintUniform = GLES20.glGetUniformLocation(program, "uTintColor");
 
         buildWorldGeometry();
+        buildPlayerAvatar();
+        buildFirstPersonHands();
+    }
+
+    private void buildPlayerAvatar() {
+        FloatBuilder avatar = new FloatBuilder(2200);
+        int jacket = 0xff405b45;
+        int skin = 0xffc18d70;
+        int trousers = 0xff343b3c;
+        int boots = 0xff292d2c;
+        appendCylinder(avatar, 0f, 0.34f, 0f, 0.22f, 0.55f, jacket, 10);
+        appendSphere(avatar, 0f, 1.02f, 0f, 0.18f, 0.21f, 0.18f, skin, 6, 8);
+        appendCylinderBetween(avatar, -0.18f, 0.78f, 0f, -0.31f, 0.28f, 0f,
+            0.075f, jacket, 8);
+        appendCylinderBetween(avatar, 0.18f, 0.78f, 0f, 0.31f, 0.28f, 0f,
+            0.075f, jacket, 8);
+        appendSphere(avatar, -0.31f, 0.24f, 0f, 0.075f, 0.09f, 0.075f, skin, 4, 6);
+        appendSphere(avatar, 0.31f, 0.24f, 0f, 0.075f, 0.09f, 0.075f, skin, 4, 6);
+        appendCylinderBetween(avatar, -0.10f, 0.36f, 0f, -0.12f, 0.07f, 0f,
+            0.085f, trousers, 8);
+        appendCylinderBetween(avatar, 0.10f, 0.36f, 0f, 0.12f, 0.07f, 0f,
+            0.085f, trousers, 8);
+        appendSphere(avatar, -0.12f, 0.055f, 0.045f, 0.10f, 0.055f, 0.16f, boots, 4, 7);
+        appendSphere(avatar, 0.12f, 0.055f, 0.045f, 0.10f, 0.055f, 0.16f, boots, 4, 7);
+        playerAvatarMesh = upload(avatar);
+    }
+
+    private void drawPlayerAvatar() {
+        if (playerAvatarMesh == null) return;
+        Matrix.setIdentityM(animalModel, 0);
+        Matrix.translateM(animalModel, 0, playerX,
+            MapGeography.walkingHeight(playerX, playerZ), playerZ);
+        Matrix.rotateM(animalModel, 0, (float)Math.toDegrees(playerYaw), 0f, 1f, 0f);
+        Matrix.multiplyMM(animalMvp, 0, viewProjection, 0, animalModel, 0);
+        GLES20.glUniformMatrix4fv(matrixUniform, 1, false, animalMvp, 0);
+        Matrix.setIdentityM(animalNormalRotation, 0);
+        Matrix.rotateM(animalNormalRotation, 0, (float)Math.toDegrees(playerYaw), 0f, 1f, 0f);
+        GLES20.glUniformMatrix4fv(normalRotationUniform, 1, false, animalNormalRotation, 0);
+        GLES20.glUniform4f(tintUniform, 1f, 1f, 1f, 1f);
+        drawMesh(playerAvatarMesh);
+        GLES20.glUniformMatrix4fv(matrixUniform, 1, false, viewProjection, 0);
+        Matrix.setIdentityM(animalNormalRotation, 0);
+        GLES20.glUniformMatrix4fv(normalRotationUniform, 1, false, animalNormalRotation, 0);
+    }
+
+    private void buildFirstPersonHands() {
+        FloatBuilder hands = new FloatBuilder(1800);
+        int sleeve = 0xff34483a;
+        int skin = 0xffc18d70;
+        appendCylinderBetween(hands, -0.18f, -0.45f, -1.55f,
+            -0.09f, -0.24f, -0.92f, 0.075f, sleeve, 10);
+        appendCylinderBetween(hands, 0.18f, -0.45f, -1.55f,
+            0.09f, -0.24f, -0.92f, 0.075f, sleeve, 10);
+        appendSphere(hands, -0.09f, -0.24f, -0.91f, 0.075f, 0.10f, 0.09f, skin, 5, 8);
+        appendSphere(hands, 0.09f, -0.24f, -0.91f, 0.075f, 0.10f, 0.09f, skin, 5, 8);
+        for (int i = 0; i < 4; i++) {
+            float offset = (i - 1.5f) * 0.015f;
+            appendCylinderBetween(hands, -0.10f + offset, -0.25f, -0.88f,
+                -0.09f + offset, -0.27f, -0.78f, 0.012f, skin, 6);
+            appendCylinderBetween(hands, 0.10f - offset, -0.25f, -0.88f,
+                0.09f - offset, -0.27f, -0.78f, 0.012f, skin, 6);
+        }
+        firstPersonHandsMesh = upload(hands);
     }
 
     @Override
@@ -347,7 +499,49 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         GLES20.glClearColor(skyColor[0], skyColor[1], skyColor[2], 1f);
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
 
-        if (firstPersonEnabled) {
+        if (cameraTransitionActive) {
+            if (cameraTransitionToFirstPerson && playerSpawnNeedsResolve) {
+                updatePlayerMovement(realtimeNowMs);
+            }
+            float linear = Math.max(0f, Math.min(1f,
+                (realtimeNowMs - cameraTransitionStartedAtMs) / (float)CAMERA_TRANSITION_DURATION_MS));
+            float blend = linear * linear * (3f - 2f * linear);
+            float endEyeX, endEyeY, endEyeZ, endTargetX, endTargetY, endTargetZ;
+            if (cameraTransitionToFirstPerson) {
+                endEyeX = playerX;
+                endEyeY = MapGeography.walkingHeight(playerX, playerZ) + 1.72f;
+                endEyeZ = playerZ;
+                float pitchCos = (float)Math.cos(playerPitch);
+                endTargetX = endEyeX + (float)Math.sin(playerYaw) * pitchCos;
+                endTargetY = endEyeY + (float)Math.sin(playerPitch);
+                endTargetZ = endEyeZ - (float)Math.cos(playerYaw) * pitchCos;
+            } else {
+                endEyeX = cameraTransitionEndEye[0];
+                endEyeY = cameraTransitionEndEye[1];
+                endEyeZ = cameraTransitionEndEye[2];
+                endTargetX = cameraTransitionEndTarget[0];
+                endTargetY = cameraTransitionEndTarget[1];
+                endTargetZ = cameraTransitionEndTarget[2];
+            }
+            float eyeX = cameraTransitionStartEye[0]
+                + (endEyeX - cameraTransitionStartEye[0]) * blend;
+            float eyeY = cameraTransitionStartEye[1]
+                + (endEyeY - cameraTransitionStartEye[1]) * blend;
+            float eyeZ = cameraTransitionStartEye[2]
+                + (endEyeZ - cameraTransitionStartEye[2]) * blend;
+            float targetX = cameraTransitionStartTarget[0]
+                + (endTargetX - cameraTransitionStartTarget[0]) * blend;
+            float targetY = cameraTransitionStartTarget[1]
+                + (endTargetY - cameraTransitionStartTarget[1]) * blend;
+            float targetZ = cameraTransitionStartTarget[2]
+                + (endTargetZ - cameraTransitionStartTarget[2]) * blend;
+            Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ,
+                targetX, targetY, targetZ, 0f, 1f, 0f);
+            if (linear >= 1f) {
+                cameraTransitionActive = false;
+                if (cameraTransitionToFirstPerson) lastPlayerFrameMs = Long.MIN_VALUE;
+            }
+        } else if (firstPersonEnabled) {
             updatePlayerMovement(realtimeNowMs);
             float eyeX = playerX;
             float eyeY = MapGeography.walkingHeight(playerX, playerZ) + 1.72f;
@@ -365,6 +559,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ,
                 cameraX, 0.1f, cameraZ, 0f, 1f, 0f);
         }
+        updateAttributeTraining(realtimeNowMs);
         Matrix.multiplyMM(viewProjection, 0, projection, 0, view, 0);
         extractFrustum(viewProjection);
 
@@ -391,6 +586,17 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         drawWildlife(worldTimeMs);
         drawPredators(worldTimeMs);
         drawResidents(worldTimeMs);
+        if (!firstPersonEnabled && playerPositionInitialized) drawPlayerAvatar();
+        if (firstPersonEnabled && !cameraTransitionActive && firstPersonHandsMesh != null) {
+            GLES20.glUniformMatrix4fv(matrixUniform, 1, false, projection, 0);
+            Matrix.setIdentityM(animalNormalRotation, 0);
+            GLES20.glUniformMatrix4fv(normalRotationUniform, 1, false, animalNormalRotation, 0);
+            GLES20.glUniform4f(tintUniform, 1f, 1f, 1f, 1f);
+            GLES20.glDisable(GLES20.GL_DEPTH_TEST);
+            drawMesh(firstPersonHandsMesh);
+            GLES20.glEnable(GLES20.GL_DEPTH_TEST);
+            GLES20.glUniformMatrix4fv(matrixUniform, 1, false, viewProjection, 0);
+        }
 
         GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0);
         boundArrayBuffer = 0;
@@ -432,6 +638,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
                 FloatBuilder vertices = new FloatBuilder(24000);
                 appendTerrainChunk(vertices, cellX0, cellZ0);
                 appendNaturalDecoration(vertices, cx, cz, cellX0, cellZ0);
+                appendAttributeTrainingLandmarks(vertices, cx, cz, chunkWidth, chunkDepth);
 
                 float centerX = -HALF_WIDTH + (cx + 0.5f) * chunkWidth;
                 float centerZ = -HALF_DEPTH + (cz + 0.5f) * chunkDepth;
@@ -458,6 +665,169 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         bankMesh = null;
         waterMesh = upload(water);
         reportLoadProgress(98, "Загрузка карты в графическую память");
+    }
+
+
+    /** Adds the handcrafted 3D training landmarks to the terrain chunk that owns each site. */
+    private void appendAttributeTrainingLandmarks(FloatBuilder out, int chunkX, int chunkZ,
+                                                   float chunkWidth, float chunkDepth) {
+        float minX = -HALF_WIDTH + chunkX * chunkWidth;
+        float maxX = minX + chunkWidth;
+        float minZ = -HALF_DEPTH + chunkZ * chunkDepth;
+        float maxZ = minZ + chunkDepth;
+        for (AttributeTrainingZones.Zone zone : AttributeTrainingZones.all()) {
+            if (zone.x < minX || zone.x >= maxX || zone.z < minZ || zone.z >= maxZ) continue;
+            float x=zone.x, z=zone.z;
+            float ground=renderedTerrainHeight(x,z);
+            switch (zone.id) {
+                case "strength_cactus":
+                    appendTrainingCactus(out,x,ground,z);
+                    break;
+                case "strength_forge_stone":
+                    appendTrainingSlab(out,x,ground,z);
+                    break;
+                case "strength_boulder":
+                    appendTrainingBoulder(out,x,ground,z);
+                    break;
+                case "endurance_cliff":
+                    appendTrainingCliffMarkers(out,x,ground,z);
+                    break;
+                case "endurance_quicksand":
+                    appendQuicksandPit(out,x,ground,z);
+                    break;
+                case "endurance_whirlwind":
+                    appendTrainingWhirlwind(out,x,ground,z);
+                    break;
+                case "endurance_lava":
+                    appendLavaTrainingPool(out,x,ground,z);
+                    break;
+                case "wisdom_mat":
+                    appendMeditationMat(out,x,ground,z);
+                    break;
+                case "wisdom_sakura":
+                    appendSakuraTree(out,x,ground,z);
+                    break;
+                case "wisdom_monolith":
+                    appendWisdomMonolith(out,x,ground,z);
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+
+    private void appendTrainingBoulder(FloatBuilder out,float x,float y,float z) {
+        Random r=new Random(0x51A7L);
+        appendFacetedBoulder(out,x,y,z,3.8f,3.25f,3.5f,0xff777b73,r);
+        appendFacetedBoulder(out,x+2.7f,y,z-1.0f,1.0f,0.9f,0.9f,0xff85877d,r);
+        firstPersonCollisions.addStaticCircle(x,z,3.65f);
+    }
+
+    private void appendTrainingCactus(FloatBuilder out,float x,float y,float z) {
+        Random r=new Random(0xCA7C05L);
+        appendCactus(out,x,y,z,2.0f,r);
+        appendCactus(out,x-2.0f,y,z+1.4f,0.9f,r);
+        appendCactus(out,x+2.1f,y,z-1.2f,1.0f,r);
+    }
+
+    private void appendTrainingSlab(FloatBuilder out,float x,float y,float z) {
+        int stone=0xff77766e;
+        appendFacetedBoulder(out,x,y,z,3.0f,0.58f,2.15f,stone,new Random(0x51ABL));
+        appendFacetedBoulder(out,x,y+0.58f,z,2.45f,0.22f,1.65f,0xff918d80,new Random(0x51AC));
+        firstPersonCollisions.addStaticCircle(x,z,2.8f);
+    }
+
+    private void appendTrainingCliffMarkers(FloatBuilder out,float x,float y,float z) {
+        int rock=0xff77796f;
+        for(int i=0;i<5;i++) {
+            float px=x-4.0f+i*2.0f, pz=z+(i%2==0?1.2f:-1.2f);
+            float py=renderedTerrainHeight(px,pz);
+            appendFacetedBoulder(out,px,py,pz,0.62f,0.72f,0.58f,rock,new Random(700+i));
+            firstPersonCollisions.addStaticCircle(px,pz,0.55f);
+        }
+    }
+
+    private void appendQuicksandPit(FloatBuilder out,float x,float y,float z) {
+        int sand=0xffc7a66c, edge=0xff9f845a, dark=0xff806c4c;
+        out.flatTriangle(x-5.0f,y+0.025f,z-3.5f,x+5.0f,y+0.025f,z-3.5f,
+            x+5.0f,y+0.025f,z+3.5f,sand);
+        out.flatTriangle(x-5.0f,y+0.025f,z-3.5f,x+5.0f,y+0.025f,z+3.5f,
+            x-5.0f,y+0.025f,z+3.5f,sand);
+        appendCylinder(out,x,y,z,4.7f,0.12f,edge,32);
+        for(int i=0;i<4;i++) {
+            float rz=-2.2f+i*1.45f;
+            appendCylinder(out,x,y+0.035f,z+rz,3.5f-i*0.42f,0.035f,
+                i%2==0?0xffb8955f:0xffd2b37d,32);
+        }
+        appendFacetedBoulder(out,x-5.0f,y,z,0.65f,0.7f,0.65f,dark,new Random(51));
+        appendFacetedBoulder(out,x+5.0f,y,z,0.65f,0.7f,0.65f,dark,new Random(52));
+    }
+
+    private void appendTrainingWhirlwind(FloatBuilder out,float x,float y,float z) {
+        // Overlapping tapered cones create a continuous tilted dust funnel rather than stacked discs.
+        appendCone(out,x,y,z,2.35f,2.6f,0xffbda783,12);
+        appendCone(out,x+0.28f,y+1.55f,z-0.18f,1.58f,2.65f,0xffd0bd9b,12);
+        appendCone(out,x+0.52f,y+3.45f,z-0.32f,0.88f,2.45f,0xffdfcfb3,10);
+        appendSphere(out,x+0.62f,y+5.85f,z-0.38f,0.30f,0.48f,0.30f,0xffd7c6a5,3,6);
+        for(int i=0;i<5;i++) {
+            float a=i*1.256637f;
+            float px=x+(float)Math.cos(a)*(1.8f-i*0.18f);
+            float pz=z+(float)Math.sin(a)*(1.8f-i*0.18f);
+            appendSphere(out,px,y+0.7f+i*0.72f,pz,0.22f,0.20f,0.22f,
+                i%2==0?0xffc7b38f:0xffe0cfac,2,5);
+        }
+    }
+
+    private void appendLavaTrainingPool(FloatBuilder out,float x,float y,float z) {
+        int crust=0xff39332f, ember=0xffb84925, lava=0xffff762d, hot=0xffffc15a;
+        appendCylinder(out,x,y+0.05f,z,6.4f,0.42f,crust,48);
+        appendCylinder(out,x,y+0.18f,z,5.55f,0.10f,ember,48);
+        // Polygonal molten surface with alternating hot veins.
+        int segments=48;
+        for(int i=0;i<segments;i++) {
+            double a0=Math.PI*2*i/segments,a1=Math.PI*2*(i+1)/segments;
+            float x0=x+(float)Math.cos(a0)*5.35f,z0=z+(float)Math.sin(a0)*5.35f;
+            float x1=x+(float)Math.cos(a1)*5.35f,z1=z+(float)Math.sin(a1)*5.35f;
+            out.flatTriangle(x,y+0.245f,z,x0,y+0.245f,z0,x1,y+0.245f,z1,
+                i%5==0?hot:lava);
+        }
+        for(int i=0;i<7;i++) {
+            float a=i*(float)(Math.PI*2/7);
+            float px=x+(float)Math.cos(a)*4.5f,pz=z+(float)Math.sin(a)*4.5f;
+            appendSphere(out,px,y+0.32f,pz,0.24f,0.10f,0.34f,hot,2,5);
+        }
+    }
+
+    private void appendMeditationMat(FloatBuilder out,float x,float y,float z) {
+        int mat=0xff76533b, border=0xffc3a16b;
+        out.flatTriangle(x-1.3f,y+0.045f,z-0.8f,x+1.3f,y+0.045f,z-0.8f,
+            x+1.3f,y+0.045f,z+0.8f,mat);
+        out.flatTriangle(x-1.3f,y+0.045f,z-0.8f,x+1.3f,y+0.045f,z+0.8f,
+            x-1.3f,y+0.045f,z+0.8f,mat);
+        appendCylinder(out,x,y+0.06f,z-0.82f,1.35f,0.055f,border,4);
+        appendCylinder(out,x,y+0.06f,z+0.82f,1.35f,0.055f,border,4);
+        appendFacetedBoulder(out,x-2.0f,y,z+1.5f,0.42f,0.5f,0.4f,0xff77796f,new Random(63));
+    }
+
+    private void appendSakuraTree(FloatBuilder out,float x,float y,float z) {
+        int bark=0xff594332, pink=0xffe6a9c2, pale=0xffffd0dc, deep=0xffc982a1;
+        appendCylinder(out,x,y,z,0.48f,7.2f,bark,10);
+        appendCylinderBetween(out,x,y+4.0f,z,x-2.1f,y+5.4f,z+0.3f,0.24f,bark,8);
+        appendCylinderBetween(out,x,y+4.8f,z,x+2.0f,y+5.8f,z-0.4f,0.22f,bark,8);
+        appendCylinderBetween(out,x,y+5.7f,z,x-0.9f,y+7.0f,z-1.4f,0.16f,bark,7);
+        appendCylinderBetween(out,x,y+5.7f,z,x+1.1f,y+7.1f,z+1.4f,0.16f,bark,7);
+        appendSphere(out,x,y+7.5f,z,2.8f,1.65f,2.7f,pink,5,9);
+        appendSphere(out,x-2.0f,y+6.2f,z+0.5f,1.55f,1.25f,1.55f,deep,4,8);
+        appendSphere(out,x+2.0f,y+6.4f,z-0.6f,1.65f,1.3f,1.55f,pale,4,8);
+        appendSphere(out,x+0.2f,y+8.8f,z+0.2f,1.35f,0.85f,1.4f,pale,4,8);
+        firstPersonCollisions.addStaticCircle(x,z,0.75f);
+    }
+
+    private void appendWisdomMonolith(FloatBuilder out,float x,float y,float z) {
+        appendFacetedBoulder(out,x,y,z,1.05f,3.6f,0.85f,0xff626d70,new Random(81));
+        appendCylinder(out,x,y+3.45f,z,0.36f,0.10f,0xff9dc2bd,6);
+        appendSphere(out,x,y+3.8f,z,0.28f,0.28f,0.28f,0xffb9e2d9,3,6);
+        firstPersonCollisions.addStaticCircle(x,z,1.0f);
     }
 
     private void buildHeightAndBiomeMaps() {

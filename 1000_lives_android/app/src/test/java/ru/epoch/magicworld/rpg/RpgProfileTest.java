@@ -62,4 +62,41 @@ public class RpgProfileTest {
             assertTrue(expected.getMessage().contains("owner ID"));
         }
     }
+
+    @Test public void attributeTrainingProgressSurvivesSaveRoundTrip() {
+        RpgProfile profile = new RpgProfile("player:test", 24, 120.0);
+        profile.getCharacter().addTrainingExperience("strength", 321);
+        profile.getCharacter().addTrainingExperience("endurance", 654);
+        profile.getCharacter().addTrainingExperience("wisdom", 987);
+        WorldSaveData saved = profile.toSaveData(100L, 0, 1f, 2f, 0.5f, 650f);
+        WorldSaveData decoded;
+        try {
+            decoded = WorldSaveData.fromJson(saved.toJson());
+        } catch (org.json.JSONException error) {
+            throw new AssertionError(error);
+        }
+        RpgProfile restored = RpgProfile.restore("player:test", decoded, 24, 120.0);
+        assertEquals(987, decoded.restoreCharacter().getTrainingExperience("wisdom"));
+        assertEquals(321, restored.getCharacter().getTrainingExperience("strength"));
+        assertEquals(654, restored.getCharacter().getTrainingExperience("endurance"));
+        assertEquals(987, restored.getCharacter().getTrainingExperience("wisdom"));
+    }
+
+    @Test public void saveKeepsPlayerPositionSeparateFromMapCamera() {
+        RpgProfile profile = new RpgProfile("player:position", 24, 120.0);
+        WorldSaveData saved = profile.toSaveData(200L, 0,
+                10f, 20f, 0.25f, 650f, -30f, 45f, 1.1f, true);
+        WorldSaveData decoded;
+        try {
+            decoded = WorldSaveData.fromJson(saved.toJson());
+        } catch (org.json.JSONException error) {
+            throw new AssertionError(error);
+        }
+        assertEquals(10f, decoded.cameraX, 0.0001f);
+        assertEquals(20f, decoded.cameraZ, 0.0001f);
+        assertEquals(-30f, decoded.playerX, 0.0001f);
+        assertEquals(45f, decoded.playerZ, 0.0001f);
+        assertEquals(1.1f, decoded.playerYaw, 0.0001f);
+        assertTrue(decoded.playerPositionInitialized);
+    }
 }

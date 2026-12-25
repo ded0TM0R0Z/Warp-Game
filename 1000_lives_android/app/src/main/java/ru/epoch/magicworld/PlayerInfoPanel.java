@@ -24,10 +24,12 @@ public final class PlayerInfoPanel extends LinearLayout {
     private final TextView title;
     private final TextView subtitle;
     private final TextView content;
+    private final LinearLayout attributeActions;
     private final TextView[] tabs = new TextView[4];
     private final RpgProfile profile;
     private int selectedTab;
     private CloseListener closeListener;
+    private String trainingStatus = "Тренировка: войдите в одну из специальных зон.";
 
     public PlayerInfoPanel(Context context, RpgProfile playerProfile) {
         super(context);
@@ -84,10 +86,40 @@ public final class PlayerInfoPanel extends LinearLayout {
         scroll.addView(content, new android.widget.FrameLayout.LayoutParams(
             android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
             android.widget.FrameLayout.LayoutParams.WRAP_CONTENT));
+
+        attributeActions = new LinearLayout(context);
+        attributeActions.setOrientation(HORIZONTAL);
+        attributeActions.setGravity(Gravity.CENTER);
+        LayoutParams actionsParams = new LayoutParams(LayoutParams.MATCH_PARENT, dp(36));
+        actionsParams.topMargin = dp(6);
+        addView(attributeActions, actionsParams);
+        addAttributeAction(context, "СИЛА +", "strength");
+        addAttributeAction(context, "ВЫНОСЛИВОСТЬ +", "endurance");
+        addAttributeAction(context, "МУДРОСТЬ +", "wisdom");
+        attributeActions.setVisibility(GONE);
         refresh();
     }
 
+    private void addAttributeAction(Context context, String label, String attribute) {
+        TextView action = text(context, label, 9, 0xffe6eee2, true);
+        action.setGravity(Gravity.CENTER);
+        action.setBackground(background(0xff304535, 0xff78916d));
+        LayoutParams params = new LayoutParams(0, LayoutParams.MATCH_PARENT, 1f);
+        params.leftMargin = dp(3);
+        params.rightMargin = dp(3);
+        attributeActions.addView(action, params);
+        action.setOnClickListener(v -> {
+            if (profile.getCharacter().spendAttributePoint(attribute)) refresh();
+        });
+    }
+
     public void setCloseListener(CloseListener listener) { closeListener = listener; }
+
+    public void setTrainingStatus(String status) {
+        if (status == null || status.equals(trainingStatus)) return;
+        trainingStatus = status;
+        refresh();
+    }
 
     private void refresh() {
         for (int i = 0; i < tabs.length; i++) {
@@ -97,6 +129,8 @@ public final class PlayerInfoPanel extends LinearLayout {
             tabs[i].setTextColor(active ? 0xffffffff : 0xffc7d2c2);
         }
         RpgCharacter c = profile.getCharacter();
+        attributeActions.setVisibility(selectedTab == 1 && c.getUnspentAttributePoints() > 0
+            ? VISIBLE : GONE);
         subtitle.setText("Игрок · уровень " + c.getLevel() + " · " + c.getExperience()
             + " / " + c.getExperienceToNextLevel() + " XP");
         switch (selectedTab) {
@@ -105,6 +139,7 @@ public final class PlayerInfoPanel extends LinearLayout {
             case 3: content.setText(skills(profile.getMagic())); break;
             default: content.setText(overview(c, profile.getEquipment())); break;
         }
+        content.setText(content.getText() + "\n\nТРЕНИРОВКА\n" + trainingStatus);
     }
 
     private String overview(RpgCharacter c, Equipment equipment) {
