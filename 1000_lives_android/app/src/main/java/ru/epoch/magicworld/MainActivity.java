@@ -57,19 +57,38 @@ public final class MainActivity extends Activity {
     private boolean meditating;
     private boolean deathShown;
     private long lastMeditationManaTickMs = Long.MIN_VALUE;
+    private long lastMeditationWisdomTickMs = Long.MIN_VALUE;
     private final Runnable progressionTick = new Runnable() {
         @Override public void run() {
             if (playerProfile != null && !playerProfile.getCharacter().isAlive()) showDeathScreen();
             long now = SystemClock.elapsedRealtime();
             if (meditating && playerProfile != null && playerProfile.getCharacter().isAlive()) {
                 if (lastMeditationManaTickMs == Long.MIN_VALUE) lastMeditationManaTickMs = now;
+                if (lastMeditationWisdomTickMs == Long.MIN_VALUE) lastMeditationWisdomTickMs = now;
+                RpgCharacter character = playerProfile.getCharacter();
+                boolean profileChanged = false;
                 if (now - lastMeditationManaTickMs >= 2_000L) {
-                    playerProfile.getCharacter().restoreMana(3);
+                    character.restoreMana(3);
                     lastMeditationManaTickMs = now;
-                    if (playerInfoPanel != null && playerInfoPanel.getVisibility() == View.VISIBLE)
-                        playerInfoPanel.refreshContent();
+                    profileChanged = true;
                 }
-            } else lastMeditationManaTickMs = Long.MIN_VALUE;
+                if (now - lastMeditationWisdomTickMs >= 10_000L) {
+                    int gained = character.addTrainingExperience("wisdom", 5);
+                    lastMeditationWisdomTickMs = now;
+                    showProgressionMessage("Медитация · Мудрость " + character.getWisdom()
+                        + " · опыт " + character.getTrainingExperience("wisdom")
+                        + " / " + character.getTrainingExperienceRequired("wisdom")
+                        + (gained > 0 ? " · уровень характеристики повышен" : ""));
+                    profileChanged = true;
+                    savePlayerProfile();
+                }
+                if (profileChanged && playerInfoPanel != null
+                        && playerInfoPanel.getVisibility() == View.VISIBLE)
+                    playerInfoPanel.refreshContent();
+            } else {
+                lastMeditationManaTickMs = Long.MIN_VALUE;
+                lastMeditationWisdomTickMs = Long.MIN_VALUE;
+            }
             uiHandler.postDelayed(this, 1_000L);
         }
     };
@@ -625,17 +644,21 @@ public final class MainActivity extends Activity {
     private void stopMeditationForAction() {
         if (!meditating) return;
         meditating = false;
+        lastMeditationManaTickMs = Long.MIN_VALUE;
+        lastMeditationWisdomTickMs = Long.MIN_VALUE;
         if (meditationToggle != null) meditationToggle.setText("МЕДИТАЦИЯ");
     }
 
     private void toggleMeditation() {
         if (mapView == null || !mapView.isFirstPersonEnabled() || playerProfile == null) return;
         meditating = !meditating;
+        lastMeditationManaTickMs = Long.MIN_VALUE;
+        lastMeditationWisdomTickMs = Long.MIN_VALUE;
         if (meditating) mapView.setFirstPersonMove(0f, 0f);
         if (meditationToggle != null)
             meditationToggle.setText(meditating ? "ПРЕРВАТЬ" : "МЕДИТАЦИЯ");
         showProgressionMessage(meditating
-            ? "Медитация: мана восстанавливается, мудрость развивается со временем"
+            ? "Медитация началась: +3 маны каждые 2 секунды, +5 опыта мудрости каждые 10 секунд."
             : "Медитация завершена");
     }
 
@@ -729,7 +752,7 @@ public final class MainActivity extends Activity {
         action.setTextSize(13f);
         action.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         action.setGravity(Gravity.CENTER);
-        action.setBackground(roundedBackground(0xff203027, 0xff354b3c));
+        action.setBackground(pillBackground(0xff203027, 0xff354b3c, 23f));
         return action;
     }
 
@@ -770,12 +793,16 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private GradientDrawable roundedBackground(int color, int strokeColor) {
+    private GradientDrawable pillBackground(int color, int strokeColor, float radiusDp) {
         GradientDrawable drawable = new GradientDrawable();
         drawable.setColor(color);
-        drawable.setCornerRadius(dp(11));
+        drawable.setCornerRadius(dp(radiusDp));
         drawable.setStroke(Math.max(1, dp(1)), strokeColor);
         return drawable;
+    }
+
+    private GradientDrawable roundedBackground(int color, int strokeColor) {
+        return pillBackground(color, strokeColor, 11f);
     }
 
     private int dp(float value) {
