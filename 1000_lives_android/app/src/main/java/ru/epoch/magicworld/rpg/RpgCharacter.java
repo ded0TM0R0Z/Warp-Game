@@ -24,6 +24,15 @@ public final class RpgCharacter {
     public int getDexterity() { return dexterity; }
     public int getEndurance() { return endurance; }
     public int getCharisma() { return charisma; }
+
+    /** Meditation directly develops both mental attributes once per completed second. */
+    public int gainMeditationAttributes() {
+        int gained = 0;
+        if (wisdom < 9999) { wisdom++; gained |= 1; }
+        if (intelligence < 9999) { intelligence++; gained |= 2; }
+        currentMana = Math.min(currentMana, maxMana());
+        return gained;
+    }
     public int getTrainingExperience(String attribute) {
         switch (attribute) {
             case "strength": return strengthTrainingExperience;
