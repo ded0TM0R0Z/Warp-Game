@@ -171,5 +171,11 @@ public final class RpgCharacter {
     public void restoreMana(int amount) { currentMana = (int)Math.min(maxMana(), (long)currentMana + Math.max(0, amount)); }
     public boolean isAlive() { return currentHealth > 0; }
 
+    /** Restores a defeated player to a ready state without changing saved progression. */
+    public void respawn() {
+        currentHealth = maxHealth();
+        currentMana = maxMana();
+    }
+
     private static int clamp(int value, int min, int max) { return Math.max(min, Math.min(max, value)); }
 }
