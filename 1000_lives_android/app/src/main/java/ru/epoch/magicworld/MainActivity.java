@@ -24,6 +24,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import ru.epoch.magicworld.rpg.MagicSystem;
+import ru.epoch.magicworld.rpg.RpgCharacter;
 import ru.epoch.magicworld.rpg.RpgProfile;
 import ru.epoch.magicworld.rpg.WorldSaveData;
 import ru.epoch.magicworld.rpg.WorldSaveRepository;
