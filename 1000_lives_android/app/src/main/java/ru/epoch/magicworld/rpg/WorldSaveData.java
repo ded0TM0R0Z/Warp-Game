@@ -6,10 +6,12 @@ import org.json.JSONObject;
 
 /** Versioned, self-contained RPG save payload. World/renderer state is supplied by its owner. */
 public final class WorldSaveData {
-    public static final int CURRENT_VERSION=3;
+    public static final int CURRENT_VERSION=4;
     public final long savedAtEpochMs;
     public final int worldDay;
     public final float cameraX,cameraZ,cameraYaw,cameraDistance;
+    public final float playerX,playerZ,playerYaw;
+    public final boolean playerPositionInitialized;
     public final int level,experience,unspentPoints,skillPoints,health,mana;
     public final int strengthTrainingExperience,enduranceTrainingExperience,wisdomTrainingExperience;
     public final int strength,intelligence,magic,wisdom,dexterity,endurance,charisma;
@@ -19,13 +21,22 @@ public final class WorldSaveData {
 
     public WorldSaveData(long savedAtEpochMs,int worldDay,float cameraX,float cameraZ,float cameraYaw,float cameraDistance,
                          RpgCharacter character,Inventory items){
-        this(savedAtEpochMs,worldDay,cameraX,cameraZ,cameraYaw,cameraDistance,character,items,null,null);
+        this(savedAtEpochMs,worldDay,cameraX,cameraZ,cameraYaw,cameraDistance,
+            cameraX,cameraZ,cameraYaw,true,character,items,null,null);
     }
     public WorldSaveData(long savedAtEpochMs,int worldDay,float cameraX,float cameraZ,float cameraYaw,float cameraDistance,
+                         RpgCharacter character,Inventory items,Equipment equipment,MagicSystem magicSystem){
+        this(savedAtEpochMs,worldDay,cameraX,cameraZ,cameraYaw,cameraDistance,
+            cameraX,cameraZ,cameraYaw,true,character,items,equipment,magicSystem);
+    }
+    public WorldSaveData(long savedAtEpochMs,int worldDay,float cameraX,float cameraZ,float cameraYaw,float cameraDistance,
+                         float playerX,float playerZ,float playerYaw,boolean playerPositionInitialized,
                          RpgCharacter character,Inventory items,Equipment equipment,MagicSystem magicSystem){
         if(savedAtEpochMs<0||worldDay<0||character==null||items==null||items.getUsedSlots()>256)throw new IllegalArgumentException("Invalid save data");
         this.savedAtEpochMs=savedAtEpochMs;this.worldDay=worldDay;
         this.cameraX=finite(cameraX);this.cameraZ=finite(cameraZ);this.cameraYaw=finite(cameraYaw);this.cameraDistance=finite(cameraDistance);
+        this.playerX=finite(playerX);this.playerZ=finite(playerZ);this.playerYaw=finite(playerYaw);
+        this.playerPositionInitialized=playerPositionInitialized;
         if(this.cameraDistance<=0f)throw new IllegalArgumentException("Camera distance must be positive");
         level=character.getLevel();experience=character.getExperience();unspentPoints=character.getUnspentAttributePoints();
         skillPoints=character.getUnspentSkillPoints();
@@ -55,6 +66,10 @@ public final class WorldSaveData {
         cameraX=finite((float)json.getDouble("camera_x"));cameraZ=finite((float)json.getDouble("camera_z"));
         cameraYaw=finite((float)json.getDouble("camera_yaw"));cameraDistance=finite((float)json.getDouble("camera_distance"));
         if(cameraDistance<=0f)throw new JSONException("Invalid camera distance");
+        playerX=version>=4?finite((float)json.getDouble("player_x")):cameraX;
+        playerZ=version>=4?finite((float)json.getDouble("player_z")):cameraZ;
+        playerYaw=version>=4?finite((float)json.getDouble("player_yaw")):cameraYaw;
+        playerPositionInitialized=version>=4?json.getBoolean("player_initialized"):true;
         JSONObject c=json.getJSONObject("character");
         int savedLevel=c.getInt("level");
         if(savedLevel<1||savedLevel>RpgCharacter.MAX_LEVEL)throw new JSONException("Invalid character level");
@@ -97,7 +112,8 @@ public final class WorldSaveData {
                 .put("magic",magic).put("wisdom",wisdom).put("dexterity",dexterity).put("endurance",endurance).put("charisma",charisma);
             return new JSONObject().put("version",CURRENT_VERSION).put("saved_at",savedAtEpochMs).put("world_day",worldDay)
                 .put("camera_x",cameraX).put("camera_z",cameraZ).put("camera_yaw",cameraYaw).put("camera_distance",cameraDistance)
-                .put("character",c).put("inventory",new JSONArray(inventory.toString()))
+                .put("player_x",playerX).put("player_z",playerZ).put("player_yaw",playerYaw)
+                .put("player_initialized",playerPositionInitialized).put("character",c).put("inventory",new JSONArray(inventory.toString()))
                 .put("weapon_id",weaponId).put("armor_id",armorId)
                 .put("skills",new JSONObject().put("wind_spirit",windSpiritRank).put("earthen_rift",earthenRiftRank)
                     .put("chain_lightning",chainLightningRank)).toString();
