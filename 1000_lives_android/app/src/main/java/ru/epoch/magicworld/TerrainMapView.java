@@ -179,6 +179,14 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private volatile RpgCharacter playerCharacter;
     private volatile TrainingListener trainingListener;
     private volatile boolean playerPositionInitialized;
+    private volatile boolean cameraTransitionActive;
+    private boolean cameraTransitionToFirstPerson;
+    private long cameraTransitionStartedAtMs;
+    private static final long CAMERA_TRANSITION_DURATION_MS = 650L;
+    private final float[] cameraTransitionStartEye = new float[3];
+    private final float[] cameraTransitionStartTarget = new float[3];
+    private final float[] cameraTransitionEndEye = new float[3];
+    private final float[] cameraTransitionEndTarget = new float[3];
     private String lastTrainingUiStatus = "";
     private GpuMesh firstPersonHandsMesh;
     private long lastDynamicCollisionSyncMs = Long.MIN_VALUE;
@@ -243,12 +251,20 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
 
     public void setFirstPersonEnabled(boolean enabled) {
         if (firstPersonEnabled == enabled) return;
-        firstPersonEnabled = enabled;
         playerForwardInput = 0f;
         playerStrafeInput = 0f;
         playerTurnInput = 0f;
         lastPlayerFrameMs = Long.MIN_VALUE;
+
         if (enabled) {
+            float horizontal = cameraDistance * (float)Math.cos(cameraPitch);
+            cameraTransitionStartEye[0] = cameraX + (float)Math.sin(cameraYaw) * horizontal;
+            cameraTransitionStartEye[1] = (float)Math.sin(cameraPitch) * cameraDistance;
+            cameraTransitionStartEye[2] = cameraZ + (float)Math.cos(cameraYaw) * horizontal;
+            cameraTransitionStartTarget[0] = cameraX;
+            cameraTransitionStartTarget[1] = 0.1f;
+            cameraTransitionStartTarget[2] = cameraZ;
+
             savedMapDistance = cameraDistance;
             playerX = cameraX;
             playerZ = cameraZ;
@@ -256,12 +272,35 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
             playerSpawnNeedsResolve = true;
             playerYaw = cameraYaw;
             playerPitch = 0f;
+            firstPersonEnabled = true;
+            cameraTransitionToFirstPerson = true;
         } else {
+            float eyeY = MapGeography.walkingHeight(playerX, playerZ) + 1.72f;
+            float pitchCos = (float)Math.cos(playerPitch);
+            cameraTransitionStartEye[0] = playerX;
+            cameraTransitionStartEye[1] = eyeY;
+            cameraTransitionStartEye[2] = playerZ;
+            cameraTransitionStartTarget[0] = playerX + (float)Math.sin(playerYaw) * pitchCos;
+            cameraTransitionStartTarget[1] = eyeY + (float)Math.sin(playerPitch);
+            cameraTransitionStartTarget[2] = playerZ - (float)Math.cos(playerYaw) * pitchCos;
+
+            firstPersonEnabled = false;
             cameraX = playerX;
             cameraZ = playerZ;
             cameraYaw = playerYaw;
             cameraDistance = Math.max(90f, Math.min(650f, savedMapDistance));
+            float horizontal = cameraDistance * (float)Math.cos(cameraPitch);
+            cameraTransitionEndEye[0] = cameraX + (float)Math.sin(cameraYaw) * horizontal;
+            cameraTransitionEndEye[1] = (float)Math.sin(cameraPitch) * cameraDistance;
+            cameraTransitionEndEye[2] = cameraZ + (float)Math.cos(cameraYaw) * horizontal;
+            cameraTransitionEndTarget[0] = cameraX;
+            cameraTransitionEndTarget[1] = 0.1f;
+            cameraTransitionEndTarget[2] = cameraZ;
+            cameraTransitionToFirstPerson = false;
         }
+
+        cameraTransitionStartedAtMs = SystemClock.elapsedRealtime();
+        cameraTransitionActive = true;
         requestRender();
     }
 
@@ -403,7 +442,49 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         GLES20.glClearColor(skyColor[0], skyColor[1], skyColor[2], 1f);
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT | GLES20.GL_DEPTH_BUFFER_BIT);
 
-        if (firstPersonEnabled) {
+        if (cameraTransitionActive) {
+            if (cameraTransitionToFirstPerson && playerSpawnNeedsResolve) {
+                updatePlayerMovement(realtimeNowMs);
+            }
+            float linear = Math.max(0f, Math.min(1f,
+                (realtimeNowMs - cameraTransitionStartedAtMs) / (float)CAMERA_TRANSITION_DURATION_MS));
+            float blend = linear * linear * (3f - 2f * linear);
+            float endEyeX, endEyeY, endEyeZ, endTargetX, endTargetY, endTargetZ;
+            if (cameraTransitionToFirstPerson) {
+                endEyeX = playerX;
+                endEyeY = MapGeography.walkingHeight(playerX, playerZ) + 1.72f;
+                endEyeZ = playerZ;
+                float pitchCos = (float)Math.cos(playerPitch);
+                endTargetX = endEyeX + (float)Math.sin(playerYaw) * pitchCos;
+                endTargetY = endEyeY + (float)Math.sin(playerPitch);
+                endTargetZ = endEyeZ - (float)Math.cos(playerYaw) * pitchCos;
+            } else {
+                endEyeX = cameraTransitionEndEye[0];
+                endEyeY = cameraTransitionEndEye[1];
+                endEyeZ = cameraTransitionEndEye[2];
+                endTargetX = cameraTransitionEndTarget[0];
+                endTargetY = cameraTransitionEndTarget[1];
+                endTargetZ = cameraTransitionEndTarget[2];
+            }
+            float eyeX = cameraTransitionStartEye[0]
+                + (endEyeX - cameraTransitionStartEye[0]) * blend;
+            float eyeY = cameraTransitionStartEye[1]
+                + (endEyeY - cameraTransitionStartEye[1]) * blend;
+            float eyeZ = cameraTransitionStartEye[2]
+                + (endEyeZ - cameraTransitionStartEye[2]) * blend;
+            float targetX = cameraTransitionStartTarget[0]
+                + (endTargetX - cameraTransitionStartTarget[0]) * blend;
+            float targetY = cameraTransitionStartTarget[1]
+                + (endTargetY - cameraTransitionStartTarget[1]) * blend;
+            float targetZ = cameraTransitionStartTarget[2]
+                + (endTargetZ - cameraTransitionStartTarget[2]) * blend;
+            Matrix.setLookAtM(view, 0, eyeX, eyeY, eyeZ,
+                targetX, targetY, targetZ, 0f, 1f, 0f);
+            if (linear >= 1f) {
+                cameraTransitionActive = false;
+                if (cameraTransitionToFirstPerson) lastPlayerFrameMs = Long.MIN_VALUE;
+            }
+        } else if (firstPersonEnabled) {
             updatePlayerMovement(realtimeNowMs);
             float eyeX = playerX;
             float eyeY = MapGeography.walkingHeight(playerX, playerZ) + 1.72f;
@@ -448,7 +529,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         drawWildlife(worldTimeMs);
         drawPredators(worldTimeMs);
         drawResidents(worldTimeMs);
-        if (firstPersonEnabled && firstPersonHandsMesh != null) {
+        if (firstPersonEnabled && !cameraTransitionActive && firstPersonHandsMesh != null) {
             GLES20.glUniformMatrix4fv(matrixUniform, 1, false, projection, 0);
             Matrix.setIdentityM(animalNormalRotation, 0);
             GLES20.glUniformMatrix4fv(normalRotationUniform, 1, false, animalNormalRotation, 0);
