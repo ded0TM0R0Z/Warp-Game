@@ -21,6 +21,7 @@ public final class VirtualJoystickView extends View {
     private float knobY;
     private float radius;
     private boolean pressed;
+    private int activePointerId = -1;
 
     public VirtualJoystickView(Context context, MoveListener listener) {
         super(context);
@@ -68,39 +69,59 @@ public final class VirtualJoystickView extends View {
     public boolean onTouchEvent(MotionEvent event) {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                activePointerId = event.getPointerId(0);
+                updatePosition(event, 0);
+                return true;
             case MotionEvent.ACTION_MOVE:
-                pressed = true;
-                float dx = event.getX() - centerX;
-                float dy = event.getY() - centerY;
-                float length = (float)Math.sqrt(dx * dx + dy * dy);
-                if (length > radius && length > 0f) {
-                    float scale = radius / length;
-                    dx *= scale;
-                    dy *= scale;
+                int index = event.findPointerIndex(activePointerId);
+                if (index >= 0) updatePosition(event, index);
+                else resetJoystick();
+                return true;
+            case MotionEvent.ACTION_POINTER_UP:
+                if (event.getPointerId(event.getActionIndex()) == activePointerId) {
+                    resetJoystick();
                 }
-                knobX = centerX + dx;
-                knobY = centerY + dy;
-                if (listener != null) {
-                    listener.onMove(clamp(-dy / radius), clamp(dx / radius));
-                }
-                invalidate();
                 return true;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
-                pressed = false;
-                knobX = centerX;
-                knobY = centerY;
-                if (listener != null) listener.onMove(0f, 0f);
-                invalidate();
+                resetJoystick();
                 return true;
             default:
                 return true;
         }
     }
 
+    private void updatePosition(MotionEvent event, int index) {
+        pressed = true;
+        float dx = event.getX(index) - centerX;
+        float dy = event.getY(index) - centerY;
+        float safeRadius = Math.max(1f, radius);
+        float length = (float)Math.sqrt(dx * dx + dy * dy);
+        if (length > safeRadius) {
+            float scale = safeRadius / length;
+            dx *= scale;
+            dy *= scale;
+        }
+        knobX = centerX + dx;
+        knobY = centerY + dy;
+        if (listener != null) {
+            listener.onMove(clamp(-dy / safeRadius), clamp(dx / safeRadius));
+        }
+        invalidate();
+    }
+
+    private void resetJoystick() {
+        activePointerId = -1;
+        pressed = false;
+        knobX = centerX;
+        knobY = centerY;
+        if (listener != null) listener.onMove(0f, 0f);
+        invalidate();
+    }
+
     @Override
     protected void onDetachedFromWindow() {
-        if (listener != null) listener.onMove(0f, 0f);
+        resetJoystick();
         super.onDetachedFromWindow();
     }
 
