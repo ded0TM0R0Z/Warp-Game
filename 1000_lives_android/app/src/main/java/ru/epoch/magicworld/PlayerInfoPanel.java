@@ -8,7 +8,12 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import android.widget.Toast;
 import java.util.Locale;
+import java.util.Map;
+import ru.epoch.magicworld.rpg.CraftingSystem;
+import ru.epoch.magicworld.rpg.ItemCatalog;
+import ru.epoch.magicworld.rpg.ItemUseService;
 
 import ru.epoch.magicworld.rpg.Equipment;
 import ru.epoch.magicworld.rpg.Inventory;
@@ -213,11 +218,22 @@ public final class PlayerInfoPanel extends LinearLayout {
     private void updateInventoryControls() {
         Inventory inventory = profile.getInventory();
         Equipment equipment = profile.getEquipment();
-        boolean hasActions = false;
+        java.util.Set<String> shown = new java.util.HashSet<>();
         for (Inventory.Stack stack : inventory.getStacks()) {
             Item item = stack.getItem();
+            if (!shown.add(item.getId())) continue;
+            if (item.getType() == Item.Type.FOOD || item.getType() == Item.Type.POTION) {
+                String verb = item.getType() == Item.Type.FOOD ? "СЪЕСТЬ" : "ВЫПИТЬ";
+                actionControls.addView(actionButton(verb + " · " + item.getName(), () -> {
+                    ItemUseService.UseResult result = new ItemUseService().use(
+                        item.getId(), inventory, profile.getCharacter());
+                    String effect = result.healthRestored > 0
+                        ? "Здоровье +" + result.healthRestored : "Мана +" + result.manaRestored;
+                    inventoryFeedback(result.used, result.used ? effect : result.reason);
+                }), new LayoutParams(LayoutParams.MATCH_PARENT, dp(44)));
+                continue;
+            }
             if (item.getType() != Item.Type.WEAPON && item.getType() != Item.Type.ARMOR) continue;
-            hasActions = true;
             TextView equip = actionButton("НАДЕТЬ: " + item.getName(), () -> {
                 if (equipment.equip(item.getId(), inventory)) {
                     refresh();
@@ -227,7 +243,6 @@ public final class PlayerInfoPanel extends LinearLayout {
             actionControls.addView(equip, new LayoutParams(LayoutParams.MATCH_PARENT, dp(38)));
         }
         if (equipment.getWeapon() != null) {
-            hasActions = true;
             TextView unequip = actionButton("СНЯТЬ ОРУЖИЕ", () -> {
                 if (equipment.unequip(Item.Type.WEAPON, inventory)) {
                     refresh();
@@ -237,7 +252,6 @@ public final class PlayerInfoPanel extends LinearLayout {
             actionControls.addView(unequip, new LayoutParams(LayoutParams.MATCH_PARENT, dp(38)));
         }
         if (equipment.getArmor() != null) {
-            hasActions = true;
             TextView unequip = actionButton("СНЯТЬ БРОНЮ", () -> {
                 if (equipment.unequip(Item.Type.ARMOR, inventory)) {
                     refresh();
@@ -246,7 +260,39 @@ public final class PlayerInfoPanel extends LinearLayout {
             });
             actionControls.addView(unequip, new LayoutParams(LayoutParams.MATCH_PARENT, dp(38)));
         }
-        actionControls.setVisibility(hasActions ? VISIBLE : GONE);
+        actionControls.setVisibility(VISIBLE);
+        for (CraftingSystem.Recipe recipe : CraftingSystem.getRecipes().values()) {
+            boolean trade = recipe.id.startsWith("trade_");
+            boolean ready = profile.getCharacter().getLevel() >= recipe.requiredLevel;
+            StringBuilder label = new StringBuilder(trade ? "ОБМЕН → " : "СОЗДАТЬ · ");
+            label.append(recipe.name);
+            if (recipe.requiredLevel > 1) label.append(" · ур. ").append(recipe.requiredLevel);
+            for (Map.Entry<String,Integer> cost : recipe.ingredients.entrySet()) {
+                int owned = inventory.count(cost.getKey());
+                ready &= owned >= cost.getValue();
+                label.append("\n").append(ItemCatalog.get(cost.getKey()).getName())
+                    .append("  ").append(owned).append("/").append(cost.getValue());
+            }
+            TextView button = actionButton(label.toString(), () -> {
+                CraftingSystem.CraftResult result = CraftingSystem.craft(
+                    recipe.id, inventory, profile.getCharacter());
+                inventoryFeedback(result.success, result.success
+                    ? (trade ? "Получено: " : "Создано: ") + recipe.name : result.reason);
+            });
+            button.setEnabled(ready);
+            if (!ready) button.setBackground(background(0xff34383d, 0xff61666b));
+            button.setMinHeight(dp(64));
+            button.setPadding(dp(4), dp(6), dp(4), dp(6));
+            actionControls.addView(button, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        }
+    }
+
+    private void inventoryFeedback(boolean changed, String message) {
+        Toast.makeText(getContext(), message, Toast.LENGTH_SHORT).show();
+        if (changed) {
+            refresh();
+            if (profileChangedListener != null) profileChangedListener.run();
+        }
     }
 
     private TextView actionButton(String label, Runnable action) {
