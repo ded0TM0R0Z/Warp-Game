@@ -71,11 +71,13 @@ public final class MainActivity extends Activity {
             if (playerProfile != null && !playerProfile.getCharacter().isAlive()) showDeathScreen();
             long now = SystemClock.elapsedRealtime();
             if (mapView != null && mapView.isFirstPersonEnabled()) {
+                boolean sprinting = movementActive && sprintEnabled;
                 currentStamina = Math.max(0f, Math.min(100f,
-                    currentStamina + (movementActive ? -16f : 12f)));
-                if (currentStamina <= 0f && movementActive) {
-                    movementActive = false;
-                    mapView.setFirstPersonMove(0f, 0f);
+                    currentStamina + (sprinting ? -6f : 18f)));
+                if (currentStamina <= 0f && sprintEnabled) {
+                    sprintEnabled = false;
+                    if (sprintToggle != null) updateSprintButton();
+                    if (mapView != null) mapView.setFirstPersonRunning(false);
                 }
                 if (playerHudView != null) playerHudView.update(playerProfile, currentStamina);
             }
@@ -117,6 +119,8 @@ public final class MainActivity extends Activity {
     private LinearLayout firstPersonControls;
     private TextView firstPersonToggle;
     private TextView playerProfileToggle;
+    private TextView sprintToggle;
+    private boolean sprintEnabled;
     private TextView[] speedOptions;
     private static final float[] TIME_SPEEDS = {
         0f, 0.5f, 1f, 2f, 4f, 8f, 16f, 32f, 50f, 100f
@@ -350,13 +354,16 @@ public final class MainActivity extends Activity {
 
         firstPersonToggle = createMenuAction("В ПЕРВОЕ ЛИЦО");
         firstPersonToggle.setOnClickListener(v -> toggleFirstPerson());
-        topRow.addView(firstPersonToggle, new LinearLayout.LayoutParams(dp(150), dp(42)));
+        firstPersonToggle.setTextSize(11f);
+        topRow.addView(firstPersonToggle, new LinearLayout.LayoutParams(dp(112), dp(38)));
 
         playerProfileToggle = createMenuAction("ПЕРСОНАЖ");
         playerProfileToggle.setVisibility(View.VISIBLE);
+        playerProfileToggle.setText("ПРОФИЛЬ");
+        playerProfileToggle.setTextSize(11f);
         playerProfileToggle.setOnClickListener(v -> togglePlayerInfoPanel());
         LinearLayout.LayoutParams profileButtonParams =
-            new LinearLayout.LayoutParams(dp(112), dp(42));
+            new LinearLayout.LayoutParams(dp(94), dp(38));
         profileButtonParams.leftMargin = dp(7);
         topRow.addView(playerProfileToggle, profileButtonParams);
 
@@ -390,7 +397,7 @@ public final class MainActivity extends Activity {
         VirtualJoystickView joystick = new VirtualJoystickView(this, (forward, strafe) -> {
             boolean moving = Math.abs(forward) + Math.abs(strafe) > 0.08f;
             if (moving) stopMeditationForAction();
-            movementActive = moving && currentStamina > 0f;
+            movementActive = moving;
             if (mapView != null) mapView.setFirstPersonMove(
                 movementActive ? forward : 0f, movementActive ? strafe : 0f);
         });
@@ -401,6 +408,21 @@ public final class MainActivity extends Activity {
         movementParams.leftMargin = dp(14);
         movementParams.bottomMargin = dp(14);
         root.addView(firstPersonControls, movementParams);
+
+        sprintToggle = createMenuAction("БЕГ  OFF");
+        sprintToggle.setTextSize(10f);
+        sprintToggle.setOnClickListener(v -> {
+            sprintEnabled = !sprintEnabled && currentStamina > 0f;
+            if (mapView != null) mapView.setFirstPersonRunning(sprintEnabled);
+            updateSprintButton();
+        });
+        FrameLayout.LayoutParams sprintParams = new FrameLayout.LayoutParams(
+            dp(88), dp(36), Gravity.BOTTOM | Gravity.START);
+        sprintParams.leftMargin = dp(28);
+        sprintParams.bottomMargin = dp(174);
+        root.addView(sprintToggle, sprintParams);
+        sprintToggle.setVisibility(View.GONE);
+        updateSprintButton();
 
         FrameLayout actionPad = new FrameLayout(this);
         loadSpellSlots();
@@ -484,9 +506,9 @@ public final class MainActivity extends Activity {
 
         playerHudView = new PlayerHudView(this);
         playerHudView.setVisibility(View.GONE);
-        FrameLayout.LayoutParams hudParams = new FrameLayout.LayoutParams(dp(214), dp(88),
-            Gravity.TOP | Gravity.START);
-        hudParams.leftMargin = dp(10);
+        FrameLayout.LayoutParams hudParams = new FrameLayout.LayoutParams(dp(184), dp(72),
+            Gravity.TOP | Gravity.END);
+        hudParams.rightMargin = dp(10);
         hudParams.topMargin = dp(8);
         root.addView(playerHudView, hudParams);
         playerHudView.update(playerProfile, currentStamina);
@@ -559,16 +581,18 @@ public final class MainActivity extends Activity {
         if (mapView == null) return;
         boolean enable = !mapView.isFirstPersonEnabled();
         mapView.setFirstPersonEnabled(enable);
-        firstPersonToggle.setText(enable ? "ВЕРНУТЬ КАРТУ" : "В ПЕРВОЕ ЛИЦО");
+        firstPersonToggle.setText(enable ? "← КАРТА" : "В ПЕРВОЕ ЛИЦО");
         firstPersonControls.setVisibility(enable ? View.VISIBLE : View.GONE);
+        if (sprintToggle != null) sprintToggle.setVisibility(enable ? View.VISIBLE : View.GONE);
+        sprintEnabled = false;
+        if (mapView != null) mapView.setFirstPersonRunning(false);
+        updateSprintButton();
         movementActive = false;
         if (!enable && mapView != null) mapView.setFirstPersonMove(0f, 0f);
         if (playerHudView != null) {
             playerHudView.setVisibility(enable ? View.VISIBLE : View.GONE);
             playerHudView.update(playerProfile, currentStamina);
         }
-        if (firstPersonToggle.getParent() instanceof View)
-            ((View) firstPersonToggle.getParent()).setVisibility(enable ? View.GONE : View.VISIBLE);
         if (firstPersonHandsView != null)
             firstPersonHandsView.setVisibility(enable ? View.VISIBLE : View.GONE);
         View actionPad = (View) firstPersonControls.getTag();
@@ -581,6 +605,16 @@ public final class MainActivity extends Activity {
         if (menuDock != null) menuDock.setVisibility(enable ? View.GONE : View.VISIBLE);
         if (residentInfoPanel != null) residentInfoPanel.setVisibility(View.GONE);
         if (playerInfoPanel != null) playerInfoPanel.setVisibility(View.GONE);
+    }
+
+    private void updateSprintButton() {
+        if (sprintToggle == null) return;
+        boolean active = sprintEnabled && currentStamina > 0f;
+        sprintToggle.setText(active ? "БЕГ  ON" : "БЕГ  OFF");
+        sprintToggle.setTextColor(active ? 0xfff4f8ef : 0xffcbd6c8);
+        sprintToggle.setBackground(pillBackground(active ? 0xff365d42 : 0xff202a25,
+            active ? 0xff9aba83 : 0xff526258, 18f));
+        sprintToggle.setAlpha(currentStamina <= 0f ? 0.62f : 1f);
     }
 
     private void togglePlayerInfoPanel() {
@@ -741,6 +775,9 @@ public final class MainActivity extends Activity {
         if (meditationToggle != null) meditationToggle.setText("✧");
         if (mapView != null) mapView.setFirstPersonMove(0f, 0f);
         if (firstPersonControls != null) firstPersonControls.setVisibility(View.GONE);
+        if (sprintToggle != null) sprintToggle.setVisibility(View.GONE);
+        sprintEnabled = false;
+        if (mapView != null) mapView.setFirstPersonRunning(false);
         if (firstPersonHandsView != null) firstPersonHandsView.setVisibility(View.GONE);
         if (firstPersonControls != null) {
             View actionPad = (View) firstPersonControls.getTag();
@@ -769,6 +806,10 @@ public final class MainActivity extends Activity {
             if (actionPad != null) actionPad.setVisibility(View.VISIBLE);
         }
         if (playerProfileToggle != null) playerProfileToggle.setVisibility(View.VISIBLE);
+        if (sprintToggle != null) sprintToggle.setVisibility(View.VISIBLE);
+        sprintEnabled = false;
+        if (mapView != null) mapView.setFirstPersonRunning(false);
+        updateSprintButton();
         if (menuDock != null) menuDock.setVisibility(View.GONE);
         if (deathOverlay != null) deathOverlay.setVisibility(View.GONE);
         if (playerInfoPanel != null && playerInfoPanel.getVisibility() == View.VISIBLE)
@@ -981,8 +1022,8 @@ public final class MainActivity extends Activity {
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
             float d = density;
-            float left = 2f * d, top = 2f * d;
-            float width = getWidth() - 4f * d, height = getHeight() - 4f * d;
+            float left = 1f * d, top = 1f * d;
+            float width = getWidth() - 2f * d, height = getHeight() - 2f * d;
             paint.setColor(0xc9101716);
             canvas.drawRoundRect(left, top, left + width, top + height, 13f * d, 13f * d, paint);
             paint.setColor(0xff68756e);
@@ -1014,8 +1055,8 @@ public final class MainActivity extends Activity {
             int[] colors = {0xffbd3d43, 0xff3396d2, 0xffd5a43a};
             String[] labels = {"HP", "MP", "STA"};
             for (int i = 0; i < values.length; i++) {
-                float y = (12f + i * 23f) * d;
-                float barHeight = 8f * d;
+                float y = (8f + i * 18f) * d;
+                float barHeight = 7f * d;
                 paint.setColor(0xff303b37);
                 canvas.drawRoundRect(barLeft, y, barRight, y + barHeight, 4f * d, 4f * d, paint);
                 float ratio = maximums[i] <= 0f ? 0f
@@ -1027,7 +1068,7 @@ public final class MainActivity extends Activity {
                 paint.setColor(0xfff0f3ef);
                 paint.setTextAlign(Paint.Align.LEFT);
                 paint.setTypeface(Typeface.create("sans-serif-bold", Typeface.NORMAL));
-                paint.setTextSize(7f * d);
+                paint.setTextSize(6.5f * d);
                 canvas.drawText(labels[i], barLeft + 3f * d, y + 6.5f * d, paint);
                 paint.setTextAlign(Paint.Align.RIGHT);
                 canvas.drawText(Math.round(values[i]) + "/" + Math.round(maximums[i]),
