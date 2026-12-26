@@ -1,7 +1,5 @@
 package ru.epoch.magicworld.rpg;
 
-import org.json.JSONException;
-
 /** Version-aware save orchestration. Storage is injected to avoid changing platform storage contracts. */
 public final class WorldSaveRepository {
     public interface Storage {
@@ -32,8 +30,10 @@ public final class WorldSaveRepository {
     public LoadResult load(ItemResolver resolver){
         if(resolver==null)return new LoadResult(null,"Каталог предметов недоступен",null);
         try{
-            String raw=storage.read(SAVE_KEY);
+            String raw=null;
             String currentError=null;
+            try { raw=storage.read(SAVE_KEY); }
+            catch(Exception readError) { currentError="Не удалось прочитать текущее сохранение"; }
             if(raw!=null&&!raw.trim().isEmpty()){
                 try{
                     WorldSaveData current=WorldSaveData.fromJson(raw);
