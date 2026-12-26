@@ -3,7 +3,9 @@ name: 1000 Lives Android APK
 on:
   push:
     branches:
-      - feature/1000-lives-native-3d
+      - main
+      - integration/1000-lives-complete-rpg
+      - feature/1000-lives-first-person-player
     paths:
       - "1000_lives_android/**"
       - ".github/workflows/1000-lives-android.yml"
@@ -11,6 +13,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     branches:
       - main
+      - integration/1000-lives-complete-rpg
     paths:
       - "1000_lives_android/**"
       - ".github/workflows/1000-lives-android.yml"
@@ -25,7 +28,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build installable debug APK
+    name: Test and build standalone Android APK
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -50,6 +53,9 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+
+      - name: Run unit tests
+        run: gradle --no-daemon --stacktrace -p 1000_lives_android testDebugUnitTest
 
       - name: Build APK
         run: gradle --no-daemon --stacktrace -p 1000_lives_android assembleDebug
