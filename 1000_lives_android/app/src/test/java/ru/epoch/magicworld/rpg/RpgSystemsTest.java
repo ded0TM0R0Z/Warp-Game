@@ -321,4 +321,23 @@ public class RpgSystemsTest {
         assertEquals(0,character.getCurrentHealth());
         assertFalse(character.isAlive());
     }
+
+    @Test public void barterThenBrewAndDrink() {
+        Inventory bag = new Inventory(8, 40);
+        RpgCharacter hero = new RpgCharacter();
+        bag.add(ItemCatalog.get("copper_ore"), 2);
+        assertFalse(CraftingSystem.craft("trade_crystal", bag, hero).success);
+        assertEquals(2, bag.count("copper_ore"));
+        bag.add(ItemCatalog.get("wood"), 4);
+        bag.add(ItemCatalog.get("berries"), 3);
+        assertTrue(CraftingSystem.craft("trade_crystal", bag, hero).success);
+        assertEquals(0, bag.count("wood"));
+        assertEquals(0, bag.count("copper_ore"));
+        assertTrue(CraftingSystem.craft("healing_potion", bag, hero).success);
+        ItemUseService service = new ItemUseService();
+        assertFalse(service.use("healing_potion", bag, hero).used);
+        hero.damage(20);
+        assertEquals(20, service.use("healing_potion", bag, hero).healthRestored);
+        assertEquals(0, bag.count("healing_potion"));
+    }
 }
