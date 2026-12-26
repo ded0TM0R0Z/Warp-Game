@@ -31,6 +31,11 @@ public final class CraftingSystem {
     private static final Map<String,Recipe> RECIPES;
     static {
         Map<String,Recipe> recipes=new LinkedHashMap<>();
+        // Fixed barter offers use the same all-or-nothing transaction as crafting.
+        add(recipes,"trade_crystal","Осколок кристалла",1,
+            ingredients("copper_ore",2,"wood",4),"crystal_shard",1);
+        add(recipes,"trade_iron","Железная руда",1,
+            ingredients("copper_ore",1,"stone",3),"iron_ore",1);
         add(recipes,"healing_potion","Зелье лечения",1,
             ingredients("berries",3,"crystal_shard",1),"healing_potion",1);
         add(recipes,"mana_potion","Зелье маны",1,
