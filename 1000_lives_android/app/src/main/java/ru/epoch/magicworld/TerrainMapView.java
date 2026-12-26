@@ -179,6 +179,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
     private volatile boolean firstPersonEnabled;
     private volatile float playerForwardInput;
     private volatile float playerStrafeInput;
+    private volatile boolean playerRunning;
     private volatile float playerTurnInput;
     private volatile float playerX;
     private volatile float playerZ;
@@ -465,6 +466,11 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         playerStrafeInput = Math.max(-1f, Math.min(1f, strafe));
     }
 
+    public void setFirstPersonRunning(boolean running) {
+        playerRunning = running;
+        requestRender();
+    }
+
     public void setFirstPersonTurn(float direction) {
         playerTurnInput = Math.max(-1f, Math.min(1f, direction));
     }
@@ -499,7 +505,7 @@ public final class TerrainMapView extends GLSurfaceView implements GLSurfaceView
         float strafe = playerStrafeInput;
         float magnitude = (float)Math.sqrt(forward * forward + strafe * strafe);
         if (magnitude > 1f) { forward /= magnitude; strafe /= magnitude; }
-        float speed = 11f;
+        float speed = playerRunning ? 11f : 6.5f;
         float deltaX = ((float)Math.sin(playerYaw) * forward
             + (float)Math.cos(playerYaw) * strafe) * speed * dt;
         float deltaZ = (-(float)Math.cos(playerYaw) * forward
