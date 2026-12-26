@@ -1,46 +1,23 @@
-# WARP GAME
+# Тысяча жизней
 
-WARP GAME — Android gaming platform with a game catalog, downloadable games, local installation and offline execution.
+Самостоятельная 3D RPG для Android. Текущая версия исходников — 0.7.9 (`ru.epoch.magicworld.preview.v07`). Движок реализован на Java и OpenGL ES 2.0. Проект не требует старой платформы WARP GAME.
 
-The platform targets modern mid-range Android phones and above, supports both 2D and 3D games, and scales graphics down for compatibility without imposing a low-end performance ceiling.
+## Исходники и сборка
 
-## Project status
+Весь Gradle-проект находится в [`1000_lives_android/`](1000_lives_android/). Сохранены оригинальные исходники, ресурсы и тесты.
 
-**Current stage:** Remote game hosting and automated package publishing are prepared; the first production game is the next milestone.  
-**Implemented:** Catalog discovery, package installer, isolated offline WebView runtime, Game SDK, engine registry, main-menu Back navigation and persistent download queue.
+Требования: JDK 17, Android SDK 35, Gradle 8.9.
 
-## Documentation
+```sh
+gradle --no-daemon -p 1000_lives_android testDebugUnitTest assembleDebug
+```
 
-- [Technical standard](docs/TECHNICAL_STANDARD.md)
-- [Device targets and graphics scaling](docs/DEVICE_TARGETS.md)
-- [Project rules](docs/PROJECT_RULES.md)
-- [Task template for development chats](docs/CHAT_TASK_TEMPLATE.md)
-- [Phone development workflow](docs/PHONE_WORKFLOW.md)
-- [Build environment](docs/BUILD_ENVIRONMENT.md)
-- [Development plan](docs/DEVELOPMENT_PLAN.md)
-- [Game source directory](games/README.md)
-- [Game package specification](docs/GAME_PACKAGE_SPEC.md)
-- [Catalog backend](docs/CATALOG_BACKEND.md)
-- [Game SDK](docs/GAME_SDK_SPEC.md)
-- [Engine support](docs/ENGINE_SUPPORT.md)
-- [Phaser demo and acceptance checks](docs/PHASER_DEMO.md)
-- [WebGL 3D demo and acceptance checks](docs/WEBGL_3D_DEMO.md)
-- [Catalog search and download controls](docs/CATALOG_SEARCH_DOWNLOADS.md)
-- [Persistent download queue](docs/DOWNLOAD_QUEUE.md)
-- [Remote game hosting and publishing](docs/REMOTE_GAME_DISTRIBUTION.md)
+GitHub Actions автоматически выполняет тесты и собирает debug APK. Открой вкладку Actions, выбери последнюю успешную сборку **1000 Lives Android APK**, затем скачай артефакт **1000-lives-android-apk**. Внутри ZIP находится `app-debug.apk`.
 
-## Build
+Debug-подпись может различаться между сборками CI. Если Android не принимает обновление, не удаляй старую игру до резервного копирования её сохранений. Проверка запуска и производительности требуется на телефоне.
 
-Current app version: **0.2.0**. Android debug builds run through GitHub Actions and use a permanent signing key. The latest confirmed main-branch build is [Android Build #83](https://github.com/ded0TM0R0Z/Warp-Game/actions/runs/44604901892). Published games are hosted as GitHub Release assets and discovered through the remote catalog. The Android APK contains the platform runtime, not the remote game library. New changes must pass their pull-request build before merge. See [Build environment](docs/BUILD_ENVIRONMENT.md) for verification details.
+[Документация игры](1000_lives_android/README_RU.md)
 
-## Core principles
+## История
 
-1. Android is the target platform.
-2. Both 2D and 3D games are required platform capabilities.
-3. Installed games must launch offline.
-4. Game files and save data are stored separately.
-5. Modules communicate through documented, versioned interfaces.
-6. Shared architecture changes require approval in the MAIN CONTROL chat.
-7. A successful cloud build is not proof of device compatibility.
-
-See the documentation above before making changes.
+Исходное состояние репозитория сохранено в ветке `backup/warp-game-before-1000-lives-extraction` (коммит `5982cafb64066b9fc8f1872f0a243ccf4eb95c2f`). Остальные старые ветки сохранены. Перенос в Godot пока не выполнен: это потребует переноса графики, симуляции, управления, игровых систем, интерфейса и формата сохранений с проверкой на Android.
