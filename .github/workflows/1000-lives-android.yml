@@ -4,19 +4,11 @@ on:
   push:
     branches:
       - main
-      - integration/1000-lives-complete-rpg
-      - feature/1000-lives-first-person-player
-    paths:
-      - "1000_lives_android/**"
-      - ".github/workflows/1000-lives-android.yml"
+      - standalone/1000-lives
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     branches:
       - main
-      - integration/1000-lives-complete-rpg
-    paths:
-      - "1000_lives_android/**"
-      - ".github/workflows/1000-lives-android.yml"
   workflow_dispatch:
 
 permissions:
