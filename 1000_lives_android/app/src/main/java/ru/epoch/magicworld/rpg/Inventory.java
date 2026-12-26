@@ -22,7 +22,7 @@ public final class Inventory {
     private final List<Stack> stacks=new ArrayList<>();
 
     public Inventory(int slotLimit,double weightLimit){
-        if(slotLimit<1||!Double.isFinite(weightLimit)||weightLimit<0)
+        if(slotLimit<1||(Double.isNaN(weightLimit)||Double.isInfinite(weightLimit))||weightLimit<0)
             throw new IllegalArgumentException("Invalid inventory capacity");
         this.slotLimit=slotLimit;
         this.weightLimit=weightLimit;

@@ -14,7 +14,7 @@ public final class Item {
                 int healthRestore, int manaRestore, int attackBonus, int defenseBonus) {
         if (id == null || id.trim().isEmpty() || id.length()>64 || name == null || name.trim().isEmpty() || name.length()>128 || type == null)
             throw new IllegalArgumentException("Item identity and type are required");
-        if (!Double.isFinite(weight) || weight < 0 || maxStack < 1 || value < 0)
+        if ((Double.isNaN(weight)||Double.isInfinite(weight)) || weight < 0 || maxStack < 1 || value < 0)
             throw new IllegalArgumentException("Invalid item limits");
         this.id=id; this.name=name; this.type=type; this.weight=weight; this.maxStack=maxStack;
         this.value=value; this.healthRestore=Math.max(0,healthRestore); this.manaRestore=Math.max(0,manaRestore);

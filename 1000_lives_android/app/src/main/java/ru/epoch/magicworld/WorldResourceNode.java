@@ -10,6 +10,21 @@ public final class WorldResourceNode {
     private float amount;
     private final float maximumAmount;
     private final float regenerationPerSecond;
+    private float recovery;
+    float recovery() { return recovery; }
+    void restoreState(float stock, float seconds) {
+        amount = Math.max(0,Math.min(maximumAmount,finite(stock)));
+        recovery = Math.max(0,finite(seconds));
+        reservedBy = -1;
+    }
+    void regrow(float delta) {
+        if (amount >= maximumAmount) return;
+        recovery += delta;
+        float window = type == Type.FOOD ? 90 : type == Type.WOOD ? 600 :
+            type == Type.STONE ? 1800 : 3600;
+        if (recovery >= window) { amount = maximumAmount; recovery = 0; }
+    }
+
     private long reservedBy = -1L;
 
     public WorldResourceNode(long id, Type type, float x, float z, float amount) {

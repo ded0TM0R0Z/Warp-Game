@@ -76,7 +76,7 @@ public final class AttributeTrainingSystem {
         switch(a){case STRENGTH:return "strength";case ENDURANCE:return "endurance";
             case WISDOM:return "wisdom";default:throw new IllegalArgumentException();}
     }
-    private static String attributeName(AttributeTrainingZones.Attribute a){
+    static String attributeName(AttributeTrainingZones.Attribute a){
         switch(a){case STRENGTH:return "Сила";case ENDURANCE:return "Выносливость";
             case WISDOM:return "Мудрость";default:return "Характеристика";}
     }

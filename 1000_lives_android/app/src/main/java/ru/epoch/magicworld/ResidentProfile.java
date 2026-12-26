@@ -9,11 +9,17 @@ public final class ResidentProfile {
         CHOPPING_TREE, GATHERING_BERRIES, MINING_STONE, MINING_ORE }
 
     private final long id;
+    private final String name;
+    private static final String[] MEN = {"Яр", "Радан", "Борис", "Глеб", "Лев", "Мирон", "Свят", "Влас", "Олег", "Дан", "Ивар", "Ратмир"};
+    private static final String[] WOMEN = {"Злата", "Мира", "Лада", "Вера", "Яна", "Ася", "Рада", "Ника", "Ива", "Эля", "Лея", "Дарья"};
+    public String name() { return name; }
     private final Sex sex;
     private final long motherId, fatherId;
     private final float sociability, diligence, curiosity, courage;
     private Profession profession;
-    private float ageDays, health = 100f, hunger, thirst, fatigue, socialNeed = 35f;
+    final long personalitySeed;
+    private double ageDays;
+    private float health = 100f, hunger, thirst, fatigue, socialNeed = 35f;
     private float x, z, previousX, previousZ, food, water, wood, stone, ore;
     private float headingRadians, previousHeadingRadians;
     private Activity activity = Activity.IDLE;
@@ -31,7 +37,10 @@ public final class ResidentProfile {
                            float x, float z, long personalitySeed, long motherId, long fatherId) {
         if (id < 0L) throw new IllegalArgumentException("id must be non-negative");
         this.id = id;
+        this.personalitySeed = personalitySeed;
         this.sex = sex == null ? Sex.FEMALE : sex;
+        String[] names = this.sex == Sex.MALE ? MEN : WOMEN;
+        this.name = names[(int)(id % names.length)] + " · " + id;
         this.motherId = motherId < 0L ? -1L : motherId;
         this.fatherId = fatherId < 0L ? -1L : fatherId;
         this.ageDays = Math.max(0f, finite(ageDays));
@@ -55,8 +64,8 @@ public final class ResidentProfile {
     public boolean hasParents() { return motherId >= 0L && fatherId >= 0L; }
     public Sex sex() { return sex; }
     public Profession profession() { return profession; }
-    public float ageDays() { return ageDays; }
-    public float ageYears() { return ageDays / 365.25f; }
+    public float ageDays() { return (float)ageDays; }
+    public float ageYears() { return (float)ageDays / 365.25f; }
     public float health() { return health; }
     public float hunger() { return hunger; }
     public float thirst() { return thirst; }
@@ -156,7 +165,7 @@ public final class ResidentProfile {
         socialNeed = clamp(socialNeed + socialDelta);
     }
     void changeHealth(float delta) { health = clamp(health + delta); if (health <= 0f) alive = false; }
-    void age(float seconds) { ageDays += Math.max(0f, seconds) / 86400f; }
+    void age(float seconds) { ageDays += Math.max(0f, seconds) * 365.25 / 180.0; }
     void die() { alive = false; health = 0f; }
 
     private static float finite(float value) {

@@ -64,6 +64,8 @@ public final class ResidentDecisionEngine {
         if (c.hunger >= 35f && c.carriedFood > 0.1f) best = prefer(best, Goal.EAT,
             24f + (c.hunger - 35f) * 1.8f);
         if (c.ageYears < 14) {
+            if (c.thirst >= 48f && c.carriedWater <= 0.1f && c.waterAvailable)
+                best = prefer(best, Goal.SEEK_WATER, 38f + (c.thirst - 48f) * 1.7f);
             if (c.fatigue >= 78f) best = prefer(best, Goal.REST, 36f + (c.fatigue - 78f) * 1.8f);
             if (c.hunger >= 76f && c.foodAvailable) best = prefer(best, Goal.SEEK_FOOD,
                 44f + (c.hunger - 76f) * 1.5f);

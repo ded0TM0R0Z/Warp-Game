@@ -18,6 +18,9 @@ final class FirstPersonCollisionWorld {
     private final Map<Long, ArrayList<Collider>> staticCells = new HashMap<>();
     private final Map<Long, ArrayList<Collider>> dynamicCells = new HashMap<>();
 
+    private Collider lastStatic;
+    void bindLastStatic(WorldResourceNode node) { lastStatic.node = node; }
+
     void clearStatic() { staticCells.clear(); }
 
     void addStaticCircle(float x, float z, float radius) {
@@ -107,7 +110,7 @@ final class FirstPersonCollisionWorld {
         if (colliders == null) return false;
         for (int i = 0; i < colliders.size(); i++) {
             Collider c = colliders.get(i);
-            if (playerHeight >= c.height) continue;
+            if (playerHeight >= c.height || (c.node != null && c.node.isDepleted())) continue;
             float radius = PLAYER_RADIUS + c.radius;
             float dx;
             float dz;
@@ -157,6 +160,7 @@ final class FirstPersonCollisionWorld {
             bucket = new ArrayList<>();
             cells.put(key, bucket);
         }
+        if (cells == staticCells) lastStatic = collider;
         bucket.add(collider);
     }
 
@@ -170,6 +174,7 @@ final class FirstPersonCollisionWorld {
 
     private static final class Collider {
         final float x, z, ax, az, bx, bz, radius, height;
+        WorldResourceNode node;
         final boolean segment;
 
         Collider(float x, float z, float radius, float height) {

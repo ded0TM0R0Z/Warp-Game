@@ -1,5 +1,9 @@
 package ru.epoch.magicworld;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.json.JSONException;
+
 import java.util.Random;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -84,6 +88,36 @@ final class WildlifeSimulation {
             return true;
         }
         return false;
+    }
+
+    /** Returns -1 for a miss, 0 for a hit or the one-time kill reward. */
+    int strike(float x,float z,float yaw,float range,int damage) {
+        int target=-1;
+        float best=range*range;
+        for(int i=0;i<count;i++) {
+            Animal a=animals[i];
+            if (!a.alive) continue;
+            float dx=a.x-x, dz=a.z-z, d=dx*dx+dz*dz;
+            float forward=dx*(float)Math.sin(yaw)-dz*(float)Math.cos(yaw);
+            if (d>=best || forward<0 || d-forward*forward>1.0f+d*.012f) continue;
+            if (!WorldPathfinder.hasDirectPath(x,z,a.x,a.z,false)) continue;
+            best=d; target=i;
+        }
+        if (target<0 || damage<=0) return -1;
+        Animal a=animals[target];
+        a.health-=damage;
+        if (a.health>0) {
+            a.state=ALERT;
+            a.stateTimer=2f;
+            a.targetX=a.x+(a.x-x)*2f;
+            a.targetZ=a.z+(a.z-z)*2f;
+            return 0;
+        }
+        a.alive=false;
+        perceivedThreats.remove(a.id);
+        history.add((long)worldTimeSeconds,WorldHistoryLog.Type.WILDLIFE_DEATH,a.id,-1,"Охота игрока");
+        compactDeadAnimals();
+        return 40+10*a.species;
     }
 
     boolean isPreyAlive(long preyId) {
@@ -745,5 +779,61 @@ final class WildlifeSimulation {
         float ageSeconds, foodReserve, reproductionCooldown, pregnancyTimer;
         float blockedSeconds;
         int herdId, colorIndex, state, sex, species;
+    }
+
+    JSONObject snapshot() throws JSONException {
+        JSONArray list=new JSONArray();
+        for(int i=0;i<count;i++) {
+            Animal v=animals[i];
+            if (v.alive) list.put(new JSONArray().put(v.id).put(v.motherId).put(v.health).put(v.x).put(v.z)
+                .put(v.targetX).put(v.targetZ).put(v.velocityX).put(v.velocityZ).put(v.radius)
+                .put(v.walkSpeed).put(v.heading).put(v.stateTimer).put(v.ageSeconds).put(v.foodReserve)
+                .put(v.reproductionCooldown).put(v.pregnancyTimer).put(v.blockedSeconds).put(v.herdId).put(v.colorIndex)
+                .put(v.state).put(v.sex).put(v.species));
+        }
+        return new JSONObject().put("list",list).put("time",worldTimeSeconds).put("next",nextAnimalId).put("packs",predators.snapshot());
+    }
+
+    void restore(JSONObject data) throws JSONException {
+        JSONArray list=data.getJSONArray("list");
+        if (list.length()>animals.length) throw new JSONException("Population limit");
+        worldTimeSeconds=data.getDouble("time");
+        count=0;
+        threats.clear();
+        nextAnimalId=data.getLong("next");
+        for(int i=0;i<list.length();i++) {
+            JSONArray a=list.getJSONArray(i);
+            Animal v=new Animal();
+            v.id=a.getLong(0);
+            v.motherId=a.getLong(1);
+            v.health=(float)a.getDouble(2);
+            v.x=(float)a.getDouble(3);
+            v.z=(float)a.getDouble(4);
+            v.targetX=(float)a.getDouble(5);
+            v.targetZ=(float)a.getDouble(6);
+            v.velocityX=(float)a.getDouble(7);
+            v.velocityZ=(float)a.getDouble(8);
+            v.radius=(float)a.getDouble(9);
+            v.walkSpeed=(float)a.getDouble(10);
+            v.heading=(float)a.getDouble(11);
+            v.stateTimer=(float)a.getDouble(12);
+            v.ageSeconds=(float)a.getDouble(13);
+            v.foodReserve=(float)a.getDouble(14);
+            v.reproductionCooldown=(float)a.getDouble(15);
+            v.pregnancyTimer=(float)a.getDouble(16);
+            v.blockedSeconds=(float)a.getDouble(17);
+            v.herdId=a.getInt(18);
+            v.colorIndex=a.getInt(19);
+            v.state=a.getInt(20);
+            v.sex=a.getInt(21);
+            v.species=a.getInt(22);
+            if (v.herdId<0 || v.herdId>=HERD_COUNT || v.species<0 || v.species>=SPECIES_SPEED.length)
+                throw new JSONException("Invalid species");
+            v.previousX=v.x; v.previousZ=v.z; v.previousHeading=v.heading;
+            v.alive=true;
+            animals[count++]=v;
+        }
+        predators.restore(data.getJSONObject("packs"));
+        rebuildHerdCenters();
     }
 }

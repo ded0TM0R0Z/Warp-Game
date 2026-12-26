@@ -20,6 +20,7 @@ public final class AttributeTrainingZones {
         public final float multiplier;
         public final int danger;
         public final String description;
+        public final String detail;
 
         private Zone(String id, String name, Attribute attribute, int requiredAttribute,
                      float x, float z, float radius, float multiplier, int danger,
@@ -28,6 +29,7 @@ public final class AttributeTrainingZones {
             this.requiredAttribute=requiredAttribute;
             this.x=x; this.z=z; this.radius=radius; this.multiplier=multiplier;
             this.danger=danger; this.description=description;
+            detail=AttributeTrainingSystem.attributeName(attribute)+" ×"+multiplier+" · от "+requiredAttribute;
         }
 
         public boolean contains(float px, float pz) {

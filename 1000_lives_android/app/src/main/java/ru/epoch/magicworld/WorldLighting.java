@@ -17,7 +17,7 @@ final class WorldLighting {
             throw new IllegalArgumentException("Lighting output arrays are too small");
         }
 
-        long wrapped = Math.floorMod(worldTimeMs, CYCLE_DURATION_MS);
+        long wrapped = (worldTimeMs%CYCLE_DURATION_MS+CYCLE_DURATION_MS)%CYCLE_DURATION_MS;
         float phase = wrapped / (float)CYCLE_DURATION_MS;
         float angle = sunAngleAtPhase(phase);
         float elevation = (float)Math.sin(angle);

@@ -19,7 +19,7 @@ final class TreeSpecies {
     }
 
     static int chooseIndex(BiomeMap.Biome biome, int roll) {
-        int value = Math.floorMod(roll, 100);
+        int value = (roll%100+100)%100;
         if (biome == BiomeMap.Biome.SWAMP) {
             if (value < 65) return WILLOW;
             if (value < 86) return BIRCH;

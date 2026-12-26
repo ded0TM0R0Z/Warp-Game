@@ -173,7 +173,10 @@ public final class PlayerInfoPanel extends LinearLayout {
             add.setAlpha(enabled ? 1f : 0.35f);
             row.addView(add, new LayoutParams(dp(42), dp(30)));
             add.setOnClickListener(v -> {
-                if (character.spendAttributePoint(attribute[0])) refresh();
+                if (character.spendAttributePoint(attribute[0])) {
+                    refresh();
+                    if (profileChangedListener!=null) profileChangedListener.run();
+                }
             });
             actionControls.addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, dp(36)));
         }
@@ -216,6 +219,19 @@ public final class PlayerInfoPanel extends LinearLayout {
         boolean hasActions = false;
         for (Inventory.Stack stack : inventory.getStacks()) {
             Item item = stack.getItem();
+            if (item.getType()==Item.Type.FOOD || item.getType()==Item.Type.POTION) {
+                hasActions=true;
+                TextView use=actionButton("Использовать · "+item.getName(), () -> {
+                    ru.epoch.magicworld.rpg.ItemUseService.UseResult result=
+                        new ru.epoch.magicworld.rpg.ItemUseService().use(item.getId(),inventory,profile.getCharacter());
+                    android.widget.Toast.makeText(getContext(),result.reason,android.widget.Toast.LENGTH_SHORT).show();
+                    if (result.used) {
+                        refresh();
+                        if (profileChangedListener!=null) profileChangedListener.run();
+                    }
+                });
+                actionControls.addView(use,new LayoutParams(LayoutParams.MATCH_PARENT,dp(38)));
+            }
             if (item.getType() != Item.Type.WEAPON && item.getType() != Item.Type.ARMOR) continue;
             hasActions = true;
             TextView equip = actionButton("НАДЕТЬ: " + item.getName(), () -> {

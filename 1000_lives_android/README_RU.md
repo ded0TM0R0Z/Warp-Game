@@ -1,4 +1,6 @@
 # 1000 жизней — нативная Android-игра
+> Архив описания предыдущих прототипов. Актуальная версия и управление в [DEVELOPMENT_STATUS.md](../DEVELOPMENT_STATUS.md).
+
 
 Нативное Android-приложение на Java и OpenGL ES 2.0. Не использует браузер, WebView или Godot. Целевая платформа — Android 6.0 и новее.
 

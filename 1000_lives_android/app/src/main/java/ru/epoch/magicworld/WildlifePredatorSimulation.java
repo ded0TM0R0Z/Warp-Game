@@ -1,5 +1,9 @@
 package ru.epoch.magicworld;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.json.JSONException;
+
 import java.util.Random;
 import java.util.HashMap;
 import java.util.Map;
@@ -431,5 +435,47 @@ final class WildlifePredatorSimulation {
     }
     private static float finite(float value) {
         return Float.isNaN(value) || Float.isInfinite(value) ? 0f : value;
+    }
+
+    JSONObject snapshot() throws JSONException {
+        JSONArray list=new JSONArray();
+        for(int i=0;i<count;i++) {
+            Predator v=predators[i];
+            if (v.alive) list.put(new JSONArray().put(v.id).put(v.packId).put(v.x).put(v.z).put(v.radius)
+                .put(v.speed).put(v.health).put(v.hunger).put(v.cooldown).put(v.heading)
+                .put(v.targetX).put(v.targetZ).put(v.blockedSeconds).put(v.targetPreyId));
+        }
+        return new JSONObject().put("list",list).put("time",worldTimeSeconds);
+    }
+
+    void restore(JSONObject data) throws JSONException {
+        JSONArray list=data.getJSONArray("list");
+        if (list.length()>predators.length) throw new JSONException("Population limit");
+        worldTimeSeconds=data.getDouble("time");
+        count=0;
+
+        for(int i=0;i<list.length();i++) {
+            JSONArray a=list.getJSONArray(i);
+            Predator v=new Predator();
+            v.id=a.getLong(0);
+            v.packId=a.getInt(1);
+            v.x=(float)a.getDouble(2);
+            v.z=(float)a.getDouble(3);
+            v.radius=(float)a.getDouble(4);
+            v.speed=(float)a.getDouble(5);
+            v.health=(float)a.getDouble(6);
+            v.hunger=(float)a.getDouble(7);
+            v.cooldown=(float)a.getDouble(8);
+            v.heading=(float)a.getDouble(9);
+            v.targetX=(float)a.getDouble(10);
+            v.targetZ=(float)a.getDouble(11);
+            v.blockedSeconds=(float)a.getDouble(12);
+            v.targetPreyId=a.getLong(13);
+
+            v.previousX=v.x; v.previousZ=v.z; v.previousHeading=v.heading;
+            v.alive=true;
+            predators[count++]=v;
+        }
+        refreshThreats();
     }
 }

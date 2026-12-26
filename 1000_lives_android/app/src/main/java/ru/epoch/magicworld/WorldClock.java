@@ -13,6 +13,13 @@ final class WorldClock {
         worldTimeMs = Math.round(WorldLighting.CYCLE_DURATION_MS * phase);
     }
 
+    synchronized void reanchor(long now) { lastRealtimeMs=now; }
+
+    synchronized void restore(long time, long now) {
+        worldTimeMs=Math.max(0,time);
+        reanchor(now);
+    }
+
     synchronized long getWorldTimeMs(long realtimeNowMs) {
         advance(realtimeNowMs);
         return worldTimeMs;

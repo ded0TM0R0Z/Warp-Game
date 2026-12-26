@@ -43,6 +43,8 @@ public final class MainActivity extends Activity {
     };
     private FrameLayout root;
     private TerrainMapView mapView;
+    private LinearLayout mapButtons;
+    private LinearLayout topRow;
     private LoadingOverlay loadingOverlay;
     private LinearLayout menuDock;
     private LinearLayout menuPanel;
@@ -58,6 +60,7 @@ public final class MainActivity extends Activity {
     private PlayerHudView playerHudView;
     private float currentStamina = 100f;
     private boolean movementActive;
+    private long nextStrike, nextHarvest;
     private FrameLayout deathOverlay;
     private boolean meditating;
     private boolean deathShown;
@@ -100,7 +103,7 @@ public final class MainActivity extends Activity {
                         showProgressionMessage("+1 Интеллект");
                     }
                     profileChanged = gained != 0 || profileChanged;
-                    if (gained != 0) savePlayerProfile();
+
                 }
                 if (profileChanged && playerInfoPanel != null
                         && playerInfoPanel.getVisibility() == View.VISIBLE)
@@ -162,14 +165,15 @@ public final class MainActivity extends Activity {
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
         ));
+        MapLabelView labels = new MapLabelView(this);
+        root.addView(labels, 1, new FrameLayout.LayoutParams(-1, -1));
+        mapView.setLabelView(labels, this::showProgressionMessage);
         addMenuControls();
         addResidentInfoPanel();
         addPlayerControls();
-        if (playerProfile != null) {
-            mapView.setPlayerTraining(playerProfile.getCharacter(), status -> {
-                if (playerInfoPanel != null) playerInfoPanel.setTrainingStatus(status);
-            });
-        }
+        loadingOverlay.setElevation(dp(32));
+        loadingOverlay.setClickable(true);
+        loadingOverlay.bringToFront();
         if (playerProfile != null) {
             mapView.setPlayerTraining(playerProfile.getCharacter(), status -> {
                 if (playerInfoPanel != null) playerInfoPanel.setTrainingStatus(status);
@@ -281,6 +285,7 @@ public final class MainActivity extends Activity {
             public void onResidentSelected(ResidentProfile resident,
                                            ResidentDecisionEngine.Goal goal,
                                            float relationship) {
+                if (mapView.isFirstPersonEnabled()) return;
                 residentInfoPanel.bind(resident, goal, relationship);
                 residentInfoPanel.setVisibility(View.VISIBLE);
             }
@@ -300,9 +305,9 @@ public final class MainActivity extends Activity {
             }
 
             @Override public void writeAtomically(String key, String value) throws Exception {
-                if (!preferences.edit().putString(key, value).commit()) {
-                    throw new Exception("Android SharedPreferences commit failed");
-                }
+                SharedPreferences.Editor editor=preferences.edit().putString(key,value);
+                if (mapView!=null) mapView.stageWorld(editor);
+                editor.apply();
             }
 
             @Override public void delete(String key) throws Exception {
@@ -338,25 +343,44 @@ public final class MainActivity extends Activity {
                 Math.max(0L, System.currentTimeMillis()), 0, x, z, yaw, distance,
                 playerX, playerZ, playerYaw, playerPositionInitialized);
             saveRepository.save(data);
-        } catch (Exception ignored) {
-            // A failed save must not crash the activity; the previous committed slot remains intact.
+        } catch (Exception error) {
+            showProgressionMessage("Не удалось сохранить игру");
         }
     }
 
+    private TextView layerButton(String name, boolean locations) {
+        TextView button = createMenuAction(name);
+        button.setTextSize(12f);
+        button.setContentDescription(name + ", выключено");
+        button.setOnClickListener(v -> {
+            boolean on = !v.isSelected();
+            v.setSelected(on);
+            button.setContentDescription(name + (on ? ", включено" : ", выключено"));
+            int accent = locations ? 0xffffda8c : 0xff8ff8d8;
+            button.setTextColor(on ? 0xff11261e : 0xffe6eee2);
+            button.setBackground(pillBackground(on ? accent : 0xff203027,
+                on ? accent : 0xff354b3c, 23f));
+            mapView.setLayer(locations, on);
+            if (!on && locations) showProgressionMessage("");
+            if (!on && !locations) residentInfoPanel.setVisibility(View.GONE);
+        });
+        return button;
+    }
+
     private void addPlayerControls() {
-        LinearLayout topRow = new LinearLayout(this);
+        topRow = new LinearLayout(this);
         topRow.setOrientation(LinearLayout.HORIZONTAL);
         topRow.setGravity(Gravity.CENTER_VERTICAL);
 
         firstPersonToggle = createMenuAction("В ПЕРВОЕ ЛИЦО");
         firstPersonToggle.setOnClickListener(v -> toggleFirstPerson());
-        topRow.addView(firstPersonToggle, new LinearLayout.LayoutParams(dp(150), dp(42)));
+        topRow.addView(firstPersonToggle, new LinearLayout.LayoutParams(dp(132), dp(42)));
 
         playerProfileToggle = createMenuAction("ПЕРСОНАЖ");
         playerProfileToggle.setVisibility(View.VISIBLE);
         playerProfileToggle.setOnClickListener(v -> togglePlayerInfoPanel());
         LinearLayout.LayoutParams profileButtonParams =
-            new LinearLayout.LayoutParams(dp(112), dp(42));
+            new LinearLayout.LayoutParams(dp(102), dp(42));
         profileButtonParams.leftMargin = dp(7);
         topRow.addView(playerProfileToggle, profileButtonParams);
 
@@ -366,6 +390,15 @@ public final class MainActivity extends Activity {
         topParams.leftMargin = dp(12);
         topParams.topMargin = dp(12);
         root.addView(topRow, topParams);
+
+        mapButtons = new LinearLayout(this);
+        mapButtons.addView(layerButton("Локации", true), new LinearLayout.LayoutParams(dp(88), dp(42)));
+        LinearLayout.LayoutParams people = new LinearLayout.LayoutParams(dp(84), dp(42));
+        people.leftMargin = dp(6);
+        mapButtons.addView(layerButton("Жители", false), people);
+        FrameLayout.LayoutParams layers = new FrameLayout.LayoutParams(-2,-2,Gravity.TOP | Gravity.END);
+        layers.rightMargin = layers.topMargin = dp(12);
+        root.addView(mapButtons, layers);
 
         firstPersonHandsView = new FirstPersonHandsView(this, playerProfile);
         firstPersonHandsView.setVisibility(View.GONE);
@@ -428,6 +461,9 @@ public final class MainActivity extends Activity {
         TextView harvest = createRoundAction("⛏", 48, 19, 0xff8a3434);
         harvest.setContentDescription("Сбор ресурсов");
         harvest.setOnClickListener(v -> {
+            long now=SystemClock.elapsedRealtime();
+            if (now<nextHarvest || currentStamina<5) return;
+            nextHarvest=now+450;
             stopMeditationForAction();
             if (firstPersonHandsView != null) firstPersonHandsView.playAction();
             if (mapView != null && playerProfile != null) {
@@ -436,7 +472,7 @@ public final class MainActivity extends Activity {
                     if (success && playerInfoPanel != null
                             && playerInfoPanel.getVisibility() == View.VISIBLE)
                         playerInfoPanel.refreshContent();
-                    if (success) savePlayerProfile();
+                    if (success) currentStamina=Math.max(0,currentStamina-5);
                 });
             }
         });
@@ -559,7 +595,7 @@ public final class MainActivity extends Activity {
         if (mapView == null) return;
         boolean enable = !mapView.isFirstPersonEnabled();
         mapView.setFirstPersonEnabled(enable);
-        firstPersonToggle.setText(enable ? "ВЕРНУТЬ КАРТУ" : "В ПЕРВОЕ ЛИЦО");
+        firstPersonToggle.setText(enable ? "НА КАРТУ" : "В ПЕРВОЕ ЛИЦО");
         firstPersonControls.setVisibility(enable ? View.VISIBLE : View.GONE);
         movementActive = false;
         if (!enable && mapView != null) mapView.setFirstPersonMove(0f, 0f);
@@ -567,8 +603,11 @@ public final class MainActivity extends Activity {
             playerHudView.setVisibility(enable ? View.VISIBLE : View.GONE);
             playerHudView.update(playerProfile, currentStamina);
         }
-        if (firstPersonToggle.getParent() instanceof View)
-            ((View) firstPersonToggle.getParent()).setVisibility(enable ? View.GONE : View.VISIBLE);
+        mapButtons.setVisibility(enable ? View.GONE : View.VISIBLE);
+        FrameLayout.LayoutParams bar = (FrameLayout.LayoutParams) topRow.getLayoutParams();
+        bar.gravity = Gravity.TOP | (enable ? Gravity.END : Gravity.START);
+        bar.rightMargin = dp(12);
+        topRow.setLayoutParams(bar);
         if (firstPersonHandsView != null)
             firstPersonHandsView.setVisibility(enable ? View.VISIBLE : View.GONE);
         View actionPad = (View) firstPersonControls.getTag();
@@ -677,7 +716,7 @@ public final class MainActivity extends Activity {
         MagicSystem.CastResult result = playerProfile.getMagic().cast(skill,
             playerProfile.getCharacter(), 1, SystemClock.elapsedRealtime());
         showProgressionMessage(result.success
-            ? spell.name + ": магический импульс · сила " + result.damage
+            ? spell.name + " · " + mapView.attack(playerProfile,result.damage,24f)
             : result.reason);
         if (result.success) {
             if (playerInfoPanel != null && playerInfoPanel.getVisibility() == View.VISIBLE)
@@ -712,13 +751,17 @@ public final class MainActivity extends Activity {
 
     private void performTrainingStrike() {
         if (mapView == null || !mapView.isFirstPersonEnabled() || playerProfile == null) return;
+        long now=SystemClock.elapsedRealtime();
+        if (now<nextStrike || currentStamina<4f) return;
         stopMeditationForAction();
-        if (firstPersonHandsView != null) firstPersonHandsView.playAction();
-        AttributeTrainingZones.Zone zone = AttributeTrainingZones.at(
-            mapView.getPlayerX(), mapView.getPlayerZ());
-        showProgressionMessage(zone != null && zone.attribute == AttributeTrainingZones.Attribute.STRENGTH
-            ? "Удар выполнен. На этой площадке сила развивается при постоянном нахождении."
-            : "Удар выполнен.");
+        RpgCharacter c=playerProfile.getCharacter();
+        nextStrike=now+Math.max(240,540-c.getDexterity()*4);
+        currentStamina-=4;
+        firstPersonHandsView.playAction();
+        ru.epoch.magicworld.rpg.Item weapon=playerProfile.getEquipment().getWeapon();
+        float reach=weapon!=null && "hunter_bow".equals(weapon.getId()) ? 22 : 3.4f;
+        showProgressionMessage(mapView.attack(playerProfile,
+            c.physicalDamage()+playerProfile.getEquipment().getAttackBonus(),reach));
     }
 
     private void showProgressionMessage(String message) {
@@ -914,8 +957,8 @@ public final class MainActivity extends Activity {
         uiHandler.removeCallbacks(autosave);
         uiHandler.removeCallbacks(progressionTick);
         meditating = false;
-        savePlayerProfile();
         if (mapView != null) mapView.onPause();
+        savePlayerProfile();
         super.onPause();
     }
 

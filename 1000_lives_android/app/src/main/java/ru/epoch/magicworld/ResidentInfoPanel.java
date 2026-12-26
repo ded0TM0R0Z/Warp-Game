@@ -113,7 +113,7 @@ public final class ResidentInfoPanel extends LinearLayout {
             content.setText("");
             return;
         }
-        title.setText("Житель #" + resident.id());
+        title.setText(resident.name());
         subtitle.setText(sexName(resident.sex()) + " · " + professionName(resident.profession())
             + " · " + String.format(Locale.getDefault(), "%.1f лет", resident.ageYears()));
         switch (selectedTab) {
