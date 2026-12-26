@@ -79,6 +79,7 @@ public final class MainActivity extends Activity {
                     if (sprintToggle != null) updateSprintButton();
                     if (mapView != null) mapView.setFirstPersonRunning(false);
                 }
+                updateSprintButton();
                 if (playerHudView != null) playerHudView.update(playerProfile, currentStamina);
             }
             if (meditating && playerProfile != null && playerProfile.getCharacter().isAlive()) {
@@ -610,7 +611,7 @@ public final class MainActivity extends Activity {
     private void updateSprintButton() {
         if (sprintToggle == null) return;
         boolean active = sprintEnabled && currentStamina > 0f;
-        sprintToggle.setText(active ? "БЕГ  ON" : "БЕГ  OFF");
+        sprintToggle.setText(active ? "БЕГ · ВКЛ" : "БЕГ · ВЫКЛ");
         sprintToggle.setTextColor(active ? 0xfff4f8ef : 0xffcbd6c8);
         sprintToggle.setBackground(pillBackground(active ? 0xff365d42 : 0xff202a25,
             active ? 0xff9aba83 : 0xff526258, 18f));
